@@ -195,7 +195,14 @@ public class TextStatusDisplayItem extends StatusDisplayItem{
 					translationProgress.setVisibility(View.GONE);
 					translationInfo.setVisibility(View.VISIBLE);
 					translationShowOriginal.setVisibility(View.VISIBLE);
-					translationInfo.setText(translationInfo.getContext().getString(R.string.post_translated, Locale.forLanguageTag(item.status.translation.detectedSourceLanguage).getDisplayLanguage(), item.status.translation.provider));
+					String detected=item.status.translation.detectedSourceLanguage;
+					String displayLang=(detected==null || detected.isEmpty() || "und".equalsIgnoreCase(detected))
+							? ""
+							: Locale.forLanguageTag(detected).getDisplayLanguage();
+					if(TextUtils.isEmpty(displayLang))
+						translationInfo.setText(translationInfo.getContext().getString(R.string.post_translated_unknown_lang, item.status.translation.provider));
+					else
+						translationInfo.setText(translationInfo.getContext().getString(R.string.post_translated, displayLang, item.status.translation.provider));
 					if(updateText){
 						if(item.translatedText==null){
 							item.setTranslatedText(item.status.translation.content);

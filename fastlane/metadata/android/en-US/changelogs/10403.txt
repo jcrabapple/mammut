@@ -1,0 +1,4 @@
+Improved translation with smart-hybrid routing:
+- Offer Translate in the post menu on public/unlisted posts with missing or same-language tags whenever Mammut Translate or a custom LibreTranslate instance is enabled.
+- Route untagged or mistagged posts directly to LibreTranslate with auto language detection.
+- Keep preferring your server's translator (e.g. DeepL) for foreign-tagged posts with automatic fallback to LibreTranslate on error.

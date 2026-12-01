@@ -726,6 +726,8 @@
 	<string name="translate_post">Translate from %s</string>
 	<!-- %1$s is the language, %2$s is the name of the translation service -->
 	<string name="post_translated">Translated from %1$s using %2$s</string>
+	<!-- %1$s is the name of the translation service, used when source language could not be determined -->
+	<string name="post_translated_unknown_lang">Translated using %1$s</string>
 	<string name="translation_show_original">Show original</string>
 	<string name="translation_failed">Translation failed. Maybe the administrator has not enabled translations on this server or this server is running an older version of Mastodon where translations are not yet supported.</string>
 	<!-- MAMMUT: opt-in left FAB placement -->
@@ -733,12 +735,12 @@
 	<string name="mo_fab_on_left_summary">Place the navigation button on the left side of the screen</string>
 	<!-- MAMMUT: universal translation via a configurable LibreTranslate fallback -->
 	<string name="mo_translation_service">Translation service</string>
-	<string name="mo_translation_service_summary">Translate posts even on servers without built-in translation. Mammut Translate is used by default; you can point to your own LibreTranslate instance instead.</string>
+	<string name="mo_translation_service_summary">Used for untagged posts and whenever your server\'s translator is unavailable. Mammut Translate is used by default; you can point to your own LibreTranslate instance instead.</string>
 	<string name="mo_translation_mammut">Mammut Translate</string>
 	<string name="mo_translation_custom">Custom instance</string>
 	<string name="mo_translation_off">Off</string>
 	<string name="mo_translation_custom_title">Custom translation instance</string>
-	<string name="mo_translation_custom_summary">Your own LibreTranslate endpoint. Your server\'s own translator is still tried first.</string>
+	<string name="mo_translation_custom_summary">Your own LibreTranslate endpoint. Used for untagged posts and whenever your server\'s translator is unavailable.</string>
 	<string name="mo_translation_url_hint">LibreTranslate URL (https://…)</string>
 	<string name="mo_translation_url_invalid">Enter a valid https:// URL</string>
 	<string name="mo_translation_api_key_hint">API key (optional)</string>

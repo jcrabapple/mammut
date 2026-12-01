@@ -1048,10 +1048,10 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		translatingStatuses.clear();
 	}
 
-	// MAMMUT: universal translation — prefer the instance's own translator; when it fails
-	// and a LibreTranslate fallback is configured, retry through that endpoint so translation
-	// works even on instances with no built-in translator. With no fallback configured the
-	// behavior is identical to before (instance only).
+	// MAMMUT: smart-hybrid translation — foreign-tagged posts prefer the instance's own
+	// translator (e.g. DeepL) and fall back to LibreTranslate on error; untagged or
+	// same-language-tagged posts skip the instance endpoint and route directly to
+	// LibreTranslate with source="auto" so language detection runs on the actual post text.
 	private void startTranslation(Status status, String itemID){
 		status.translationState=Status.TranslationState.LOADING;
 		if(!translatingStatuses.contains(status))
@@ -1060,6 +1060,18 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		String target=Locale.getDefault().getLanguage();
 		String fallbackUrl=LibreTranslateClient.effectiveUrl(GlobalUserPreferences.translationService, GlobalUserPreferences.libreTranslateUrl);
 		String fallbackKey=LibreTranslateClient.effectiveApiKey(GlobalUserPreferences.translationService, GlobalUserPreferences.libreTranslateApiKey);
+		boolean publicOrUnlisted=content.visibility==org.joinmastodon.android.model.StatusPrivacy.PUBLIC
+				|| content.visibility==org.joinmastodon.android.model.StatusPrivacy.UNLISTED;
+		LibreTranslateClient.Route route=LibreTranslateClient.chooseRoute(
+				!android.text.TextUtils.isEmpty(content.content), publicOrUnlisted, content.language, target, fallbackUrl!=null);
+		if(route==LibreTranslateClient.Route.LIBRETRANSLATE_ONLY){
+			translateViaLibreTranslate(status, itemID, content, target, fallbackUrl, fallbackKey);
+			return;
+		}
+		if(route==LibreTranslateClient.Route.NONE){
+			failTranslation(status, itemID);
+			return;
+		}
 		APIRequest<?>[] reqHolder=new APIRequest<?>[1];
 		reqHolder[0]=new TranslateStatus(content.id, target)
 				.setCallback(new Callback<>(){
@@ -1077,7 +1089,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 							status.translationState=Status.TranslationState.HIDDEN;
 							return;
 						}
-						if(fallbackUrl!=null){
+						if(route==LibreTranslateClient.Route.SERVER_THEN_LIBRETRANSLATE && fallbackUrl!=null){
 							translateViaLibreTranslate(status, itemID, content, target, fallbackUrl, fallbackKey);
 						}else{
 							failTranslation(status, itemID);

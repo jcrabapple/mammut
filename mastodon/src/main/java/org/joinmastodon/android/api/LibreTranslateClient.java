@@ -12,6 +12,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 import androidx.annotation.Nullable;
 import me.grishka.appkit.api.Callback;
@@ -73,6 +74,67 @@ public class LibreTranslateClient{
 	}
 
 	/**
+	 * Smart-hybrid translation routing plan:
+	 * <ul>
+	 *   <li>{@link #SERVER_THEN_LIBRETRANSLATE}: post is explicitly tagged with a different language and a client translator is enabled — try the instance's translator (e.g. DeepL) first, falling back to LibreTranslate on error.</li>
+	 *   <li>{@link #SERVER_ONLY}: post is tagged with a different language and client translation is off — use instance translation only.</li>
+	 *   <li>{@link #LIBRETRANSLATE_ONLY}: post is untagged or tagged with the user's own language while a client translator is enabled — skip the instance endpoint and translate directly via LibreTranslate with {@code source="auto"}.</li>
+	 *   <li>{@link #NONE}: post cannot be translated (empty, non-public/unlisted, or untagged/same-language with client translation off).</li>
+	 * </ul>
+	 */
+	public enum Route{
+		SERVER_THEN_LIBRETRANSLATE,
+		SERVER_ONLY,
+		LIBRETRANSLATE_ONLY,
+		NONE
+	}
+
+	private static String primarySubtag(@Nullable String lang){
+		if(lang==null)
+			return "";
+		String s=lang.trim().toLowerCase(Locale.ROOT);
+		if(s.isEmpty())
+			return "";
+		int dash=s.indexOf('-');
+		int under=s.indexOf('_');
+		int cut=dash>=0 && under>=0 ? Math.min(dash, under) : Math.max(dash, under);
+		return cut>=0 ? s.substring(0, cut) : s;
+	}
+
+	/**
+	 * True when {@code postLanguage} is an explicit language tag (not empty, {@code und}, or
+	 * {@code auto}) whose primary subtag differs from {@code targetLanguage}.
+	 */
+	public static boolean isDifferentLanguage(@Nullable String postLanguage, @Nullable String targetLanguage){
+		String post=primarySubtag(postLanguage);
+		if(post.isEmpty() || "und".equals(post) || "auto".equals(post))
+			return false;
+		String target=primarySubtag(targetLanguage);
+		return !post.equals(target);
+	}
+
+	/**
+	 * Resolves the {@code source} language sent to LibreTranslate: uses the post's language tag
+	 * only when it explicitly differs from {@code targetLanguage}, otherwise {@code "auto"} so
+	 * LibreTranslate auto-detects untagged or mistagged posts instead of performing a same-language no-op.
+	 */
+	public static String resolveSourceLanguage(@Nullable String postLanguage, @Nullable String targetLanguage){
+		if(isDifferentLanguage(postLanguage, targetLanguage))
+			return postLanguage.trim();
+		return "auto";
+	}
+
+	/** Pure smart-hybrid route selection for a post. */
+	public static Route chooseRoute(boolean hasContent, boolean isPublicOrUnlisted,
+			@Nullable String postLanguage, @Nullable String targetLanguage, boolean hasClientTranslator){
+		if(!hasContent || !isPublicOrUnlisted)
+			return Route.NONE;
+		if(isDifferentLanguage(postLanguage, targetLanguage))
+			return hasClientTranslator ? Route.SERVER_THEN_LIBRETRANSLATE : Route.SERVER_ONLY;
+		return hasClientTranslator ? Route.LIBRETRANSLATE_ONLY : Route.NONE;
+	}
+
+	/**
 	 * Normalize a user-entered URL into a LibreTranslate {@code /translate} endpoint.
 	 * Accepts either the service base URL or a full {@code /translate} URL. Strictly requires
 	 * HTTPS and a valid {@link HttpUrl} with no embedded credentials, query, or fragment so
@@ -118,7 +180,7 @@ public class LibreTranslateClient{
 	public static String buildPayload(String content, String sourceLang, String targetLang, String apiKey){
 		JsonObject o=new JsonObject();
 		o.addProperty("q", content==null ? "" : content);
-		o.addProperty("source", sourceLang==null || sourceLang.isEmpty() ? "auto" : sourceLang);
+		o.addProperty("source", resolveSourceLanguage(sourceLang, targetLang));
 		o.addProperty("target", targetLang==null ? "" : targetLang);
 		o.addProperty("format", "html");
 		if(apiKey!=null && !apiKey.isEmpty())
@@ -145,9 +207,9 @@ public class LibreTranslateClient{
 			if(d.has("language") && !d.get("language").isJsonNull())
 				detected=d.get("language").getAsString();
 		}
-		if(detected==null || detected.isEmpty())
+		if(detected==null || detected.isEmpty() || "auto".equalsIgnoreCase(detected))
 			detected=fallbackSourceLang;
-		if(detected==null || detected.isEmpty())
+		if(detected==null || detected.isEmpty() || "auto".equalsIgnoreCase(detected))
 			detected="und";
 		t.detectedSourceLanguage=detected;
 		return t;
@@ -166,11 +228,13 @@ public class LibreTranslateClient{
 			UiUtils.runOnUiThread(()->callback.onError(new MastodonErrorResponse("No LibreTranslate endpoint configured", -1, null)));
 			return null;
 		}
+		String effectiveSource=resolveSourceLanguage(sourceLang, targetLang);
+		String fallbackSource="auto".equals(effectiveSource) ? null : effectiveSource;
 		Request req;
 		try{
 			req=new Request.Builder()
 					.url(endpoint)
-					.post(RequestBody.create(JSON, buildPayload(content, sourceLang, targetLang, apiKey)))
+					.post(RequestBody.create(JSON, buildPayload(content, effectiveSource, targetLang, apiKey)))
 					.build();
 		}catch(IllegalArgumentException e){
 			UiUtils.runOnUiThread(()->callback.onError(new MastodonErrorResponse("Invalid LibreTranslate endpoint", -1, e)));
@@ -196,7 +260,7 @@ public class LibreTranslateClient{
 						return;
 					}
 					String body=response.body()!=null ? readCapped(response.body().byteStream(), MAX_RESPONSE_BYTES) : "";
-					Translation t=parseTranslation(body, sourceLang);
+					Translation t=parseTranslation(body, fallbackSource);
 					UiUtils.runOnUiThread(()->{
 						if(!call.isCanceled())
 							callback.onSuccess(t);

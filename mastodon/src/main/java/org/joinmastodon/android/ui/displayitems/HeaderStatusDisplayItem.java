@@ -374,15 +374,23 @@ public class HeaderStatusDisplayItem extends StatusDisplayItem{
 			Menu menu=optionsMenu.getMenu();
 			boolean isOwnPost=AccountSessionManager.getInstance().isSelf(item.accountID, account);
 			// MAMMUT: port from upstream master — optionally only offer translation on opened posts
-			boolean canTranslate=item.status!=null && item.status.getContentStatus().isEligibleForTranslation()
+			Status contentStatusForTranslate=item.status!=null ? item.status.getContentStatus() : null;
+			boolean canTranslate=contentStatusForTranslate!=null && contentStatusForTranslate.isEligibleForTranslation()
 					&& (!GlobalUserPreferences.translateButtonOpenedOnly || item.callbacks instanceof ThreadFragment);
 			MenuItem translate=menu.findItem(R.id.translate);
 			translate.setVisible(canTranslate);
 			if(canTranslate){
-				if(item.status.translationState==Status.TranslationState.SHOWN)
+				if(item.status.translationState==Status.TranslationState.SHOWN){
 					translate.setTitle(R.string.translation_show_original);
-				else
-					translate.setTitle(item.context.getString(R.string.translate_post, Locale.forLanguageTag(item.status.getContentStatus().language).getDisplayLanguage()));
+				}else if(org.joinmastodon.android.api.LibreTranslateClient.isDifferentLanguage(contentStatusForTranslate.language, Locale.getDefault().getLanguage())){
+					String displayLang=Locale.forLanguageTag(contentStatusForTranslate.language).getDisplayLanguage();
+					if(!TextUtils.isEmpty(displayLang))
+						translate.setTitle(item.context.getString(R.string.translate_post, displayLang));
+					else
+						translate.setTitle(R.string.sk_translate_post);
+				}else{
+					translate.setTitle(R.string.sk_translate_post);
+				}
 			}
 			menu.findItem(R.id.edit).setVisible(item.status!=null && isOwnPost);
 			menu.findItem(R.id.delete).setVisible(item.status!=null && isOwnPost);

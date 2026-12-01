@@ -245,8 +245,14 @@ public class Status extends BaseModel implements DisplayItemsParent, Searchable 
 	}
 
 	public boolean isEligibleForTranslation(){
-		return !TextUtils.isEmpty(content) && !TextUtils.isEmpty(language) && !Objects.equals(Locale.getDefault().getLanguage(), language)
-				&& (visibility==StatusPrivacy.PUBLIC || visibility==StatusPrivacy.UNLISTED);
+		boolean hasClientTranslator=org.joinmastodon.android.api.LibreTranslateClient.isFallbackEnabled(
+				org.joinmastodon.android.GlobalUserPreferences.translationService,
+				org.joinmastodon.android.GlobalUserPreferences.libreTranslateUrl);
+		boolean publicOrUnlisted=visibility==StatusPrivacy.PUBLIC || visibility==StatusPrivacy.UNLISTED;
+		return org.joinmastodon.android.api.LibreTranslateClient.chooseRoute(
+				!TextUtils.isEmpty(content), publicOrUnlisted,
+				language, Locale.getDefault().getLanguage(), hasClientTranslator)
+				!=org.joinmastodon.android.api.LibreTranslateClient.Route.NONE;
 	}
 
 	public enum TranslationState{

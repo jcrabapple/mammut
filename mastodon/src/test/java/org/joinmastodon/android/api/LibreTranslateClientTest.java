@@ -212,4 +212,70 @@ public class LibreTranslateClientTest{
 		assertFalse(LibreTranslateClient.isFallbackEnabled(GlobalUserPreferences.TranslationService.OFF, "https://lt.example.com"));
 		assertNull(LibreTranslateClient.effectiveApiKey(GlobalUserPreferences.TranslationService.OFF, "stored-key"));
 	}
+
+	// --- smart-hybrid routing & language auto-detection ---
+
+	@Test
+	public void isDifferentLanguageHandlesNullUndRegionSubtags(){
+		assertTrue(LibreTranslateClient.isDifferentLanguage("es", "en"));
+		assertTrue(LibreTranslateClient.isDifferentLanguage("pt-BR", "en"));
+		assertFalse(LibreTranslateClient.isDifferentLanguage("en", "en"));
+		assertFalse(LibreTranslateClient.isDifferentLanguage("en-US", "en"));
+		assertFalse(LibreTranslateClient.isDifferentLanguage("EN_gb", "en"));
+		assertFalse(LibreTranslateClient.isDifferentLanguage(null, "en"));
+		assertFalse(LibreTranslateClient.isDifferentLanguage("", "en"));
+		assertFalse(LibreTranslateClient.isDifferentLanguage("und", "en"));
+		assertFalse(LibreTranslateClient.isDifferentLanguage("auto", "en"));
+	}
+
+	@Test
+	public void sameLanguageSourceBecomesAutoInPayload(){
+		JsonObject same=JsonParser.parseString(LibreTranslateClient.buildPayload("<p>Bonjour</p>", "en", "en", null)).getAsJsonObject();
+		assertEquals("auto", same.get("source").getAsString());
+		JsonObject regionSame=JsonParser.parseString(LibreTranslateClient.buildPayload("<p>Hola</p>", "en-US", "en", null)).getAsJsonObject();
+		assertEquals("auto", regionSame.get("source").getAsString());
+		JsonObject und=JsonParser.parseString(LibreTranslateClient.buildPayload("<p>Hallo</p>", "und", "en", null)).getAsJsonObject();
+		assertEquals("auto", und.get("source").getAsString());
+		JsonObject diff=JsonParser.parseString(LibreTranslateClient.buildPayload("<p>Hola</p>", "es", "en", null)).getAsJsonObject();
+		assertEquals("es", diff.get("source").getAsString());
+	}
+
+	@Test
+	public void parseTranslationNeverReturnsAutoAsDetectedSource(){
+		Translation t=LibreTranslateClient.parseTranslation("{\"translatedText\":\"Hello\"}", "auto");
+		assertEquals("und", t.detectedSourceLanguage);
+	}
+
+	@Test
+	public void smartHybridRoutesForeignUntaggedSameLangAndPrivacy(){
+		// Foreign-tagged public post: server first with LibreTranslate fallback (or server-only when off)
+		assertEquals(LibreTranslateClient.Route.SERVER_THEN_LIBRETRANSLATE,
+				LibreTranslateClient.chooseRoute(true, true, "es", "en", true));
+		assertEquals(LibreTranslateClient.Route.SERVER_ONLY,
+				LibreTranslateClient.chooseRoute(true, true, "es", "en", false));
+
+		// Untagged or same-language-tagged public post: straight to LibreTranslate (auto-detect) when enabled, hidden when off
+		assertEquals(LibreTranslateClient.Route.LIBRETRANSLATE_ONLY,
+				LibreTranslateClient.chooseRoute(true, true, null, "en", true));
+		assertEquals(LibreTranslateClient.Route.LIBRETRANSLATE_ONLY,
+				LibreTranslateClient.chooseRoute(true, true, "", "en", true));
+		assertEquals(LibreTranslateClient.Route.LIBRETRANSLATE_ONLY,
+				LibreTranslateClient.chooseRoute(true, true, "und", "en", true));
+		assertEquals(LibreTranslateClient.Route.LIBRETRANSLATE_ONLY,
+				LibreTranslateClient.chooseRoute(true, true, "en", "en", true));
+		assertEquals(LibreTranslateClient.Route.LIBRETRANSLATE_ONLY,
+				LibreTranslateClient.chooseRoute(true, true, "en-US", "en", true));
+		assertEquals(LibreTranslateClient.Route.NONE,
+				LibreTranslateClient.chooseRoute(true, true, null, "en", false));
+		assertEquals(LibreTranslateClient.Route.NONE,
+				LibreTranslateClient.chooseRoute(true, true, "en", "en", false));
+
+		// Privacy & empty-content boundaries remain enforced
+		assertEquals(LibreTranslateClient.Route.NONE,
+				LibreTranslateClient.chooseRoute(true, false, "es", "en", true));
+		assertEquals(LibreTranslateClient.Route.NONE,
+				LibreTranslateClient.chooseRoute(true, false, null, "en", true));
+		assertEquals(LibreTranslateClient.Route.NONE,
+				LibreTranslateClient.chooseRoute(false, true, "es", "en", true));
+	}
 }
