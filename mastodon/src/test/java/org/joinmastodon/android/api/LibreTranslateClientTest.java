@@ -278,4 +278,57 @@ public class LibreTranslateClientTest{
 		assertEquals(LibreTranslateClient.Route.NONE,
 				LibreTranslateClient.chooseRoute(false, true, "es", "en", true));
 	}
+
+	// --- clean-prose /detect pre-pass (prevents HTML/URL language misdetection) ---
+
+	@Test
+	public void normalizeDetectEndpointReplacesTranslateSuffix(){
+		assertEquals("https://translate.snakepit.us/detect",
+				LibreTranslateClient.normalizeDetectEndpoint("https://translate.snakepit.us"));
+		assertEquals("https://lt.example.com/detect",
+				LibreTranslateClient.normalizeDetectEndpoint("https://lt.example.com/translate/"));
+		assertEquals("https://lt.example.com/api/detect",
+				LibreTranslateClient.normalizeDetectEndpoint("https://lt.example.com/api"));
+		assertNull(LibreTranslateClient.normalizeDetectEndpoint("http://lt.example.com"));
+		assertNull(LibreTranslateClient.normalizeDetectEndpoint(""));
+	}
+
+	@Test
+	public void extractProseForDetectionStripsMarkupUrlsAndMentions(){
+		String flipboardHtml="<p>La Liga Antidifamación presentó quejas contra 2 distritos escolares de Massachusetts.<br>"
+				+"<a href=\"https://es.qz.com/adl-complaints-lexington-carver-schools-antisemitism-120126\" "
+				+"target=\"_blank\" rel=\"nofollow noopener noreferrer\" translate=\"no\">"
+				+"<span class=\"invisible\">https://</span><span class=\"ellipsis\">es.qz.com/adl-complaints-lexin</span>"
+				+"<span class=\"invisible\">gton-carver</span></a></p>"
+				+"<p>Posted into Quartz en Español <span class=\"h-card\" translate=\"no\">"
+				+"<a href=\"https://flipboard.com/@quartz-en-espa-ol-quartz\" class=\"u-url mention\">@<span>quartz-en-espa-ol-quartz</span></a></span></p>";
+		String prose=LibreTranslateClient.extractProseForDetection(flipboardHtml);
+		assertEquals("La Liga Antidifamación presentó quejas contra 2 distritos escolares de Massachusetts. Posted into Quartz en Español", prose);
+		assertFalse(prose.contains("https://"));
+		assertFalse(prose.contains("es.qz.com"));
+		assertFalse(prose.contains("@quartz"));
+	}
+
+	@Test
+	public void extractProseForDetectionFallsBackWhenOnlyLinksPresent(){
+		String onlyTag="<p><a href=\"https://example.com/tags/hola\">#hola</a></p>";
+		assertEquals("#hola", LibreTranslateClient.extractProseForDetection(onlyTag));
+		assertEquals("", LibreTranslateClient.extractProseForDetection(null));
+	}
+
+	@Test
+	public void pickDetectedLanguageSelectsHighestNonTargetLanguage(){
+		assertEquals("es", LibreTranslateClient.pickDetectedLanguage(
+				"[{\"confidence\":100.0,\"language\":\"es\"}]", "en"));
+		// Mixed-language post where English footer outscores Spanish prose: skip target "en"
+		assertEquals("es", LibreTranslateClient.pickDetectedLanguage(
+				"[{\"confidence\":55.0,\"language\":\"en\"},{\"confidence\":45.0,\"language\":\"es\"}]", "en"));
+		// Out-of-order array still picks highest non-target confidence
+		assertEquals("es", LibreTranslateClient.pickDetectedLanguage(
+				"[{\"confidence\":14.0,\"language\":\"ca\"},{\"confidence\":86.0,\"language\":\"es\"}]", "en"));
+		// Only target language or malformed JSON -> null (graceful fallback to "auto")
+		assertNull(LibreTranslateClient.pickDetectedLanguage("[{\"confidence\":99.0,\"language\":\"en\"}]", "en"));
+		assertNull(LibreTranslateClient.pickDetectedLanguage("not json", "en"));
+		assertNull(LibreTranslateClient.pickDetectedLanguage("[]", "en"));
+	}
 }

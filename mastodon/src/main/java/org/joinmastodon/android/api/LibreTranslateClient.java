@@ -1,18 +1,23 @@
 package org.joinmastodon.android.api;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.model.Translation;
 import org.joinmastodon.android.ui.utils.UiUtils;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 import androidx.annotation.Nullable;
 import me.grishka.appkit.api.Callback;
@@ -39,6 +44,41 @@ public class LibreTranslateClient{
 	private static final Gson GSON=new Gson();
 	private static final MediaType JSON=MediaType.get("application/json; charset=utf-8");
 	static final int MAX_RESPONSE_BYTES=512*1024;
+	private static final int MAX_DETECT_CHARS=2000;
+	private static final Pattern BARE_URL_PATTERN=Pattern.compile("https?://\\S+", Pattern.CASE_INSENSITIVE);
+	private static final Pattern HANDLE_PATTERN=Pattern.compile("(?<!\\S)@[\\w.-]+(?:@[\\w.-]+)?");
+
+	/** Cancellable handle covering both the optional {@code /detect} step and {@code /translate}. */
+	public static final class TranslationHandle{
+		private boolean canceled;
+		private Call currentCall;
+
+		public boolean isCanceled(){
+			synchronized(this){
+				return canceled;
+			}
+		}
+
+		boolean attach(Call call){
+			synchronized(this){
+				if(canceled)
+					return false;
+				currentCall=call;
+				return true;
+			}
+		}
+
+		public void cancel(){
+			Call toCancel;
+			synchronized(this){
+				canceled=true;
+				toCancel=currentCall;
+				currentCall=null;
+			}
+			if(toCancel!=null)
+				toCancel.cancel();
+		}
+	}
 
 	private LibreTranslateClient(){}
 
@@ -162,6 +202,97 @@ public class LibreTranslateClient{
 		return parsed.newBuilder().addPathSegment("translate").build().toString();
 	}
 
+	/**
+	 * Normalize a user-entered URL into the sibling LibreTranslate {@code /detect} endpoint
+	 * corresponding to {@link #normalizeEndpoint(String)}.
+	 */
+	@Nullable
+	public static String normalizeDetectEndpoint(String url){
+		String translate=normalizeEndpoint(url);
+		if(translate==null || !translate.endsWith("/translate"))
+			return null;
+		return translate.substring(0, translate.length()-"translate".length())+"detect";
+	}
+
+	/**
+	 * Extracts clean human prose from Mastodon HTML for language detection.
+	 * Sending raw HTML (with {@code <a href=... translate="no">}, {@code <span class="invisible">},
+	 * URLs, and {@code @handles}) to LibreTranslate's auto-detector frequently misidentifies
+	 * languages (e.g. Spanish as Catalan) and leaves the post untranslated.
+	 */
+	public static String extractProseForDetection(@Nullable String html){
+		if(html==null || html.isEmpty())
+			return "";
+		Document doc=Jsoup.parseBodyFragment(html);
+		doc.select("[translate=no], a, .invisible").remove();
+		String prose=cleanForDetection(doc.body().text());
+		if(prose.isEmpty()){
+			prose=cleanForDetection(Jsoup.parseBodyFragment(html).text());
+		}
+		if(prose.length()>MAX_DETECT_CHARS)
+			prose=prose.substring(0, MAX_DETECT_CHARS).trim();
+		return prose;
+	}
+
+	private static String cleanForDetection(String text){
+		if(text==null || text.isEmpty())
+			return "";
+		String s=BARE_URL_PATTERN.matcher(text).replaceAll(" ");
+		s=HANDLE_PATTERN.matcher(s).replaceAll(" ");
+		return s.replaceAll("\\s+", " ").trim();
+	}
+
+	/** Build the LibreTranslate {@code /detect} request body. */
+	public static String buildDetectPayload(String text, @Nullable String apiKey){
+		JsonObject o=new JsonObject();
+		o.addProperty("q", text==null ? "" : text);
+		if(apiKey!=null && !apiKey.isEmpty())
+			o.addProperty("api_key", apiKey);
+		return GSON.toJson(o);
+	}
+
+	/**
+	 * Picks the highest-confidence detected language from a LibreTranslate {@code /detect} JSON
+	 * array whose primary subtag differs from {@code targetLanguage}. Skipping same-as-target
+	 * candidates handles mixed-language posts (e.g. foreign prose + English footer) when the user
+	 * explicitly requested translation. Returns {@code null} when no usable candidate exists.
+	 */
+	@Nullable
+	public static String pickDetectedLanguage(@Nullable String detectJson, @Nullable String targetLanguage){
+		if(detectJson==null || detectJson.isEmpty())
+			return null;
+		JsonElement root;
+		try{
+			root=JsonParser.parseString(detectJson);
+		}catch(Exception e){
+			return null;
+		}
+		if(!root.isJsonArray())
+			return null;
+		JsonArray arr=root.getAsJsonArray();
+		String bestLang=null;
+		double bestConfidence=-1;
+		for(JsonElement el:arr){
+			if(!el.isJsonObject())
+				continue;
+			JsonObject obj=el.getAsJsonObject();
+			if(!obj.has("language") || obj.get("language").isJsonNull())
+				continue;
+			String lang=obj.get("language").getAsString().trim();
+			if(!isDifferentLanguage(lang, targetLanguage))
+				continue;
+			double confidence=obj.has("confidence") && !obj.get("confidence").isJsonNull()
+					? obj.get("confidence").getAsDouble() : 1.0;
+			if(confidence<=0)
+				continue;
+			if(confidence>bestConfidence){
+				bestConfidence=confidence;
+				bestLang=lang;
+			}
+		}
+		return bestLang;
+	}
+
 	static String readCapped(InputStream in, int maxBytes) throws IOException{
 		ByteArrayOutputStream out=new ByteArrayOutputStream();
 		byte[] buf=new byte[4096];
@@ -217,17 +348,76 @@ public class LibreTranslateClient{
 
 	/**
 	 * Translate {@code content} (HTML) through the configured endpoint. Success and error
-	 * callbacks both run on the main thread. A non-2xx response, a transport failure, an
-	 * over-cap response or an unparseable body all report an error so the caller can surface
-	 * a single failure path. Returns the enqueued {@link Call} so callers can cancel it.
+	 * callbacks both run on the main thread. When the source language must be auto-detected,
+	 * runs {@code /detect} on clean prose stripped of HTML tags, URLs, and mentions first so
+	 * markup does not confuse the language detector, falling back to {@code source="auto"} if
+	 * {@code /detect} is unavailable. Returns a {@link TranslationHandle} so callers can cancel.
 	 */
 	@Nullable
-	public static Call translate(String endpointUrl, String apiKey, String content, String sourceLang, String targetLang, Callback<Translation> callback){
+	public static TranslationHandle translate(String endpointUrl, String apiKey, String content, String sourceLang, String targetLang, Callback<Translation> callback){
 		String endpoint=normalizeEndpoint(endpointUrl);
 		if(endpoint==null){
 			UiUtils.runOnUiThread(()->callback.onError(new MastodonErrorResponse("No LibreTranslate endpoint configured", -1, null)));
 			return null;
 		}
+		TranslationHandle handle=new TranslationHandle();
+		String effectiveSource=resolveSourceLanguage(sourceLang, targetLang);
+		if("auto".equals(effectiveSource)){
+			String detectEndpoint=normalizeDetectEndpoint(endpoint);
+			String prose=extractProseForDetection(content);
+			if(detectEndpoint!=null && !prose.isEmpty()){
+				Request detectReq;
+				try{
+					detectReq=new Request.Builder()
+							.url(detectEndpoint)
+							.post(RequestBody.create(JSON, buildDetectPayload(prose, apiKey)))
+							.build();
+				}catch(IllegalArgumentException e){
+					enqueueTranslate(handle, endpoint, apiKey, content, "auto", targetLang, callback);
+					return handle;
+				}
+				Call detectCall=MastodonAPIController.getHttpClient().newCall(detectReq);
+				if(!handle.attach(detectCall))
+					return handle;
+				detectCall.enqueue(new okhttp3.Callback(){
+					@Override
+					public void onFailure(Call call, IOException e){
+						if(handle.isCanceled() || call.isCanceled())
+							return;
+						enqueueTranslate(handle, endpoint, apiKey, content, "auto", targetLang, callback);
+					}
+
+					@Override
+					public void onResponse(Call call, Response response){
+						String detected=null;
+						try{
+							if(handle.isCanceled() || call.isCanceled())
+								return;
+							if(response.isSuccessful() && response.body()!=null){
+								String body=readCapped(response.body().byteStream(), MAX_RESPONSE_BYTES);
+								detected=pickDetectedLanguage(body, targetLang);
+							}
+						}catch(Exception ignored){
+							// Fall back to /translate with source="auto"
+						}finally{
+							response.close();
+						}
+						if(handle.isCanceled() || call.isCanceled())
+							return;
+						enqueueTranslate(handle, endpoint, apiKey, content, detected!=null ? detected : "auto", targetLang, callback);
+					}
+				});
+				return handle;
+			}
+		}
+		enqueueTranslate(handle, endpoint, apiKey, content, effectiveSource, targetLang, callback);
+		return handle;
+	}
+
+	private static void enqueueTranslate(TranslationHandle handle, String endpoint, String apiKey,
+			String content, String sourceLang, String targetLang, Callback<Translation> callback){
+		if(handle.isCanceled())
+			return;
 		String effectiveSource=resolveSourceLanguage(sourceLang, targetLang);
 		String fallbackSource="auto".equals(effectiveSource) ? null : effectiveSource;
 		Request req;
@@ -237,42 +427,55 @@ public class LibreTranslateClient{
 					.post(RequestBody.create(JSON, buildPayload(content, effectiveSource, targetLang, apiKey)))
 					.build();
 		}catch(IllegalArgumentException e){
-			UiUtils.runOnUiThread(()->callback.onError(new MastodonErrorResponse("Invalid LibreTranslate endpoint", -1, e)));
-			return null;
+			UiUtils.runOnUiThread(()->{
+				if(!handle.isCanceled())
+					callback.onError(new MastodonErrorResponse("Invalid LibreTranslate endpoint", -1, e));
+			});
+			return;
 		}
 		OkHttpClient client=MastodonAPIController.getHttpClient();
 		Call call=client.newCall(req);
+		if(!handle.attach(call))
+			return;
 		call.enqueue(new okhttp3.Callback(){
 			@Override
 			public void onFailure(Call call, IOException e){
-				if(call.isCanceled())
+				if(handle.isCanceled() || call.isCanceled())
 					return;
-				UiUtils.runOnUiThread(()->callback.onError(new MastodonErrorResponse("LibreTranslate request failed", -1, e)));
+				UiUtils.runOnUiThread(()->{
+					if(!handle.isCanceled())
+						callback.onError(new MastodonErrorResponse("LibreTranslate request failed", -1, e));
+				});
 			}
 
 			@Override
 			public void onResponse(Call call, Response response){
 				try{
-					if(call.isCanceled())
+					if(handle.isCanceled() || call.isCanceled())
 						return;
 					if(!response.isSuccessful()){
-						UiUtils.runOnUiThread(()->callback.onError(new MastodonErrorResponse("LibreTranslate HTTP "+response.code(), response.code(), null)));
+						UiUtils.runOnUiThread(()->{
+							if(!handle.isCanceled())
+								callback.onError(new MastodonErrorResponse("LibreTranslate HTTP "+response.code(), response.code(), null));
+						});
 						return;
 					}
 					String body=response.body()!=null ? readCapped(response.body().byteStream(), MAX_RESPONSE_BYTES) : "";
 					Translation t=parseTranslation(body, fallbackSource);
 					UiUtils.runOnUiThread(()->{
-						if(!call.isCanceled())
+						if(!handle.isCanceled() && !call.isCanceled())
 							callback.onSuccess(t);
 					});
 				}catch(Exception e){
-					if(!call.isCanceled())
-						UiUtils.runOnUiThread(()->callback.onError(new MastodonErrorResponse("LibreTranslate response unreadable", -1, e)));
+					if(!handle.isCanceled() && !call.isCanceled())
+						UiUtils.runOnUiThread(()->{
+							if(!handle.isCanceled())
+								callback.onError(new MastodonErrorResponse("LibreTranslate response unreadable", -1, e));
+						});
 				}finally{
 					response.close();
 				}
 			}
 		});
-		return call;
 	}
 }

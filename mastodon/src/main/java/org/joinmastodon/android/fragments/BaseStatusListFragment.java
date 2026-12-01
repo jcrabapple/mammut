@@ -1025,7 +1025,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	}
 
 	private final ArrayList<APIRequest<?>> activeTranslationRequests=new ArrayList<>();
-	private final ArrayList<okhttp3.Call> activeTranslationCalls=new ArrayList<>();
+	private final ArrayList<LibreTranslateClient.TranslationHandle> activeTranslationCalls=new ArrayList<>();
 	private final ArrayList<Status> translatingStatuses=new ArrayList<>();
 
 	@Override
@@ -1038,7 +1038,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		for(APIRequest<?> req:new ArrayList<>(activeTranslationRequests))
 			req.cancel();
 		activeTranslationRequests.clear();
-		for(okhttp3.Call call:new ArrayList<>(activeTranslationCalls))
+		for(LibreTranslateClient.TranslationHandle call:new ArrayList<>(activeTranslationCalls))
 			call.cancel();
 		activeTranslationCalls.clear();
 		for(Status s:new ArrayList<>(translatingStatuses)){
@@ -1101,7 +1101,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	}
 
 	private void translateViaLibreTranslate(Status status, String itemID, Status content, String target, String url, String key){
-		okhttp3.Call[] callHolder=new okhttp3.Call[1];
+		LibreTranslateClient.TranslationHandle[] callHolder=new LibreTranslateClient.TranslationHandle[1];
 		callHolder[0]=LibreTranslateClient.translate(url, key,
 				content.content, content.language, target, new Callback<>(){
 					@Override

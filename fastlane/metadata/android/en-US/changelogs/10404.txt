@@ -1,0 +1,1 @@
+Fixed: LibreTranslate auto-detection now strips Mastodon HTML markup, links, and mentions via a clean-prose /detect pre-pass before translating, preventing misdetected languages (such as Spanish detected as Catalan) from leaving posts untranslated.
