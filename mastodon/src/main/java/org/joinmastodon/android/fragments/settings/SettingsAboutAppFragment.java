@@ -322,8 +322,8 @@ public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
 		}
 
 		// MAMMUT: audit R4 F11 + Wave 2 S-M2 — filter exported maps through the explicit
-		// allowlist schemas so secrets (e.g. libreTranslateApiKey) and internal keys are never
-		// written into shareable JSON backups.
+		// allowlist schemas so secrets (e.g. libreTranslateApiKey, aiAltTextApiKey) and internal
+		// keys are never written into shareable JSON backups.
 		public static JsonObject buildExportDocument(String versionName, int versionCode, Map<String, ?> globalPrefs, LinkedHashMap<String, Map<String, ?>> accountPrefs){
 			Gson exportGson=new Gson();
 			JsonObject jsonObject=new JsonObject();

@@ -80,6 +80,10 @@ public class GlobalUserPreferences{
 	// MAMMUT: which translation fallback to use — the built-in Mammut Translate service
 	// (default, works out of the box), a user-configured LibreTranslate instance, or none
 	public static TranslationService translationService=TranslationService.MAMMUT;
+	// MAMMUT: OpenAI-compatible AI alt text generation configuration (excluded from settings export)
+	public static String aiAltTextApiUrl="";
+	public static String aiAltTextApiKey="";
+	public static String aiAltTextModel="";
 
 	// MOSHIDON: we changed this to public, because otherwise we can't export the settings
 	public static SharedPreferences getPrefs(){
@@ -161,6 +165,9 @@ public class GlobalUserPreferences{
 		libreTranslateUrl=prefs.getString("libreTranslateUrl", "");
 		libreTranslateApiKey=prefs.getString("libreTranslateApiKey", "");
 		translationService=enumOr(TranslationService.class, prefs.getString("translationService", null), TranslationService.MAMMUT);
+		aiAltTextApiUrl=prefs.getString("aiAltTextApiUrl", "");
+		aiAltTextApiKey=prefs.getString("aiAltTextApiKey", "");
+		aiAltTextModel=prefs.getString("aiAltTextModel", "");
 
 
 		if(!prefs.getBoolean("perAccountMigrationDone", false)){
@@ -243,6 +250,9 @@ public class GlobalUserPreferences{
 				.putString("libreTranslateUrl", libreTranslateUrl==null ? "" : libreTranslateUrl)
 				.putString("libreTranslateApiKey", libreTranslateApiKey==null ? "" : libreTranslateApiKey)
 				.putString("translationService", translationService.name())
+				.putString("aiAltTextApiUrl", aiAltTextApiUrl==null ? "" : aiAltTextApiUrl)
+				.putString("aiAltTextApiKey", aiAltTextApiKey==null ? "" : aiAltTextApiKey)
+				.putString("aiAltTextModel", aiAltTextModel==null ? "" : aiAltTextModel)
 
 				.apply();
 	}

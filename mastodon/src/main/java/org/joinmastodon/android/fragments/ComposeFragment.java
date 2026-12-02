@@ -141,6 +141,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import me.grishka.appkit.Nav;
 import me.grishka.appkit.api.Callback;
 import me.grishka.appkit.api.ErrorResponse;
@@ -2649,6 +2650,11 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 
 	public String getAccountID(){
 		return accountID;
+	}
+
+	@Nullable
+	public String getSelectedLanguageTag(){
+		return postLang!=null && postLang.locale!=null ? postLang.locale.toLanguageTag() : null;
 	}
 
 	public void addFakeMediaAttachment(Uri uri, String description){

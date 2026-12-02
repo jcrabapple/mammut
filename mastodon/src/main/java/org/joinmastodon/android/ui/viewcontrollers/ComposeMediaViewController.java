@@ -38,7 +38,9 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.MastodonApp;
+import org.joinmastodon.android.api.AltTextGeneratorClient;
 import org.joinmastodon.android.api.MastodonErrorResponse;
 import org.joinmastodon.android.api.UploadStaging;
 import org.joinmastodon.android.R;
@@ -54,6 +56,7 @@ import org.joinmastodon.android.drafts.DraftAttachment;
 import org.joinmastodon.android.drafts.DraftStore;
 import org.joinmastodon.android.model.Attachment;
 import org.joinmastodon.android.model.Instance;
+import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.OutlineProviders;
 import org.joinmastodon.android.ui.drawables.EmptyDrawable;
 import org.joinmastodon.android.ui.utils.ImageDescriptionMetadata;
@@ -403,6 +406,7 @@ public class ComposeMediaViewController{
 
 	private void onRemoveMediaAttachmentClick(View v){
 		DraftMediaAttachment att=(DraftMediaAttachment) v.getTag();
+		att.cancelAltTextGeneration();
 		if(att.isUploadingOrProcessing())
 			att.cancelUpload();
 		attachments.remove(att);
@@ -713,11 +717,120 @@ public class ComposeMediaViewController{
 				// sends exactly what the field shows.
 				att.description=s.toString();
 				att.descriptionSaved=false;
+				att.altTextError=null;
 				editor.updateHelperAndCounter();
 				att.setDescriptionToTitle(); // ALT chip state follows the field immediately
 			}
 		});
+		editor.generateAltBtn.setOnClickListener(v->onGenerateAltTextClick(att));
 		return editor;
+	}
+
+	private void onGenerateAltTextClick(DraftMediaAttachment att){
+		Context ctx=fragment.getActivity();
+		if(ctx==null || att.generatingAltText)
+			return;
+		if(!AltTextGeneratorClient.isConfigured(
+				GlobalUserPreferences.aiAltTextApiUrl,
+				GlobalUserPreferences.aiAltTextApiKey,
+				GlobalUserPreferences.aiAltTextModel)){
+			new M3AlertDialogBuilder(ctx)
+					.setTitle(R.string.alt_text_gen_incomplete_title)
+					.setMessage(R.string.alt_text_gen_incomplete_body)
+					.setPositiveButton(R.string.ok, null)
+					.show();
+			return;
+		}
+		if(!TextUtils.isEmpty(att.description)){
+			new M3AlertDialogBuilder(ctx)
+					.setTitle(R.string.alt_text_gen_replace_title)
+					.setMessage(R.string.alt_text_gen_replace_body)
+					.setPositiveButton(R.string.alt_text_gen_replace_confirm, (d, w)->startAltTextGeneration(att))
+					.setNegativeButton(R.string.cancel, null)
+					.show();
+			return;
+		}
+		startAltTextGeneration(att);
+	}
+
+	private void startAltTextGeneration(DraftMediaAttachment att){
+		Context ctx=fragment.getActivity();
+		if(ctx==null || destroyed || !attachments.contains(att) || att.generatingAltText)
+			return;
+		att.cancelAltTextGeneration();
+		att.generatingAltText=true;
+		att.altTextError=null;
+		DescriptionEditor currentEditor=descriptionEditors.get(att);
+		if(currentEditor!=null)
+			currentEditor.updateGenerationUi();
+
+		File localFile=resolveLocalImageFile(att);
+		String remoteUrl=att.serverAttachment!=null
+				? (!TextUtils.isEmpty(att.serverAttachment.url) ? att.serverAttachment.url : att.serverAttachment.previewUrl)
+				: null;
+
+		att.altTextHandle=AltTextGeneratorClient.generateAltText(
+				ctx.getApplicationContext(),
+				GlobalUserPreferences.aiAltTextApiUrl,
+				GlobalUserPreferences.aiAltTextApiKey,
+				GlobalUserPreferences.aiAltTextModel,
+				att.uri,
+				localFile,
+				remoteUrl,
+				fragment.getSelectedLanguageTag(),
+				new Callback<>(){
+					@Override
+					public void onSuccess(String generated){
+						att.generatingAltText=false;
+						att.altTextHandle=null;
+						att.altTextError=null;
+						if(destroyed || fragment.getActivity()==null || !attachments.contains(att))
+							return;
+						att.description=generated;
+						att.descriptionSaved=false;
+						DescriptionEditor ed=descriptionEditors.get(att);
+						if(ed!=null){
+							ed.setText(generated);
+							ed.updateGenerationUi();
+						}
+						att.setDescriptionToTitle();
+					}
+
+					@Override
+					public void onError(ErrorResponse error){
+						att.generatingAltText=false;
+						att.altTextHandle=null;
+						Context activity=fragment.getActivity();
+						if(destroyed || activity==null || !attachments.contains(att))
+							return;
+						String msg=error instanceof MastodonErrorResponse mer && !TextUtils.isEmpty(mer.error)
+								? mer.error
+								: activity.getString(R.string.error);
+						att.altTextError=msg;
+						DescriptionEditor ed=descriptionEditors.get(att);
+						if(ed!=null)
+							ed.updateGenerationUi();
+						new M3AlertDialogBuilder(activity)
+								.setTitle(R.string.alt_text_gen_error_title)
+								.setMessage(msg)
+								.setPositiveButton(R.string.retry, (d, w)->startAltTextGeneration(att))
+								.setNegativeButton(R.string.ok, null)
+								.show();
+					}
+				});
+	}
+
+	@Nullable
+	private static File resolveLocalImageFile(DraftMediaAttachment att){
+		UploadStaging.StagedUpload staged=att.stagedUpload;
+		if(staged!=null && staged.file!=null && staged.file.isFile())
+			return staged.file;
+		if(!TextUtils.isEmpty(att.draftFilePath)){
+			File f=new File(att.draftFilePath);
+			if(f.isFile())
+				return f;
+		}
+		return null;
 	}
 
 	public void setDescriptionBlockHiddenByPoll(boolean hidden){
@@ -760,6 +873,9 @@ public class ComposeMediaViewController{
 		final ImageView thumb;
 		final TextView label, helper;
 		final EditText field;
+		final View generateAltContainer;
+		final ImageButton generateAltBtn;
+		final ProgressBar generateAltProgress;
 		boolean updating;
 
 		DescriptionEditor(DraftMediaAttachment attachment, View view){
@@ -769,12 +885,16 @@ public class ComposeMediaViewController{
 			label=view.findViewById(R.id.label);
 			field=view.findViewById(R.id.edit);
 			helper=view.findViewById(R.id.helper);
+			generateAltContainer=view.findViewById(R.id.generate_alt_container);
+			generateAltBtn=view.findViewById(R.id.generate_alt_btn);
+			generateAltProgress=view.findViewById(R.id.generate_alt_progress);
 		}
 
 		void bind(int imageIndex, int imageCount){
 			label.setText(fragment.getString(R.string.image_x, imageIndex));
 			field.setContentDescription(fragment.getString(R.string.image_description_a11y, imageIndex, imageCount));
 			setText(attachment.description);
+			updateGenerationUi();
 		}
 
 		void setText(String text){
@@ -788,12 +908,37 @@ public class ComposeMediaViewController{
 			updateHelperAndCounter();
 		}
 
+		void updateGenerationUi(){
+			boolean showAction=AltTextGeneratorClient.hasValidEndpoint(GlobalUserPreferences.aiAltTextApiUrl)
+					|| attachment.generatingAltText;
+			generateAltContainer.setVisibility(showAction ? View.VISIBLE : View.GONE);
+			generateAltBtn.setVisibility(attachment.generatingAltText ? View.INVISIBLE : View.VISIBLE);
+			generateAltBtn.setEnabled(!attachment.generatingAltText);
+			generateAltProgress.setVisibility(attachment.generatingAltText ? View.VISIBLE : View.GONE);
+			field.setEnabled(!attachment.generatingAltText);
+			updateHelperAndCounter();
+		}
+
 		/**
 		 * Helper line when the field is empty; "N/1500" counter only in the last 200
-		 * characters (§3); hidden otherwise. The slot is a polite live region so the
-		 * counter is announced only while visible (§5).
+		 * characters (§3); live generation status or error when active; hidden otherwise.
+		 * The slot is a polite live region so announcements stay non-intrusive (§5).
 		 */
 		void updateHelperAndCounter(){
+			Context ctx=helper.getContext();
+			if(attachment.generatingAltText){
+				helper.setVisibility(View.VISIBLE);
+				helper.setTextColor(UiUtils.getThemeColor(ctx, R.attr.colorM3Primary));
+				helper.setText(R.string.alt_text_gen_generating);
+				return;
+			}
+			if(!TextUtils.isEmpty(attachment.altTextError)){
+				helper.setVisibility(View.VISIBLE);
+				helper.setTextColor(UiUtils.getThemeColor(ctx, R.attr.colorM3Error));
+				helper.setText(attachment.altTextError);
+				return;
+			}
+			helper.setTextColor(UiUtils.getThemeColor(ctx, R.attr.colorM3OnSurfaceVariant));
 			int len=field.getText().length();
 			if(len>ImageDescriptionMetadata.MAX_DESCRIPTION_LENGTH-200){
 				helper.setVisibility(View.VISIBLE);
@@ -816,6 +961,7 @@ public class ComposeMediaViewController{
 	public void cancelAllUploads(){
 		destroyed=true;
 		for(DraftMediaAttachment att:attachments){
+			att.cancelAltTextGeneration();
 			if(att.isUploadingOrProcessing())
 				att.cancelUpload();
 			// t_8ab12a49 S1: every call site (fragment destroy, thread-segment removal)
@@ -993,6 +1139,7 @@ public class ComposeMediaViewController{
 	 */
 	public void clearAllAttachments(){
 		for(DraftMediaAttachment att:new ArrayList<>(attachments)){
+			att.cancelAltTextGeneration();
 			if(att.isUploadingOrProcessing())
 				att.cancelUpload();
 			releaseStagedUpload(att);
@@ -1113,6 +1260,17 @@ public class ComposeMediaViewController{
 		private transient boolean errorColors;
 		private transient Animator errorTransitionAnimator;
 		public transient View dragLayer;
+		public transient AltTextGeneratorClient.Handle altTextHandle;
+		public transient boolean generatingAltText;
+		public transient String altTextError;
+
+		public void cancelAltTextGeneration(){
+			generatingAltText=false;
+			if(altTextHandle!=null){
+				altTextHandle.cancel();
+				altTextHandle=null;
+			}
+		}
 
 		public void cancelUpload(){
 			switch(state){

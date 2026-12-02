@@ -234,6 +234,28 @@ public class SettingsImportValidatorTest{
 	}
 
 	@Test
+	public void aiAltTextSecretsAndEndpointsExcludedFromExportAndImport() throws Exception{
+		Map<String, Object> globalIn=mapOf(
+				"playGifs", true,
+				"aiAltTextApiKey", "sk-secret-key",
+				"aiAltTextApiUrl", "https://api.openai.com/v1",
+				"aiAltTextModel", "gpt-4o-mini"
+		);
+		JsonObject doc=SettingsSchema.buildExportDocument("1.4.6", 10406, globalIn, new LinkedHashMap<>());
+		JsonObject exportedGlobal=doc.getAsJsonObject("GlobalUserPreferences");
+		assertTrue(exportedGlobal.has("playGifs"));
+		assertFalse(exportedGlobal.has("aiAltTextApiKey"));
+		assertFalse(exportedGlobal.has("aiAltTextApiUrl"));
+		assertFalse(exportedGlobal.has("aiAltTextModel"));
+
+		LinkedHashMap<String, Object> imported=SettingsImportValidator.validate(globalIn, SettingsSchema.GLOBAL);
+		assertEquals(Boolean.TRUE, imported.get("playGifs"));
+		assertFalse(imported.containsKey("aiAltTextApiKey"));
+		assertFalse(imported.containsKey("aiAltTextApiUrl"));
+		assertFalse(imported.containsKey("aiAltTextModel"));
+	}
+
+	@Test
 	public void accountColorRejectsUnknownEnumValue(){
 		try{
 			SettingsImportValidator.validate(mapOf("color", "INVALID_COLOR"), SettingsSchema.ACCOUNT);

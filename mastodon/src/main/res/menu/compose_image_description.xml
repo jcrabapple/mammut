@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
+	<item android:id="@+id/generate_alt" android:showAsAction="always" android:icon="@drawable/ic_fluent_sparkle_24_regular" android:title="@string/alt_text_gen_action" android:visible="false"/>
 	<item android:id="@+id/help" android:showAsAction="always" android:icon="@drawable/ic_help_24px" android:title="@string/help"/>
 </menu>

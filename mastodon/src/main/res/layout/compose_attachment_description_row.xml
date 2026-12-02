@@ -26,13 +26,52 @@
 		android:layout_weight="1"
 		android:orientation="vertical">
 
-		<TextView
-			android:id="@+id/label"
-			android:layout_width="wrap_content"
+		<LinearLayout
+			android:layout_width="match_parent"
 			android:layout_height="wrap_content"
-			android:textAppearance="@style/m3_label_medium"
-			android:textColor="?colorM3OnSurfaceVariant"
-			tools:text="Image 1"/>
+			android:orientation="horizontal"
+			android:gravity="center_vertical">
+
+			<TextView
+				android:id="@+id/label"
+				android:layout_width="0dp"
+				android:layout_height="wrap_content"
+				android:layout_weight="1"
+				android:textAppearance="@style/m3_label_medium"
+				android:textColor="?colorM3OnSurfaceVariant"
+				tools:text="Image 1"/>
+
+			<FrameLayout
+				android:id="@+id/generate_alt_container"
+				android:layout_width="36dp"
+				android:layout_height="36dp"
+				android:visibility="gone"
+				tools:visibility="visible">
+
+				<ImageButton
+					android:id="@+id/generate_alt_btn"
+					android:layout_width="match_parent"
+					android:layout_height="match_parent"
+					android:background="?android:attr/selectableItemBackgroundBorderless"
+					android:src="@drawable/ic_fluent_sparkle_24_regular"
+					android:tint="?colorM3Primary"
+					android:scaleType="center"
+					android:contentDescription="@string/alt_text_gen_action"
+					android:tooltipText="@string/alt_text_gen_action"/>
+
+				<ProgressBar
+					android:id="@+id/generate_alt_progress"
+					style="?android:attr/progressBarStyleSmall"
+					android:layout_width="20dp"
+					android:layout_height="20dp"
+					android:layout_gravity="center"
+					android:indeterminate="true"
+					android:indeterminateTint="?colorM3Primary"
+					android:visibility="gone"/>
+
+			</FrameLayout>
+
+		</LinearLayout>
 
 		<EditText
 			android:id="@+id/edit"

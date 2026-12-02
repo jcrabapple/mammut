@@ -8,6 +8,7 @@ import android.graphics.drawable.Drawable;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.util.Log;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
@@ -18,10 +19,15 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.ProgressBar;
 
+import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.R;
+import org.joinmastodon.android.api.AltTextGeneratorClient;
 import org.joinmastodon.android.api.MastodonAPIController;
+import org.joinmastodon.android.api.MastodonErrorResponse;
 import org.joinmastodon.android.model.Attachment;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.photoviewer.PhotoViewer;
@@ -32,6 +38,8 @@ import java.util.Collections;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import me.grishka.appkit.api.Callback;
+import me.grishka.appkit.api.ErrorResponse;
 import me.grishka.appkit.imageloader.ViewImageLoader;
 import me.grishka.appkit.imageloader.requests.UrlImageLoaderRequest;
 import me.grishka.appkit.utils.V;
@@ -44,6 +52,9 @@ public class ComposeImageDescriptionFragment extends MastodonToolbarFragment{
 	private FixedAspectRatioImageView image;
 	private ContextThemeWrapper themeWrapper;
 	private PhotoViewer photoViewer;
+	private MenuItem generateAltMenuItem;
+	private AltTextGeneratorClient.Handle altTextHandle;
+	private boolean generatingAltText;
 
 	@Override
 	public void onCreate(Bundle savedInstanceState){
@@ -122,10 +133,21 @@ public class ComposeImageDescriptionFragment extends MastodonToolbarFragment{
 	@Override
 	public void onCreateOptionsMenu(Menu menu, MenuInflater inflater){
 		inflater.inflate(R.menu.compose_image_description, menu);
+		generateAltMenuItem=menu.findItem(R.id.generate_alt);
+		Attachment.Type type=Attachment.Type.valueOf(getArguments().getString("attachmentType"));
+		if(generateAltMenuItem!=null){
+			generateAltMenuItem.setVisible(type==Attachment.Type.IMAGE
+					&& AltTextGeneratorClient.hasValidEndpoint(GlobalUserPreferences.aiAltTextApiUrl));
+			updateGenerateMenuState();
+		}
 	}
 
 	@Override
 	public boolean onOptionsItemSelected(MenuItem item){
+		if(item.getItemId()==R.id.generate_alt){
+			onGenerateAltClick();
+			return true;
+		}
 		if(item.getItemId()==R.id.help){
 			new M3AlertDialogBuilder(themeWrapper)
 					.setTitle(R.string.what_is_alt_text)
@@ -134,6 +156,113 @@ public class ComposeImageDescriptionFragment extends MastodonToolbarFragment{
 					.show();
 		}
 		return true;
+	}
+
+	private void onGenerateAltClick(){
+		if(generatingAltText || getActivity()==null)
+			return;
+		if(!AltTextGeneratorClient.isConfigured(
+				GlobalUserPreferences.aiAltTextApiUrl,
+				GlobalUserPreferences.aiAltTextApiKey,
+				GlobalUserPreferences.aiAltTextModel)){
+			new M3AlertDialogBuilder(themeWrapper)
+					.setTitle(R.string.alt_text_gen_incomplete_title)
+					.setMessage(R.string.alt_text_gen_incomplete_body)
+					.setPositiveButton(R.string.ok, null)
+					.show();
+			return;
+		}
+		if(!TextUtils.isEmpty(edit.getText().toString().trim())){
+			new M3AlertDialogBuilder(themeWrapper)
+					.setTitle(R.string.alt_text_gen_replace_title)
+					.setMessage(R.string.alt_text_gen_replace_body)
+					.setPositiveButton(R.string.alt_text_gen_replace_confirm, (d, w)->startGenerateAlt())
+					.setNegativeButton(R.string.cancel, null)
+					.show();
+			return;
+		}
+		startGenerateAlt();
+	}
+
+	private void startGenerateAlt(){
+		Activity activity=getActivity();
+		if(activity==null || generatingAltText)
+			return;
+		Uri uri=getArguments().getParcelable("uri");
+		String remoteUrl=uri!=null && ("https".equalsIgnoreCase(uri.getScheme())) ? uri.toString() : null;
+		Uri localUri=remoteUrl==null ? uri : null;
+		generatingAltText=true;
+		edit.setEnabled(false);
+		updateGenerateMenuState();
+
+		altTextHandle=AltTextGeneratorClient.generateAltText(
+				activity.getApplicationContext(),
+				GlobalUserPreferences.aiAltTextApiUrl,
+				GlobalUserPreferences.aiAltTextApiKey,
+				GlobalUserPreferences.aiAltTextModel,
+				localUri,
+				null,
+				remoteUrl,
+				null,
+				new Callback<>(){
+					@Override
+					public void onSuccess(String result){
+						generatingAltText=false;
+						altTextHandle=null;
+						if(getActivity()==null)
+							return;
+						edit.setEnabled(true);
+						edit.setText(result);
+						edit.setSelection(edit.getText().length());
+						updateGenerateMenuState();
+					}
+
+					@Override
+					public void onError(ErrorResponse error){
+						generatingAltText=false;
+						altTextHandle=null;
+						if(getActivity()==null)
+							return;
+						edit.setEnabled(true);
+						updateGenerateMenuState();
+						String msg=error instanceof MastodonErrorResponse mer && !TextUtils.isEmpty(mer.error)
+								? mer.error
+								: getString(R.string.error);
+						new M3AlertDialogBuilder(themeWrapper)
+								.setTitle(R.string.alt_text_gen_error_title)
+								.setMessage(msg)
+								.setPositiveButton(R.string.retry, (d, w)->startGenerateAlt())
+								.setNegativeButton(R.string.ok, null)
+								.show();
+					}
+				});
+	}
+
+	private void updateGenerateMenuState(){
+		if(generateAltMenuItem==null)
+			return;
+		if(generatingAltText){
+			FrameLayout wrap=new FrameLayout(themeWrapper);
+			int pad=V.dp(12);
+			wrap.setPadding(pad, pad, pad, pad);
+			ProgressBar pb=new ProgressBar(themeWrapper, null, android.R.attr.progressBarStyleSmall);
+			pb.setIndeterminate(true);
+			wrap.addView(pb, new FrameLayout.LayoutParams(V.dp(24), V.dp(24)));
+			generateAltMenuItem.setActionView(wrap);
+			generateAltMenuItem.setEnabled(false);
+		}else{
+			generateAltMenuItem.setActionView(null);
+			generateAltMenuItem.setEnabled(true);
+		}
+	}
+
+	@Override
+	public void onDestroy(){
+		super.onDestroy();
+		if(altTextHandle!=null){
+			altTextHandle.cancel();
+			altTextHandle=null;
+		}
 	}
 
 	@Override
