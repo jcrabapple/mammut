@@ -70,9 +70,13 @@ public class SettingsMainFragment extends BaseSettingsFragment<Object>{
 				new ListItem<>(R.string.settings_add_account, 0, R.drawable.ic_add_24px, this::onAddAccountClick),
 
 				new SectionHeaderListItem(R.string.settings_app_settings),
-				new ListItem<>(R.string.settings_behavior, 0, R.drawable.ic_tune_24px, this::onBehaviorClick),
-				new ListItem<>(R.string.settings_display, 0, R.drawable.ic_style_24px, this::onDisplayClick)
-
+				new ListItem<>(R.string.settings_cat_appearance, 0, R.drawable.ic_style_24px, this::onAppearanceClick),
+				new ListItem<>(R.string.settings_cat_timeline, 0, R.drawable.ic_fluent_timeline_24_regular, this::onTimelineClick),
+				new ListItem<>(R.string.settings_cat_media, 0, R.drawable.ic_fluent_image_24_regular, this::onMediaClick),
+				new ListItem<>(R.string.settings_cat_posting, 0, R.drawable.ic_edit_square_24px, this::onPostingClick),
+				new ListItem<>(R.string.settings_cat_translation, 0, R.drawable.ic_fluent_translate_24_regular, this::onTranslationClick),
+				new ListItem<>(R.string.settings_cat_links, 0, R.drawable.ic_open_in_browser_24px, this::onLinksClick),
+				new ListItem<>(R.string.settings_cat_data, 0, R.drawable.ic_fluent_archive_24_regular, this::onDataClick)
 		));
 		if(AccountSessionManager.get(accountID).isEligibleForDonations()){
 			items.add(new ListItem<>(R.string.settings_manage_donations, 0, R.drawable.ic_settings_heart_24px, this::onManageDonationClick));
@@ -146,12 +150,32 @@ public class SettingsMainFragment extends BaseSettingsFragment<Object>{
 		Nav.go(getActivity(), SplashFragment.class, null);
 	}
 
-	private void onBehaviorClick(ListItem<?> item_){
+	private void onAppearanceClick(ListItem<?> item_){
+		Nav.go(getActivity(), SettingsDisplayFragment.class, makeFragmentArgs());
+	}
+
+	private void onTimelineClick(ListItem<?> item_){
+		Nav.go(getActivity(), SettingsTimelineFragment.class, makeFragmentArgs());
+	}
+
+	private void onMediaClick(ListItem<?> item_){
+		Nav.go(getActivity(), SettingsMediaFragment.class, makeFragmentArgs());
+	}
+
+	private void onPostingClick(ListItem<?> item_){
 		Nav.go(getActivity(), SettingsBehaviorFragment.class, makeFragmentArgs());
 	}
 
-	private void onDisplayClick(ListItem<?> item_){
-		Nav.go(getActivity(), SettingsDisplayFragment.class, makeFragmentArgs());
+	private void onTranslationClick(ListItem<?> item_){
+		Nav.go(getActivity(), SettingsTranslationFragment.class, makeFragmentArgs());
+	}
+
+	private void onLinksClick(ListItem<?> item_){
+		Nav.go(getActivity(), SettingsLinksFragment.class, makeFragmentArgs());
+	}
+
+	private void onDataClick(ListItem<?> item_){
+		Nav.go(getActivity(), SettingsDataFragment.class, makeFragmentArgs());
 	}
 
 	private void onAboutClick(ListItem<?> item_){

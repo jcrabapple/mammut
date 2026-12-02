@@ -53,11 +53,13 @@ public class SettingsAccountFragment extends BaseSettingsFragment<Void>{
 		items.add(new ListItem<>(R.string.settings_hidden_domains, R.string.settings_hidden_domains_explanation, R.drawable.ic_domain_disabled_24px, this::onHiddenDomainsClick));
 		items.add(new ListItem<>(R.string.settings_notifications, 0, R.drawable.ic_notifications_24px, this::onNotificationsClick));
 		items.add(new ListItem<>(R.string.settings_posting_defaults, 0, R.drawable.ic_edit_square_24px, this::onPostingDefaultsClick));
-		// MAMMUT: port from upstream master
-		items.add(new ListItem<>(R.string.sk_settings_instance, 0, R.drawable.ic_fluent_server_24_regular, this::onInstanceClick));
 
 		items.add(new SectionHeaderListItem(account.domain));
 		items.add(new ListItem<>(getString(R.string.settings_about_this_server), getString(R.string.settings_server_explanation), R.drawable.ic_dns_24px, this::onServerClick));
+		items.add(new ListItem<>(R.string.sk_settings_profile, 0, R.drawable.ic_fluent_open_24_regular, i->UiUtils.launchWebBrowser(getActivity(), "https://"+account.domain+"/settings/profile")));
+		items.add(new ListItem<>(R.string.sk_settings_auth, 0, R.drawable.ic_fluent_open_24_regular, i->UiUtils.launchWebBrowser(getActivity(), "https://"+account.domain+"/auth/edit")));
+		items.add(new ListItem<>(R.string.sk_settings_posting, 0, R.drawable.ic_fluent_open_24_regular, i->UiUtils.launchWebBrowser(getActivity(), "https://"+account.domain+"/settings/preferences/other")));
+		items.add(new ListItem<>(R.string.settings_tos, 0, R.drawable.ic_fluent_open_24_regular, i->UiUtils.launchWebBrowser(getActivity(), "https://"+account.domain+"/terms")));
 		if(account.isEligibleForDonations()){
 			items.add(new ListItem<>(R.string.settings_donate, 0, R.drawable.ic_volunteer_activism_24px, this::onDonateClick));
 		}
@@ -143,13 +145,6 @@ public class SettingsAccountFragment extends BaseSettingsFragment<Void>{
 
 	private void onPostingDefaultsClick(ListItem<?> item_){
 		Nav.go(getActivity(), SettingsPostingDefaultsFragment.class, makeFragmentArgs());
-	}
-
-	// MAMMUT: port from upstream master
-	private void onInstanceClick(ListItem<?> item_){
-		Bundle args=new Bundle();
-		args.putString("account", accountID);
-		Nav.go(getActivity(), SettingsInstanceFragment.class, args);
 	}
 
 	private void onServerClick(ListItem<?> item_){

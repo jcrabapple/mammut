@@ -56,32 +56,14 @@ import me.grishka.appkit.utils.SingleViewRecyclerAdapter;
 import me.grishka.appkit.utils.V;
 
 public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
-	private ListItem<Void> mediaCacheItem;
-
-	// MOSHIDON
-	private ListItem<Void> clearRecentEmojisItem, exportItem, importItem;
-	private static final int IMPORT_RESULT=314;
-	private static final int EXPORT_RESULT=271;
-	private static final String TAG="SettingsAboutAppFragment";
-
 	@Override
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
 		setTitle(getString(R.string.about_app, getString(R.string.app_name)));
-		AccountSession s=AccountSessionManager.get(accountID);
 		onDataLoaded(List.of(
-				new ListItem<>(R.string.settings_even_more, 0, i->UiUtils.launchWebBrowser(getActivity(), "https://"+s.domain+"/auth/edit")),
 				new ListItem<>(R.string.settings_contribute, 0, i->UiUtils.launchWebBrowser(getActivity(), getString(R.string.github_url))),
-				new ListItem<>(R.string.settings_tos, 0, i->UiUtils.launchWebBrowser(getActivity(), "https://"+s.domain+"/terms")),
-				new ListItem<>(R.string.settings_privacy_policy, 0, i->UiUtils.launchWebBrowser(getActivity(), getString(R.string.privacy_policy_url)), 0, true),
-				// MOSHIDON: export and import settings
-				exportItem=new ListItem<>(R.string.export_settings_title, R.string.export_settings_summary, R.drawable.ic_fluent_arrow_export_24_filled, this::onExportClick, 0, false),
-				importItem=new ListItem<>(R.string.import_settings_title, R.string.import_settings_summary, R.drawable.ic_fluent_arrow_import_24_filled, this::onImportClick, 0, true),
-
-				mediaCacheItem=new ListItem<>(R.string.settings_clear_cache, 0, this::onClearMediaCacheClick)
+				new ListItem<>(R.string.settings_privacy_policy, 0, i->UiUtils.launchWebBrowser(getActivity(), getString(R.string.privacy_policy_url)))
 		));
-
-		updateMediaCacheItem();
 	}
 
 	@Override
@@ -112,162 +94,9 @@ public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
 		return adapter;
 	}
 
-	// MOSHIDON:
-	private void onExportClick(ListItem<?> item){
-		// The magic will happen on the onActivityResult Method
-		Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-		intent.setType("application/json");
-		intent.putExtra(Intent.EXTRA_TITLE,"mammut-exported-settings.json");
-		startActivityForResult(intent, EXPORT_RESULT);
-	}
-
-	// MOSHIDON:
-	private void onImportClick(ListItem<?> item){
-		new M3AlertDialogBuilder(getContext())
-				.setTitle(R.string.import_settings_confirm)
-				.setIcon(R.drawable.ic_fluent_warning_24_regular)
-				.setMessage(R.string.import_settings_confirm_body)
-				.setPositiveButton(R.string.ok, (dialogInterface, i) -> {
-					Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-					intent.addCategory(Intent.CATEGORY_OPENABLE);
-					intent.setType("application/json");
-					startActivityForResult(intent, IMPORT_RESULT);
-				})
-				.setNegativeButton(R.string.cancel, null)
-				.show();
-	}
-
-	// MOSHIDON:
-	@Override
-	public void onActivityResult(int requestCode, int resultCode, Intent data){
-		if(requestCode==IMPORT_RESULT && resultCode==Activity.RESULT_OK){
-			Uri uri=data!=null ? data.getData() : null;
-			if(uri==null){
-				return;
-			}
-			// MAMMUT: audit R4 F2/S1.3 — the import path was the app's worst crash vector:
-			// any malformed JSON, wrong-typed value, or out-of-range ordinal either crashed
-			// here or poisoned SharedPreferences so the next startup loop-crashed in load().
-			// Everything now goes through the pure SettingsImportValidator against a versioned
-			// schema allowlist; NOTHING is written until the whole document validates, and any
-			// failure lands on the failure toast with prefs untouched.
-			try(InputStream inputStream=getContext().getContentResolver().openInputStream(uri)){
-				if(inputStream==null)
-					throw new IOException("null input stream");
-				String jsonString=readCapped(inputStream, SettingsSchema.MAX_IMPORT_BYTES);
-
-				Gson gson=new GsonBuilder().setObjectToNumberStrategy(ToNumberPolicy.LONG_OR_DOUBLE).create();
-
-				//check if json is not null
-				if(jsonString.isEmpty()){
-					throw new IOException("empty document");
-				}
-
-				JsonObject jsonObject=JsonParser.parseString(jsonString).getAsJsonObject();
-
-				//check if json has required attributes
-				if(!(jsonObject.has("versionName") && jsonObject.has("versionCode") && jsonObject.has("GlobalUserPreferences"))){
-					Toast.makeText(getContext(), getContext().getString(R.string.import_settings_failed), Toast.LENGTH_SHORT).show();
-					return;
-				}
-				// MAMMUT: a document from a newer schema is rejected rather than half-applied
-				if(jsonObject.has("schemaVersion") && jsonObject.get("schemaVersion").getAsInt()>SettingsSchema.VERSION){
-					throw new SettingsImportException("unsupported schemaVersion "+jsonObject.get("schemaVersion").getAsInt());
-				}
-				String versionName=jsonObject.get("versionName").getAsString();
-				int versionCode=jsonObject.get("versionCode").getAsInt();
-				Log.i(TAG, "onActivityResult: Reading exported settings ("+versionName+" "+versionCode+")");
-
-				// validate GlobalUserPreferences before any write
-				Map<String, ?> jsonGlobalPrefs=gson.fromJson(jsonObject.getAsJsonObject("GlobalUserPreferences"), Map.class);
-				LinkedHashMap<String, Object> validatedGlobal=SettingsImportValidator.validate(jsonGlobalPrefs, SettingsSchema.GLOBAL);
-
-				// validate LocalPreferences for all logged in accounts before any write
-				//TODO: maybe show a dialog for which accounts to import?
-				LinkedHashMap<AccountSession, LinkedHashMap<String, Object>> validatedAccounts=new LinkedHashMap<>();
-				for(AccountSession accountSession : AccountSessionManager.getInstance().getLoggedInAccounts()){
-					JsonObject accountBlock=SettingsSchema.findAccountBlock(jsonObject, accountSession.domain, accountSession.self.id);
-					if(accountBlock==null)
-						continue;
-					Map<String, ?> prefs=gson.fromJson(accountBlock, Map.class);
-					validatedAccounts.put(accountSession, SettingsImportValidator.validate(prefs, SettingsSchema.ACCOUNT));
-				}
-
-				// everything validated — apply in one commit per prefs file
-				boolean ok=applyValidated(GlobalUserPreferences.getPrefs().edit(), validatedGlobal);
-				for(Map.Entry<AccountSession, LinkedHashMap<String, Object>> accountEntry : validatedAccounts.entrySet()){
-					ok&=applyValidated(accountEntry.getKey().getRawLocalPreferences().edit(), accountEntry.getValue());
-				}
-				if(!ok){
-					Toast.makeText(getContext(), getContext().getString(R.string.import_settings_failed), Toast.LENGTH_SHORT).show();
-					return;
-				}
-
-				// restart app to apply new preferences
-				// https://stackoverflow.com/a/46848226
-				PackageManager packageManager=getContext().getPackageManager();
-				Intent intent=packageManager.getLaunchIntentForPackage(getContext().getPackageName());
-				ComponentName componentName=intent.getComponent();
-				Intent mainIntent=Intent.makeRestartActivityTask(componentName);
-				// Required for API 34 and later
-				// Ref: https://developer.android.com/about/versions/14/behavior-changes-14#safer-intents
-				mainIntent.setPackage(getContext().getPackageName());
-				getContext().startActivity(mainIntent);
-				Runtime.getRuntime().exit(0);
-			}catch(IOException | SettingsImportException e){
-				Log.w(TAG, "Could not import settings", e);
-				Toast.makeText(getContext(), getContext().getString(R.string.import_settings_failed), Toast.LENGTH_SHORT).show();
-			}catch(RuntimeException e){
-				// malformed JSON, non-object documents, type surprises from getAs* accessors
-				Log.w(TAG, "Could not import settings", e);
-				Toast.makeText(getContext(), getContext().getString(R.string.import_settings_failed), Toast.LENGTH_SHORT).show();
-			}
-		}
-
-		if(requestCode==EXPORT_RESULT && resultCode==Activity.RESULT_OK){
-			if(data==null || data.getData()==null){
-				Toast.makeText(getContext(), R.string.error_saving_file, Toast.LENGTH_SHORT).show();
-				return;
-			}
-			try{
-				JsonObject jsonObject=SettingsSchema.buildExportDocument(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
-						GlobalUserPreferences.getPrefs().getAll(), collectAccountPrefs());
-
-				File file=new File(getContext().getCacheDir(), "mammut-exported-settings.json");
-				// MAMMUT: audit R4 F11/S1#5 — try-with-resources on every stream, a null provider
-				// stream is a failure (not a silent NPE), and the cache copy is always deleted
-				try(FileWriter writer=new FileWriter(file)){
-					writer.write(jsonObject.toString());
-					writer.flush();
-				}
-
-				// Got this from stackoverflow at https://stackoverflow.com/a/67046741
-				OutputStream os=getContext().getContentResolver().openOutputStream(data.getData());
-				if(os==null){
-					file.delete();
-					throw new IOException("null output stream");
-				}
-				try(InputStream is=new FileInputStream(file); OutputStream out=os){
-					byte[] buffer=new byte[1024];
-					int length;
-					while((length=is.read(buffer))>0){
-						out.write(buffer, 0, length);
-					}
-					out.flush();
-				}finally{
-					file.delete();
-				}
-			}catch(IOException e){
-				Log.e(TAG, "Could not export settings", e);
-				// The stack trace is in logcat; the user gets the fact, not a Java message.
-				Toast.makeText(getContext(), R.string.error_saving_file, Toast.LENGTH_SHORT).show();
-			}
-		}
-	}
-
 	// MAMMUT: audit R4 F2/S1.3 — read at most maxBytes so a hostile/malformed provider can't
 	// make us buffer an unbounded document; over-cap input is an import failure
-	private static String readCapped(InputStream inputStream, int maxBytes) throws IOException{
+	static String readCapped(InputStream inputStream, int maxBytes) throws IOException{
 		StringBuilder sb=new StringBuilder();
 		char[] buffer=new char[4096];
 		try(BufferedReader reader=new BufferedReader(new InputStreamReader(inputStream))){
@@ -284,7 +113,7 @@ public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
 	}
 
 	// MAMMUT: account blocks keyed by the S1#3 composite (see SettingsSchema.accountBlockKey)
-	private LinkedHashMap<String, Map<String, ?>> collectAccountPrefs(){
+	static LinkedHashMap<String, Map<String, ?>> collectAccountPrefs(){
 		LinkedHashMap<String, Map<String, ?>> accounts=new LinkedHashMap<>();
 		for(AccountSession accountSession : AccountSessionManager.getInstance().getLoggedInAccounts()){
 			accounts.put(SettingsSchema.accountBlockKey(accountSession.domain, accountSession.self.id), accountSession.getRawLocalPreferences().getAll());
@@ -295,7 +124,7 @@ public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
 	// MAMMUT: the validator only emits Boolean/Integer/Long/Float/String, so the apply step
 	// preserves int-vs-long storage exactly (the pre-fix importer squashed every long into
 	// a truncated int, which is what broke catchUpLastAt round-trips)
-	private static boolean applyValidated(SharedPreferences.Editor editor, LinkedHashMap<String, Object> values){
+	static boolean applyValidated(SharedPreferences.Editor editor, LinkedHashMap<String, Object> values){
 		for(Map.Entry<String, Object> entry : values.entrySet()){
 			String key=entry.getKey();
 			Object value=entry.getValue();
@@ -587,33 +416,5 @@ public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
 			if(value instanceof Integer i) return i;
 			throw new SettingsImportException(key+": expected integer");
 		}
-	}
-
-	private void onClearMediaCacheClick(ListItem<?> item){
-		Activity activity=getActivity();
-		if(activity==null)
-			return;
-		android.content.Context appCtx=activity.getApplicationContext();
-		MastodonAPIController.runInBackground(()->{
-			ImageCache.getInstance(appCtx).clear();
-			activity.runOnUiThread(()->{
-				Activity current=getActivity();
-				if(current==null || current.isFinishing() || current.isDestroyed())
-					return;
-				Toast.makeText(current, R.string.media_cache_cleared, Toast.LENGTH_SHORT).show();
-				updateMediaCacheItem();
-			});
-		});
-	}
-
-	private void updateMediaCacheItem(){
-		Activity activity=getActivity();
-		if(activity==null)
-			return;
-		DiskLruCache cache=ImageCache.getInstance(activity).getDiskCache();
-		long size=cache==null ? 0 : cache.size();
-		mediaCacheItem.subtitle=UiUtils.formatFileSize(activity, size, false);
-		mediaCacheItem.isEnabled=size>0;
-		rebindItem(mediaCacheItem);
 	}
 }

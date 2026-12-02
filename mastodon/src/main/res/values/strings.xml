@@ -747,6 +747,28 @@
 	<string name="settings_privacy">Privacy and reach</string>
 	<string name="settings_discoverable">Feature profile and posts in discovery algorithms</string>
 	<string name="settings_indexable">Include public posts in search results</string>
+	<!-- MAMMUT: reorganized settings categories and section headers -->
+	<string name="settings_cat_appearance">Appearance</string>
+	<string name="settings_cat_timeline">Timeline &amp; reading</string>
+	<string name="settings_cat_media">Media &amp; captions</string>
+	<string name="settings_cat_posting">Posting &amp; interactions</string>
+	<string name="settings_cat_translation">Translation</string>
+	<string name="settings_cat_links">Links</string>
+	<string name="settings_cat_data">Backup &amp; storage</string>
+	<string name="settings_section_theme">Theme &amp; typography</string>
+	<string name="settings_section_navigation">Navigation &amp; layout</string>
+	<string name="settings_section_post_display">Post display</string>
+	<string name="settings_section_live_updates">Live updates</string>
+	<string name="settings_section_pronouns">Pronouns</string>
+	<string name="settings_section_captions">Image descriptions</string>
+	<string name="settings_section_media_playback">Media &amp; playback</string>
+	<string name="settings_section_composing">Composing &amp; replies</string>
+	<string name="settings_section_confirmations">Confirmations &amp; feedback</string>
+	<string name="settings_section_backup">Settings backup</string>
+	<string name="settings_section_storage">Storage</string>
+	<string name="settings_section_ntf_delivery">Delivery</string>
+	<string name="settings_section_ntf_types">Notify me about</string>
+	<string name="settings_section_ntf_app_wide">App-wide</string>
 
 	<plurals name="x_participants">
 		<item quantity="one">%,d participant</item>

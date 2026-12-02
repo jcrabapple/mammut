@@ -1,0 +1,4 @@
+Reorganized Settings into focused top-level categories with clear section headers:
+- Split App settings into Appearance, Timeline & reading, Media & captions, Posting & interactions, Translation, Links, Backup & storage, and About Mammut.
+- Cleaned up Account settings by removing duplicate Default posting visibility and merging Instance web links directly under the server section.
+- Grouped Account Notifications into Delivery, Notify me about, and App-wide sections.

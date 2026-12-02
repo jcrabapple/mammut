@@ -26,13 +26,13 @@ import org.joinmastodon.android.E;
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.MastodonApp;
 import org.joinmastodon.android.R;
-import org.joinmastodon.android.api.LibreTranslateClient;
 import org.joinmastodon.android.api.session.AccountLocalPreferences;
 import org.joinmastodon.android.api.session.AccountSession;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.events.StatusDisplaySettingsChangedEvent;
 import org.joinmastodon.android.model.viewmodel.CheckableListItem;
 import org.joinmastodon.android.model.viewmodel.ListItem;
+import org.joinmastodon.android.model.viewmodel.SectionHeaderListItem;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.text.MammutTypeface;
 
@@ -48,85 +48,33 @@ import me.grishka.appkit.utils.V;
 
 public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 	private ImageView themeTransitionWindowView;
-	private ListItem<Void> themeItem;
-	private CheckableListItem<Void> showCWsItem, hideSensitiveMediaItem, interactionCountsItem, emojiInNamesItem, dynamicColorsItem;
-
-	// MOSHIDON:
-	private ListItem<Void> colorItem;
-	private ListItem<Void> typefaceItem;
-	private CheckableListItem<Void> trueBlackModeItem;
+	private ListItem<Void> themeItem, colorItem, typefaceItem;
+	private CheckableListItem<Void> trueBlackModeItem, enhanceTextSizeItem;
+	private CheckableListItem<Void> fabLeftItem, hideFabItem, marqueeItem, showDividersItem;
 	private AccountLocalPreferences lp;
-
-	// MAMMUT: phase 1 port from upstream master
-	private CheckableListItem<Void> enhanceTextSizeItem, marqueeItem, underlinedLinksItem, likeIconItem, spectatorModeItem, hideFabItem;
-	// MAMMUT: phase 2 port from upstream master
-	private CheckableListItem<Void> altIndicatorItem, noAltIndicatorItem, collapsePostsItem;
-	// MAMMUT: G14 — inline image descriptions ("The Caption Track")
-	private CheckableListItem<Void> inlineAltTextItem;
-	// MAMMUT: parity port from upstream master
-	private CheckableListItem<Void> showDividersItem, translateOpenedItem, fullWidthPostsItem;
-	// MAMMUT: port from upstream master
-	private CheckableListItem<Void> pronounsTimelinesItem, pronounsThreadsItem, pronounsUserListingsItem, showMediaPreviewItem;
-	// MAMMUT: opt-in left FAB placement + configurable LibreTranslate translation fallback
-	private CheckableListItem<Void> fabLeftItem;
-	private ListItem<Void> translationServiceItem;
 
 	@Override
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
-		setTitle(R.string.settings_display);
+		setTitle(R.string.settings_cat_appearance);
 
-		// MOSHIDON:
 		AccountSession s=AccountSessionManager.get(accountID);
 		lp=s.getLocalPreferences();
 
 		List<ListItem<Void>> items=new ArrayList<>();
+		items.add(new SectionHeaderListItem(R.string.settings_section_theme));
 		items.add(themeItem=new ListItem<>(R.string.settings_theme, getAppearanceValue(), R.drawable.ic_dark_mode_24px, this::onAppearanceClick));
-
-		// MOSHIDON: we use out own theme variations
-//		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.S){
-//			items.add(dynamicColorsItem=new CheckableListItem<>(R.string.settings_use_dynamic_colors, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.useDynamicColors, R.drawable.ic_palette_24px, item->{
-//				toggleCheckableItem(item);
-//				setUseDynamicColors(item.checked);
-//			}));
-//			dynamicColorsItem.checkedChangeListener=this::setUseDynamicColors;
-//		}
-
-		// MOSHIDON:
 		items.add(colorItem=new ListItem<>(getString(R.string.sk_settings_color_palette), getColorPaletteValue(), R.drawable.ic_fluent_color_24_regular, this::onColorClick));
-		items.add(trueBlackModeItem=new CheckableListItem<>(R.string.sk_settings_true_black, R.string.mo_setting_true_black_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.trueBlackTheme, R.drawable.ic_fluent_dark_theme_24_regular, i->onTrueBlackModeClick(), true));
-		// MAMMUT: FONT-SPEC §1 — typeface picker, directly under the display options
+		items.add(trueBlackModeItem=new CheckableListItem<>(R.string.sk_settings_true_black, R.string.mo_setting_true_black_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.trueBlackTheme, R.drawable.ic_fluent_dark_theme_24_regular, i->onTrueBlackModeClick()));
 		items.add(typefaceItem=new ListItem<>(R.string.settings_typeface, 0, R.drawable.ic_fluent_text_font_24_regular, this::onTypefaceClick));
 		typefaceItem.subtitle=getTypefaceValue();
-
-		// MAMMUT: phase 1 port from upstream master
 		items.add(enhanceTextSizeItem=new CheckableListItem<>(R.string.mo_settings_enhance_text_size, R.string.mo_settings_enhance_text_size_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.enhanceTextSize, R.drawable.ic_fluent_text_more_24_regular, i->onEnhanceTextSizeClick()));
-		items.add(marqueeItem=new CheckableListItem<>(R.string.sk_settings_enable_marquee, R.string.mo_setting_marquee_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.toolbarMarquee, R.drawable.ic_fluent_text_more_24_regular, this::toggleCheckableItem));
-		items.add(underlinedLinksItem=new CheckableListItem<>(R.string.sk_settings_underlined_links, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.underlinedLinks, R.drawable.ic_fluent_text_underline_24_regular, this::toggleCheckableItem));
-		items.add(likeIconItem=new CheckableListItem<>(R.string.sk_settings_like_icon, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.likeIcon, R.drawable.ic_fluent_heart_24_regular, this::toggleCheckableItem));
-		items.add(spectatorModeItem=new CheckableListItem<>(R.string.sk_settings_hide_interaction, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.spectatorMode, R.drawable.ic_fluent_star_off_24_regular, this::toggleCheckableItem));
-		items.add(hideFabItem=new CheckableListItem<>(R.string.sk_settings_hide_fab, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.autoHideFab, R.drawable.ic_fluent_edit_24_regular, this::toggleCheckableItem));
-		items.add(fabLeftItem=new CheckableListItem<>(R.string.mo_fab_on_left, R.string.mo_fab_on_left_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fabOnLeft, R.drawable.ic_fluent_arrow_bidirectional_left_right_24_regular, this::toggleCheckableItem));
-		// MAMMUT: phase 2 port from upstream master
-		items.add(altIndicatorItem=new CheckableListItem<>(R.string.sk_settings_show_alt_indicator, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.showAltIndicator, R.drawable.ic_fluent_scan_text_24_regular, this::toggleCheckableItem));
-		items.add(noAltIndicatorItem=new CheckableListItem<>(R.string.sk_settings_show_no_alt_indicator, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.showNoAltIndicator, R.drawable.ic_fluent_important_24_regular, this::toggleCheckableItem));
-		// MAMMUT: G14 — inline image descriptions ("The Caption Track")
-		items.add(inlineAltTextItem=new CheckableListItem<>(R.string.sk_settings_inline_alt_text, R.string.sk_settings_inline_alt_text_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.showInlineAltText, R.drawable.ic_fluent_scan_text_24_regular, this::toggleCheckableItem));
-		items.add(collapsePostsItem=new CheckableListItem<>(R.string.sk_settings_collapse_long_posts, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.collapseLongPosts, R.drawable.ic_fluent_chevron_down_24_regular, this::toggleCheckableItem));
-		items.add(showDividersItem=new CheckableListItem<>(R.string.mo_enable_dividers, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.showDividers, R.drawable.ic_fluent_timeline_24_regular, this::toggleCheckableItem));
-		items.add(fullWidthPostsItem=new CheckableListItem<>(R.string.mo_full_width_posts, R.string.mo_full_width_posts_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fullWidthPosts, R.drawable.ic_fluent_arrow_maximize_24_regular, this::toggleCheckableItem));
-		items.add(translateOpenedItem=new CheckableListItem<>(R.string.sk_settings_translate_only_opened, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.translateButtonOpenedOnly, R.drawable.ic_fluent_translate_24_regular, this::toggleCheckableItem));
-		items.add(translationServiceItem=new ListItem<>(getString(R.string.mo_translation_service), getTranslationServiceValue(), R.drawable.ic_fluent_translate_24_regular, this::onTranslationServiceClick));
-		// MAMMUT: port from upstream master — pronouns
-		items.add(showMediaPreviewItem=new CheckableListItem<>(R.string.mo_show_media_preview, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.showMediaPreview, R.drawable.ic_fluent_image_24_regular, this::toggleCheckableItem));
-		items.add(pronounsTimelinesItem=new CheckableListItem<>(R.string.sk_settings_display_pronouns_in_timelines, 0, CheckableListItem.Style.CHECKBOX, GlobalUserPreferences.displayPronounsInTimelines, 0, this::toggleCheckableItem));
-		items.add(pronounsThreadsItem=new CheckableListItem<>(R.string.sk_settings_display_pronouns_in_threads, 0, CheckableListItem.Style.CHECKBOX, GlobalUserPreferences.displayPronounsInThreads, 0, this::toggleCheckableItem));
-		items.add(pronounsUserListingsItem=new CheckableListItem<>(R.string.sk_settings_display_pronouns_in_user_listings, 0, CheckableListItem.Style.CHECKBOX, GlobalUserPreferences.displayPronounsInUserListings, 0, this::toggleCheckableItem));
 
-		items.add(showCWsItem=new CheckableListItem<>(R.string.settings_show_cws, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.showCWs, R.drawable.ic_warning_24px, this::toggleCheckableItem));
-		items.add(hideSensitiveMediaItem=new CheckableListItem<>(R.string.settings_hide_sensitive_media, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.hideSensitiveMedia, R.drawable.ic_no_adult_content_24px, this::toggleCheckableItem));
-		items.add(interactionCountsItem=new CheckableListItem<>(R.string.settings_show_interaction_counts, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.showInteractionCounts, R.drawable.ic_social_leaderboard_24px, this::toggleCheckableItem));
-		items.add(emojiInNamesItem=new CheckableListItem<>(R.string.settings_show_emoji_in_names, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.customEmojiInNames, R.drawable.ic_emoticon_24px, this::toggleCheckableItem));
+		items.add(new SectionHeaderListItem(R.string.settings_section_navigation));
+		items.add(fabLeftItem=new CheckableListItem<>(R.string.mo_fab_on_left, R.string.mo_fab_on_left_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fabOnLeft, R.drawable.ic_fluent_arrow_bidirectional_left_right_24_regular, this::toggleCheckableItem));
+		items.add(hideFabItem=new CheckableListItem<>(R.string.sk_settings_hide_fab, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.autoHideFab, R.drawable.ic_fluent_edit_24_regular, this::toggleCheckableItem));
+		items.add(marqueeItem=new CheckableListItem<>(R.string.sk_settings_enable_marquee, R.string.mo_setting_marquee_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.toolbarMarquee, R.drawable.ic_fluent_text_more_24_regular, this::toggleCheckableItem));
+		items.add(showDividersItem=new CheckableListItem<>(R.string.mo_enable_dividers, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.showDividers, R.drawable.ic_fluent_timeline_24_regular, this::toggleCheckableItem));
 		onDataLoaded(items);
 	}
 
@@ -162,37 +110,13 @@ public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 	@Override
 	protected void onHidden(){
 		super.onHidden();
-		GlobalUserPreferences.showCWs=showCWsItem.checked;
-		GlobalUserPreferences.hideSensitiveMedia=hideSensitiveMediaItem.checked;
-		GlobalUserPreferences.showInteractionCounts=interactionCountsItem.checked;
-		GlobalUserPreferences.customEmojiInNames=emojiInNamesItem.checked;
-		// MAMMUT: phase 1 port from upstream master
 		GlobalUserPreferences.toolbarMarquee=marqueeItem.checked;
-		GlobalUserPreferences.underlinedLinks=underlinedLinksItem.checked;
-		GlobalUserPreferences.likeIcon=likeIconItem.checked;
-		GlobalUserPreferences.spectatorMode=spectatorModeItem.checked;
 		GlobalUserPreferences.autoHideFab=hideFabItem.checked;
-		// MAMMUT: phase 2 port from upstream master
-		GlobalUserPreferences.showAltIndicator=altIndicatorItem.checked;
-		GlobalUserPreferences.showNoAltIndicator=noAltIndicatorItem.checked;
-		// MAMMUT: G14 — inline image descriptions ("The Caption Track")
-		GlobalUserPreferences.showInlineAltText=inlineAltTextItem.checked;
-		GlobalUserPreferences.collapseLongPosts=collapsePostsItem.checked;
-		// MAMMUT: parity port from upstream master — divider colour is baked into the item decoration
-		// MAMMUT: audit R4 F13 — showNavigationLabels / doubleTapToSearch had no consumer
-		// anywhere in the app; the dead switches are removed rather than left to rot
 		boolean restartPlease=GlobalUserPreferences.showDividers!=showDividersItem.checked;
 		GlobalUserPreferences.showDividers=showDividersItem.checked;
 		// MAMMUT: the FAB side is baked into the nav overlay at inflation; a change needs a recreate
 		restartPlease|=GlobalUserPreferences.fabOnLeft!=fabLeftItem.checked;
 		GlobalUserPreferences.fabOnLeft=fabLeftItem.checked;
-		// MAMMUT: post layout — full width vs indented after the avatar column
-		GlobalUserPreferences.fullWidthPosts=fullWidthPostsItem.checked;
-		GlobalUserPreferences.translateButtonOpenedOnly=translateOpenedItem.checked;
-		GlobalUserPreferences.displayPronounsInTimelines=pronounsTimelinesItem.checked;
-		GlobalUserPreferences.displayPronounsInThreads=pronounsThreadsItem.checked;
-		GlobalUserPreferences.displayPronounsInUserListings=pronounsUserListingsItem.checked;
-		GlobalUserPreferences.showMediaPreview=showMediaPreviewItem.checked;
 		GlobalUserPreferences.save();
 		if(restartPlease)
 			restartActivityToApplyNewTheme();
@@ -367,102 +291,12 @@ public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 		alert.show();
 	}
 
-	private void setUseDynamicColors(boolean useDynamicColors){
-		dynamicColorsItem.checked=useDynamicColors;
-		GlobalUserPreferences.useDynamicColors=useDynamicColors;
-		GlobalUserPreferences.save();
-		restartActivityToApplyNewTheme();
-	}
-
 	// MOSHIDON:
 	private String getColorPaletteValue(){
 		AccountLocalPreferences.ColorPreference color=AccountSessionManager.get(accountID).getLocalPreferences().color;
 		return color==null
 				? getString(R.string.sk_settings_color_palette_default, getString(GlobalUserPreferences.color.getName()))
 				: getString(color.getName());
-	}
-
-	// MAMMUT: universal translation — Mammut Translate (built-in, default), a custom
-	// LibreTranslate instance, or off. The instance's own translator is still preferred;
-	// the fallback is only used when it is unavailable.
-	private String getTranslationServiceValue(){
-		switch(GlobalUserPreferences.translationService){
-			case MAMMUT: return getString(R.string.mo_translation_mammut);
-			case CUSTOM: return getString(R.string.mo_translation_custom);
-			default: return getString(R.string.mo_translation_off);
-		}
-	}
-
-	private void onTranslationServiceClick(ListItem<?> item_){
-		Context ctx=getActivity();
-		GlobalUserPreferences.TranslationService[] modes={
-				GlobalUserPreferences.TranslationService.MAMMUT,
-				GlobalUserPreferences.TranslationService.CUSTOM,
-				GlobalUserPreferences.TranslationService.OFF};
-		String[] labels={
-				getString(R.string.mo_translation_mammut),
-				getString(R.string.mo_translation_custom),
-				getString(R.string.mo_translation_off)};
-		int selected=0;
-		for(int i=0;i<modes.length;i++)
-			if(modes[i]==GlobalUserPreferences.translationService)
-				selected=i;
-		new M3AlertDialogBuilder(ctx)
-				.setTitle(R.string.mo_translation_service)
-				.setSupportingText(R.string.mo_translation_service_summary)
-				.setSingleChoiceItems(labels, selected, (dlg, which)->{
-					dlg.dismiss();
-					if(modes[which]==GlobalUserPreferences.TranslationService.CUSTOM){
-						// Custom only takes effect once a URL is saved; cancelling keeps the prior mode.
-						openCustomTranslationDialog();
-					}else{
-						GlobalUserPreferences.translationService=modes[which];
-						GlobalUserPreferences.save();
-						translationServiceItem.subtitle=getTranslationServiceValue();
-						rebindItem(translationServiceItem);
-					}
-				})
-				.setNegativeButton(R.string.cancel, null)
-				.show();
-	}
-
-	private void openCustomTranslationDialog(){
-		Context ctx=getActivity();
-		LinearLayout layout=new LinearLayout(ctx);
-		layout.setOrientation(LinearLayout.VERTICAL);
-		int pad=V.dp(24);
-		layout.setPadding(pad, V.dp(12), pad, 0);
-		EditText urlField=new EditText(ctx);
-		urlField.setHint(R.string.mo_translation_url_hint);
-		urlField.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
-		urlField.setText(GlobalUserPreferences.libreTranslateUrl);
-		layout.addView(urlField);
-		EditText keyField=new EditText(ctx);
-		keyField.setHint(R.string.mo_translation_api_key_hint);
-		keyField.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-		keyField.setText(GlobalUserPreferences.libreTranslateApiKey);
-		layout.addView(keyField);
-		android.app.AlertDialog dialog=new M3AlertDialogBuilder(ctx)
-				.setTitle(R.string.mo_translation_custom_title)
-				.setSupportingText(R.string.mo_translation_custom_summary)
-				.setView(layout)
-				.setPositiveButton(R.string.save, null)
-				.setNegativeButton(R.string.cancel, null)
-				.show();
-		dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-			String candidate=urlField.getText().toString().trim();
-			if(org.joinmastodon.android.api.LibreTranslateClient.normalizeEndpoint(candidate)==null){
-				urlField.setError(getString(R.string.mo_translation_url_invalid));
-				return;
-			}
-			GlobalUserPreferences.libreTranslateUrl=candidate;
-			GlobalUserPreferences.libreTranslateApiKey=keyField.getText().toString().trim();
-			GlobalUserPreferences.translationService=GlobalUserPreferences.TranslationService.CUSTOM;
-			GlobalUserPreferences.save();
-			translationServiceItem.subtitle=getTranslationServiceValue();
-			rebindItem(translationServiceItem);
-			dialog.dismiss();
-		});
 	}
 
 	// MOSHIDON: may the overlords forgive my overloads
