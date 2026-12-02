@@ -84,6 +84,8 @@ public class GlobalUserPreferences{
 	public static String aiAltTextApiUrl="";
 	public static String aiAltTextApiKey="";
 	public static String aiAltTextModel="";
+	public static AltTextPromptStyle aiAltTextPromptStyle=AltTextPromptStyle.DEFAULT;
+	public static String aiAltTextCustomPrompt="";
 
 	// MOSHIDON: we changed this to public, because otherwise we can't export the settings
 	public static SharedPreferences getPrefs(){
@@ -168,6 +170,8 @@ public class GlobalUserPreferences{
 		aiAltTextApiUrl=prefs.getString("aiAltTextApiUrl", "");
 		aiAltTextApiKey=prefs.getString("aiAltTextApiKey", "");
 		aiAltTextModel=prefs.getString("aiAltTextModel", "");
+		aiAltTextPromptStyle=enumOr(AltTextPromptStyle.class, prefs.getString("aiAltTextPromptStyle", null), AltTextPromptStyle.DEFAULT);
+		aiAltTextCustomPrompt=prefs.getString("aiAltTextCustomPrompt", "");
 
 
 		if(!prefs.getBoolean("perAccountMigrationDone", false)){
@@ -253,6 +257,8 @@ public class GlobalUserPreferences{
 				.putString("aiAltTextApiUrl", aiAltTextApiUrl==null ? "" : aiAltTextApiUrl)
 				.putString("aiAltTextApiKey", aiAltTextApiKey==null ? "" : aiAltTextApiKey)
 				.putString("aiAltTextModel", aiAltTextModel==null ? "" : aiAltTextModel)
+				.putString("aiAltTextPromptStyle", aiAltTextPromptStyle.name())
+				.putString("aiAltTextCustomPrompt", aiAltTextCustomPrompt==null ? "" : aiAltTextCustomPrompt)
 
 				.apply();
 	}
@@ -314,6 +320,14 @@ public class GlobalUserPreferences{
 		MAMMUT,
 		CUSTOM,
 		OFF
+	}
+
+	// MAMMUT: prompt style for OpenAI-compatible AI alt text generation
+	public enum AltTextPromptStyle{
+		DEFAULT,
+		CONCISE,
+		DETAILED,
+		CUSTOM
 	}
 
 	public enum PreReplySheetType{

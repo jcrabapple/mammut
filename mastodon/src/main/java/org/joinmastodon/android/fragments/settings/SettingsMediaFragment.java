@@ -32,7 +32,7 @@ import me.grishka.appkit.utils.V;
  */
 public class SettingsMediaFragment extends BaseSettingsFragment<Void>{
 	private CheckableListItem<Void> inlineAltTextItem, altIndicatorItem, noAltIndicatorItem, altTextRemindersItem;
-	private ListItem<Void> aiApiUrlItem, aiApiKeyItem, aiTestItem, aiModelItem;
+	private ListItem<Void> aiApiUrlItem, aiApiKeyItem, aiTestItem, aiModelItem, aiPromptItem;
 	private CheckableListItem<Void> showMediaPreviewItem, hideSensitiveMediaItem, playGifsItem, overlayMediaItem;
 
 	private AltTextGeneratorClient.Handle testHandle;
@@ -56,6 +56,7 @@ public class SettingsMediaFragment extends BaseSettingsFragment<Void>{
 				aiApiKeyItem=new ListItem<>(getString(R.string.alt_text_gen_api_key), getApiKeySubtitle(), R.drawable.ic_fluent_key_24_regular, this::onApiKeyClick),
 				aiTestItem=new ListItem<>(getString(R.string.alt_text_gen_test), getString(R.string.alt_text_gen_test_summary), R.drawable.ic_fluent_cloud_checkmark_24_regular, this::onTestConnectionClick),
 				aiModelItem=new ListItem<>(getString(R.string.alt_text_gen_model), getModelSubtitle(), R.drawable.ic_fluent_sparkle_24_regular, this::onModelClick),
+				aiPromptItem=new ListItem<>(getString(R.string.alt_text_gen_prompt), getPromptSubtitle(), R.drawable.ic_fluent_chat_sparkle_24_regular, this::onPromptClick),
 
 				new SectionHeaderListItem(R.string.settings_section_media_playback),
 				showMediaPreviewItem=new CheckableListItem<>(R.string.mo_show_media_preview, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.showMediaPreview, R.drawable.ic_fluent_image_24_regular, this::toggleCheckableItem),
@@ -107,6 +108,100 @@ public class SettingsMediaFragment extends BaseSettingsFragment<Void>{
 		return TextUtils.isEmpty(GlobalUserPreferences.aiAltTextModel)
 				? getString(R.string.alt_text_gen_model_not_selected)
 				: GlobalUserPreferences.aiAltTextModel;
+	}
+
+	private String getPromptSubtitle(){
+		return switch(GlobalUserPreferences.aiAltTextPromptStyle){
+			case CONCISE -> getString(R.string.alt_text_gen_prompt_concise);
+			case DETAILED -> getString(R.string.alt_text_gen_prompt_detailed);
+			case CUSTOM -> {
+				String custom=GlobalUserPreferences.aiAltTextCustomPrompt==null ? "" : GlobalUserPreferences.aiAltTextCustomPrompt.trim();
+				if(custom.isEmpty())
+					yield getString(R.string.alt_text_gen_prompt_custom);
+				String singleLine=custom.replaceAll("\\s+", " ");
+				if(singleLine.length()>48)
+					singleLine=singleLine.substring(0, 47)+"…";
+				yield getString(R.string.alt_text_gen_prompt_custom_preview, singleLine);
+			}
+			default -> getString(R.string.alt_text_gen_prompt_default);
+		};
+	}
+
+	private void onPromptClick(ListItem<?> item_){
+		Context ctx=getActivity();
+		if(ctx==null)
+			return;
+		GlobalUserPreferences.AltTextPromptStyle[] styles={
+				GlobalUserPreferences.AltTextPromptStyle.DEFAULT,
+				GlobalUserPreferences.AltTextPromptStyle.CONCISE,
+				GlobalUserPreferences.AltTextPromptStyle.DETAILED,
+				GlobalUserPreferences.AltTextPromptStyle.CUSTOM
+		};
+		String[] labels={
+				getString(R.string.alt_text_gen_prompt_default),
+				getString(R.string.alt_text_gen_prompt_concise),
+				getString(R.string.alt_text_gen_prompt_detailed),
+				getString(R.string.alt_text_gen_prompt_custom)
+		};
+		int selected=0;
+		for(int i=0;i<styles.length;i++){
+			if(styles[i]==GlobalUserPreferences.aiAltTextPromptStyle){
+				selected=i;
+				break;
+			}
+		}
+		new M3AlertDialogBuilder(ctx)
+				.setTitle(R.string.alt_text_gen_prompt)
+				.setSupportingText(R.string.alt_text_gen_prompt_summary)
+				.setSingleChoiceItems(labels, selected, (dlg, which)->{
+					dlg.dismiss();
+					if(styles[which]==GlobalUserPreferences.AltTextPromptStyle.CUSTOM){
+						openCustomPromptDialog();
+					}else{
+						GlobalUserPreferences.aiAltTextPromptStyle=styles[which];
+						GlobalUserPreferences.save();
+						aiPromptItem.subtitle=getPromptSubtitle();
+						rebindItem(aiPromptItem);
+					}
+				})
+				.setNegativeButton(R.string.cancel, null)
+				.show();
+	}
+
+	private void openCustomPromptDialog(){
+		Context ctx=getActivity();
+		if(ctx==null)
+			return;
+		LinearLayout layout=createDialogInputContainer(ctx);
+		EditText promptField=new EditText(ctx);
+		promptField.setHint(R.string.alt_text_gen_prompt_custom_hint);
+		promptField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+		promptField.setMinLines(3);
+		promptField.setMaxLines(8);
+		promptField.setText(GlobalUserPreferences.aiAltTextCustomPrompt);
+		promptField.setSelection(promptField.getText().length());
+		layout.addView(promptField);
+
+		AlertDialog dialog=new M3AlertDialogBuilder(ctx)
+				.setTitle(R.string.alt_text_gen_prompt_custom_title)
+				.setSupportingText(R.string.alt_text_gen_prompt_custom_summary)
+				.setView(layout)
+				.setPositiveButton(R.string.save, null)
+				.setNegativeButton(R.string.cancel, null)
+				.show();
+		dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+			String prompt=promptField.getText().toString().trim();
+			if(prompt.isEmpty()){
+				promptField.setError(getString(R.string.alt_text_gen_prompt_custom_empty));
+				return;
+			}
+			GlobalUserPreferences.aiAltTextCustomPrompt=prompt;
+			GlobalUserPreferences.aiAltTextPromptStyle=GlobalUserPreferences.AltTextPromptStyle.CUSTOM;
+			GlobalUserPreferences.save();
+			aiPromptItem.subtitle=getPromptSubtitle();
+			rebindItem(aiPromptItem);
+			dialog.dismiss();
+		});
 	}
 
 	private void resetFetchedModels(){

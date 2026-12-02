@@ -778,6 +778,9 @@ public class ComposeMediaViewController{
 				localFile,
 				remoteUrl,
 				fragment.getSelectedLanguageTag(),
+				AltTextGeneratorClient.resolveSystemPrompt(
+						GlobalUserPreferences.aiAltTextPromptStyle,
+						GlobalUserPreferences.aiAltTextCustomPrompt),
 				new Callback<>(){
 					@Override
 					public void onSuccess(String generated){

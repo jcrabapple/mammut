@@ -15,6 +15,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import org.joinmastodon.android.BuildConfig;
+import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.ui.utils.ImageDescriptionMetadata;
 import org.joinmastodon.android.ui.utils.UiUtils;
 
@@ -65,9 +66,21 @@ public class AltTextGeneratorClient{
 	private static final int MAX_ERROR_MESSAGE_LENGTH=320;
 	private static final int READ_TIMEOUT_SECONDS=90;
 
-	private static final String SYSTEM_PROMPT=
+	public static final String DEFAULT_SYSTEM_PROMPT=
 			"You write concise, objective, screen-reader-friendly alt text for images posted on social media. "
 					+"Describe the important visual details and transcribe any clearly legible text. "
+					+"Do not start with phrases like \"Image of\" or \"Photo of\". "
+					+"Output only the alt text, under 1400 characters.";
+
+	public static final String CONCISE_SYSTEM_PROMPT=
+			"You write brief, objective, screen-reader-friendly alt text for images posted on social media. "
+					+"Keep it short: summarize only the main subject and any essential visible text in 1 to 2 short sentences. "
+					+"Do not start with phrases like \"Image of\" or \"Photo of\". "
+					+"Output only the alt text, under 280 characters.";
+
+	public static final String DETAILED_SYSTEM_PROMPT=
+			"You write thorough, objective, screen-reader-friendly alt text for images posted on social media. "
+					+"Describe the main subjects, setting, layout, notable colors and expressions, and transcribe all clearly legible text. "
 					+"Do not start with phrases like \"Image of\" or \"Photo of\". "
 					+"Output only the alt text, under 1400 characters.";
 
@@ -364,9 +377,43 @@ public class AltTextGeneratorClient{
 	}
 
 	/**
-	 * Build an OpenAI Chat Completions vision request payload.
+	 * Resolve the system prompt sent to the vision model for the chosen style preset.
+	 * Falls back to {@link #DEFAULT_SYSTEM_PROMPT} if {@code style} is null or a custom prompt is blank.
+	 */
+	public static String resolveSystemPrompt(
+			@Nullable GlobalUserPreferences.AltTextPromptStyle style,
+			@Nullable String customPrompt){
+		if(style==null)
+			return DEFAULT_SYSTEM_PROMPT;
+		return switch(style){
+			case CONCISE -> CONCISE_SYSTEM_PROMPT;
+			case DETAILED -> DETAILED_SYSTEM_PROMPT;
+			case CUSTOM -> {
+				String trimmed=customPrompt==null ? "" : customPrompt.trim();
+				yield trimmed.isEmpty() ? DEFAULT_SYSTEM_PROMPT : trimmed;
+			}
+			default -> DEFAULT_SYSTEM_PROMPT;
+		};
+	}
+
+	/**
+	 * Build an OpenAI Chat Completions vision request payload using the default system prompt.
 	 */
 	public static String buildChatCompletionsPayload(String model, String imageUrlOrDataUri, @Nullable String languageTag){
+		return buildChatCompletionsPayload(model, imageUrlOrDataUri, languageTag, DEFAULT_SYSTEM_PROMPT);
+	}
+
+	/**
+	 * Build an OpenAI Chat Completions vision request payload with an explicit system prompt.
+	 */
+	public static String buildChatCompletionsPayload(
+			String model,
+			String imageUrlOrDataUri,
+			@Nullable String languageTag,
+			@Nullable String systemPrompt){
+		String effectiveSystemPrompt=(systemPrompt==null || systemPrompt.trim().isEmpty())
+				? DEFAULT_SYSTEM_PROMPT
+				: systemPrompt.trim();
 		JsonObject root=new JsonObject();
 		root.addProperty("model", model);
 
@@ -374,7 +421,7 @@ public class AltTextGeneratorClient{
 
 		JsonObject systemMsg=new JsonObject();
 		systemMsg.addProperty("role", "system");
-		systemMsg.addProperty("content", SYSTEM_PROMPT);
+		systemMsg.addProperty("content", effectiveSystemPrompt);
 		messages.add(systemMsg);
 
 		JsonObject userMsg=new JsonObject();
@@ -624,6 +671,7 @@ public class AltTextGeneratorClient{
 			@Nullable File localFile,
 			@Nullable String remoteImageUrl,
 			@Nullable String languageTag,
+			@Nullable String systemPrompt,
 			Callback<String> callback){
 		Handle handle=new Handle();
 		String endpoint=chatCompletionsEndpoint(apiUrl);
@@ -663,7 +711,7 @@ public class AltTextGeneratorClient{
 			if(handle.isCanceled())
 				return;
 
-			String payload=buildChatCompletionsPayload(trimmedModel, imageUrlOrDataUri, languageTag);
+			String payload=buildChatCompletionsPayload(trimmedModel, imageUrlOrDataUri, languageTag, systemPrompt);
 			Request.Builder rb=new Request.Builder()
 					.url(endpoint)
 					.post(RequestBody.create(payload, JSON))

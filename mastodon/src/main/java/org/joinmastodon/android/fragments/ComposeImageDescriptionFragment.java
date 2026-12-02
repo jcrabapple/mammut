@@ -204,6 +204,9 @@ public class ComposeImageDescriptionFragment extends MastodonToolbarFragment{
 				null,
 				remoteUrl,
 				null,
+				AltTextGeneratorClient.resolveSystemPrompt(
+						GlobalUserPreferences.aiAltTextPromptStyle,
+						GlobalUserPreferences.aiAltTextCustomPrompt),
 				new Callback<>(){
 					@Override
 					public void onSuccess(String result){

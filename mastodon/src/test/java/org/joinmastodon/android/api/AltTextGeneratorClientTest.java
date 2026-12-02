@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.ui.utils.ImageDescriptionMetadata;
 import org.junit.Test;
 
@@ -171,6 +172,41 @@ public class AltTextGeneratorClientTest{
 	@Test(expected=IllegalArgumentException.class)
 	public void malformedModelsJsonThrows(){
 		AltTextGeneratorClient.parseVisionModels("{not json");
+	}
+
+	// --- Prompt presets & custom prompt ---
+
+	@Test
+	public void resolvesPromptPresetsAndCustomFallback(){
+		assertEquals(AltTextGeneratorClient.DEFAULT_SYSTEM_PROMPT,
+				AltTextGeneratorClient.resolveSystemPrompt(null, null));
+		assertEquals(AltTextGeneratorClient.DEFAULT_SYSTEM_PROMPT,
+				AltTextGeneratorClient.resolveSystemPrompt(GlobalUserPreferences.AltTextPromptStyle.DEFAULT, "ignored"));
+		assertEquals(AltTextGeneratorClient.CONCISE_SYSTEM_PROMPT,
+				AltTextGeneratorClient.resolveSystemPrompt(GlobalUserPreferences.AltTextPromptStyle.CONCISE, null));
+		assertEquals(AltTextGeneratorClient.DETAILED_SYSTEM_PROMPT,
+				AltTextGeneratorClient.resolveSystemPrompt(GlobalUserPreferences.AltTextPromptStyle.DETAILED, null));
+		assertEquals("Describe like a poet in one line.",
+				AltTextGeneratorClient.resolveSystemPrompt(GlobalUserPreferences.AltTextPromptStyle.CUSTOM, "  Describe like a poet in one line.  "));
+		assertEquals(AltTextGeneratorClient.DEFAULT_SYSTEM_PROMPT,
+				AltTextGeneratorClient.resolveSystemPrompt(GlobalUserPreferences.AltTextPromptStyle.CUSTOM, "   "));
+	}
+
+	@Test
+	public void buildsChatPayloadWithSelectedSystemPrompt(){
+		String customPrompt="Keep alt text under 15 words.";
+		String payload=AltTextGeneratorClient.buildChatCompletionsPayload(
+				"gpt-4o-mini", "data:image/jpeg;base64,AAAA", null, customPrompt);
+		JsonObject root=JsonParser.parseString(payload).getAsJsonObject();
+		JsonArray messages=root.getAsJsonArray("messages");
+		assertEquals("system", messages.get(0).getAsJsonObject().get("role").getAsString());
+		assertEquals(customPrompt, messages.get(0).getAsJsonObject().get("content").getAsString());
+
+		String blankFallback=AltTextGeneratorClient.buildChatCompletionsPayload(
+				"gpt-4o-mini", "data:image/jpeg;base64,AAAA", null, "   ");
+		JsonObject fallbackRoot=JsonParser.parseString(blankFallback).getAsJsonObject();
+		assertEquals(AltTextGeneratorClient.DEFAULT_SYSTEM_PROMPT,
+				fallbackRoot.getAsJsonArray("messages").get(0).getAsJsonObject().get("content").getAsString());
 	}
 
 	// --- Payload building & response parsing ---

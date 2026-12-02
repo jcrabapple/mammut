@@ -787,6 +787,17 @@
 	<string name="alt_text_gen_model_manual">Enter manually</string>
 	<string name="alt_text_gen_model_manual_title">Model ID</string>
 	<string name="alt_text_gen_model_manual_hint">e.g. gpt-4o-mini</string>
+	<string name="alt_text_gen_prompt">Prompt</string>
+	<string name="alt_text_gen_prompt_summary">Choose the instructions sent to the model when generating alt text.</string>
+	<string name="alt_text_gen_prompt_default">Default</string>
+	<string name="alt_text_gen_prompt_concise">Concise</string>
+	<string name="alt_text_gen_prompt_detailed">Detailed</string>
+	<string name="alt_text_gen_prompt_custom">Custom</string>
+	<string name="alt_text_gen_prompt_custom_preview">Custom · %s</string>
+	<string name="alt_text_gen_prompt_custom_title">Custom alt text prompt</string>
+	<string name="alt_text_gen_prompt_custom_summary">Sent as the system instruction for each image. Generated alt text is capped at 1,500 characters.</string>
+	<string name="alt_text_gen_prompt_custom_hint">e.g. Write a brief 1–2 sentence description of this image without filler phrases.</string>
+	<string name="alt_text_gen_prompt_custom_empty">Enter a prompt</string>
 	<string name="alt_text_gen_no_vision_models_title">No vision models detected</string>
 	<string name="alt_text_gen_no_vision_models_body">Connection succeeded (%1$d models returned), but none were recognized as supporting image input. You can pick from all models or enter a model ID manually.</string>
 	<string name="alt_text_gen_no_models_body">Connection succeeded, but this endpoint returned an empty model list. You can enter a model ID manually.</string>
