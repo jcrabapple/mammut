@@ -5,10 +5,13 @@ import android.util.Log;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import org.joinmastodon.android.api.PushSubscriptionManager;
 import org.joinmastodon.android.api.session.AccountSession;
 import org.joinmastodon.android.api.session.AccountSessionManager;
+import org.joinmastodon.android.model.Application;
+import org.joinmastodon.android.model.Instance;
 import org.joinmastodon.android.model.PushSubscription;
 import org.unifiedpush.android.connector.UnifiedPush;
 
@@ -61,10 +64,28 @@ public class UnifiedPushHelper{
 		}
 	}
 
+	/**
+	 * MAMMUT: Resolve the WebPush VAPID public key for UnifiedPush registration.
+	 * Mastodon 5.0 removed {@code Application.vapid_key} (moved to {@code /api/v2/instance}
+	 * {@code configuration.vapid.public_key} in Mastodon 4.3). Prefer the instance key and fall
+	 * back to {@code Application.vapidKey} for older servers, stripping base64url {@code =}
+	 * padding as UnifiedPush expects.
+	 */
+	@Nullable
+	public static String resolveVapidKey(@Nullable Instance instance, @Nullable Application app){
+		String key=instance!=null ? instance.getVapidPublicKey() : null;
+		if(key==null && app!=null && app.vapidKey!=null){
+			String trimmed=app.vapidKey.trim();
+			if(!trimmed.isEmpty())
+				key=trimmed;
+		}
+		return key==null ? null : key.replace("=", "");
+	}
+
 	public static void registerAllAccounts(@NonNull Context context){
 		boolean registeredAny=false, missingVapid=false;
 		for(AccountSession accountSession:AccountSessionManager.getInstance().getLoggedInAccounts()){
-			String vapidKey=accountSession.app==null ? null : accountSession.app.vapidKey;
+			String vapidKey=resolveVapidKey(accountSession.getInstanceInfo(), accountSession.app);
 			if(vapidKey==null){
 				// The server never told us its VAPID key (dead or misconfigured instance). Registering
 				// without one still works when the server does not use standard web push.
@@ -74,9 +95,7 @@ public class UnifiedPushHelper{
 				continue;
 			}
 			PushSubscription sub=accountSession.pushSubscription;
-			if(sub==null || sub.standard){
-				vapidKey=vapidKey.replaceAll("=", "");
-			}else{
+			if(sub!=null && !sub.standard){
 				// Server is known not to support standard VAPID, register without one
 				vapidKey=null;
 			}

@@ -12,6 +12,7 @@ import android.widget.TextView;
 
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.MastodonAPIController;
+import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.model.Instance;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.utils.ElevationOnScrollListener;
@@ -129,10 +130,17 @@ public class GoogleMadeMeAddThisFragment extends ToolbarFragment{
 	}
 
 	protected void onButtonClick(){
+		String inviteCode=getArguments()!=null ? getArguments().getString("inviteCode") : null;
+		// MAMMUT: Mastodon 5.0 deprecates POST /api/v1/accounts in favor of OAuth sign-up
+		// (/oauth/authorize?prompt=create) when registrations.oauth is advertised on /api/v2/instance.
+		if(instance.supportsOAuthSignup()){
+			AccountSessionManager.getInstance().authenticateForSignup(getActivity(), instance, inviteCode);
+			return;
+		}
 		Bundle args=new Bundle();
 		args.putParcelable("instance", Parcels.wrap(instance));
-		if(getArguments().containsKey("inviteCode")){
-			args.putString("inviteCode", getArguments().getString("inviteCode"));
+		if(inviteCode!=null){
+			args.putString("inviteCode", inviteCode);
 		}
 		Nav.goForResult(getActivity(), SignupFragment.class, args, SIGNUP_REQUEST, this);
 	}

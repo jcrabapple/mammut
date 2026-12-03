@@ -165,6 +165,10 @@
 	<string name="confirm_email_title">Check your inbox</string>
 	<!-- %s is the email address -->
 	<string name="confirm_email_subtitle">Tap the link we sent you to verify %s. We’ll wait right here.</string>
+	<string name="confirm_email_subtitle_generic">Tap the confirmation link we sent to your email for %s. We’ll wait right here.</string>
+	<string name="pending_approval_title">Waiting for approval</string>
+	<string name="pending_approval_subtitle">Your account on %s is waiting for moderator approval. We’ll sign you in automatically once it’s approved.</string>
+	<string name="account_not_functional_error">This account cannot be used right now.</string>
 	<string name="confirm_email_didnt_get">Didn’t get a link?</string>
 	<string name="resend">Resend</string>
 	<string name="open_email_app">Open email app</string>
@@ -446,6 +450,8 @@
 	<!-- %s is the app name (Mastodon, key app_name). I made it a placeholder so everything Just Works™ with forks -->
 	<string name="about_app">About %s</string>
 	<string name="default_post_language">Posting language</string>
+	<string name="default_post_cw">Open content warning by default</string>
+	<string name="default_post_cw_summary">Automatically show the content warning field when composing new posts</string>
 	<string name="settings_alt_text_reminders">Add alt text reminders</string>
 	<string name="settings_confirm_unfollow">Ask before unfollowing someone</string>
 	<string name="settings_confirm_boost">Ask before boosting</string>

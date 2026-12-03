@@ -144,7 +144,47 @@ public class Account extends BaseModel implements Searchable{
 
 	public List<Role> roles;
 
+	/**
+	 * MAMMUT: Mastodon 5.0 {@code AccountState} entity returned inside {@code CredentialAccount}
+	 * responses (especially when calling {@code verify_credentials?allow_nonfunctional=true}).
+	 */
+	@Nullable
+	public State state;
+
 	public @Nullable String fqn; // akkoma has this, mastodon't
+
+	public boolean isFunctional(){
+		return state==null || state.functional;
+	}
+
+	@Parcel
+	public static class State{
+		public boolean functional=true;
+		public boolean confirmed=true;
+		public boolean approved=true;
+		@Nullable
+		public String error;
+		@Nullable
+		public String errorCode;
+
+		public boolean isPendingActivation(){
+			if(functional)
+				return false;
+			if("pending_confirmation".equals(errorCode) || "pending_approval".equals(errorCode))
+				return true;
+			if(errorCode==null || errorCode.isEmpty())
+				return !confirmed || !approved;
+			return false;
+		}
+
+		public boolean isPendingApproval(){
+			if(functional)
+				return false;
+			if("pending_approval".equals(errorCode))
+				return true;
+			return confirmed && !approved;
+		}
+	}
 
 	@Override
 	public String getQuery() {

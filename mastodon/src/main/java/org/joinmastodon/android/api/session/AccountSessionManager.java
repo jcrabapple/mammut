@@ -98,6 +98,7 @@ public class AccountSessionManager{
 	private MastodonAPIController unauthenticatedApiController=new MastodonAPIController(null);
 	private Instance authenticatingInstance;
 	private Application authenticatingApp;
+	private boolean authenticatingForSignup;
 	private String lastActiveAccountID;
 	private SharedPreferences prefs;
 	private boolean loadedInstances;
@@ -157,7 +158,7 @@ public class AccountSessionManager{
 		updateInstanceEmojis(instance, instance.getDomain());
 		// MAMMUT: port from upstream master — register new accounts with UnifiedPush when in use
 		if(UnifiedPushHelper.isUnifiedPushEnabled(MastodonApp.context)){
-			String vapid=session.app==null || session.app.vapidKey==null ? null : session.app.vapidKey.replaceAll("=", "");
+			String vapid=UnifiedPushHelper.resolveVapidKey(instance, session.app);
 			try{
 				org.unifiedpush.android.connector.UnifiedPush.register(MastodonApp.context, session.getID(), session.self.fqn, vapid);
 			}catch(RuntimeException x){
@@ -256,12 +257,24 @@ public class AccountSessionManager{
 	}
 
 	public void authenticate(Activity activity, Instance instance){
+		authenticateInternal(activity, instance, false, null);
+	}
+
+	/**
+	 * MAMMUT: Mastodon 5.0 OAuth sign-up flow ({@code /oauth/authorize?prompt=create}).
+	 */
+	public void authenticateForSignup(Activity activity, Instance instance, @Nullable String inviteCode){
+		authenticateInternal(activity, instance, true, inviteCode);
+	}
+
+	private void authenticateInternal(Activity activity, Instance instance, boolean isSignup, @Nullable String inviteCode){
 		authenticatingInstance=instance;
+		authenticatingForSignup=isSignup;
 		new CreateOAuthApp()
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(Application result){
-						authenticate(activity, instance, result);
+						authenticate(activity, instance, result, isSignup, inviteCode);
 					}
 
 					@Override
@@ -274,17 +287,15 @@ public class AccountSessionManager{
 	}
 
 	public void authenticate(Activity activity, Instance instance, Application clientApp){
+		authenticate(activity, instance, clientApp, false, null);
+	}
+
+	public void authenticate(Activity activity, Instance instance, Application clientApp, boolean isSignup, @Nullable String inviteCode){
 		authenticatingInstance=instance;
 		authenticatingApp=clientApp;
-		Uri uri=new Uri.Builder()
-				.scheme("https")
-				.authority(instance.getDomain())
-				.path("/oauth/authorize")
-				.appendQueryParameter("response_type", "code")
-				.appendQueryParameter("client_id", clientApp.clientId)
-				.appendQueryParameter("redirect_uri", REDIRECT_URI)
-				.appendQueryParameter("scope", SCOPE)
-				.build();
+		authenticatingForSignup=isSignup;
+		Uri uri=Uri.parse(org.joinmastodon.android.api.requests.oauth.OAuthAuthorizeUrl.build(
+				instance.getDomain(), clientApp.clientId, REDIRECT_URI, SCOPE, isSignup, inviteCode));
 
 		try{
 			new CustomTabsIntent.Builder()
@@ -309,9 +320,14 @@ public class AccountSessionManager{
 		return authenticatingApp;
 	}
 
+	public boolean isAuthenticatingForSignup(){
+		return authenticatingForSignup;
+	}
+
 	public void clearAuthenticatingSession(){
 		authenticatingInstance=null;
 		authenticatingApp=null;
+		authenticatingForSignup=false;
 	}
 
 	public void maybeUpdateLocalInfo(){

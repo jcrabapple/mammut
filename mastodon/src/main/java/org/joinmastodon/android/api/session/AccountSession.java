@@ -315,7 +315,9 @@ public class AccountSession{
 		if(preferencesNeedSaving){
 			boolean indexable=self!=null && self.source!=null && self.source.indexable;
 			boolean discoverable=self!=null && self.discoverable;
-			new UpdateAccountCredentialsPreferences(preferences, null, discoverable, indexable)
+			Instance inst=getInstanceInfo();
+			boolean includeSpoilerField=inst!=null && inst.supportsDefaultSpoilerField();
+			new UpdateAccountCredentialsPreferences(preferences, null, discoverable, indexable, includeSpoilerField)
 					.setCallback(new Callback<>(){
 						@Override
 						public void onSuccess(Account result){

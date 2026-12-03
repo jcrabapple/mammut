@@ -37,6 +37,11 @@ public class InstanceV2 extends Instance{
 	}
 
 	@Override
+	public boolean supportsOAuthSignup(){
+		return registrations!=null && registrations.oauth;
+	}
+
+	@Override
 	public boolean isSignupReasonRequired(){
 		return registrations.approvalRequired && registrations.reasonRequired;
 	}
@@ -85,6 +90,7 @@ public class InstanceV2 extends Instance{
 		public String url;
 		public int minAge;
 		public boolean reasonRequired=true;
+		public boolean oauth;
 	}
 
 	@Parcel

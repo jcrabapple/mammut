@@ -14,6 +14,7 @@ import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.model.Preferences;
 import org.joinmastodon.android.model.StatusPrivacy;
 import org.joinmastodon.android.model.StatusQuotePolicy;
+import org.joinmastodon.android.model.viewmodel.CheckableListItem;
 import org.joinmastodon.android.model.viewmodel.ListItem;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.utils.HideableSingleViewRecyclerAdapter;
@@ -30,10 +31,12 @@ import me.grishka.appkit.utils.SingleViewRecyclerAdapter;
 
 public class SettingsPostingDefaultsFragment extends BaseSettingsFragment<Void>{
 	private ListItem<Void> languageItem, visibilityItem, quotePolicyItem;
+	private CheckableListItem<Void> defaultCwItem;
 	private Locale postLanguage;
 	private ComposeLanguageAlertViewController.SelectedOption newPostLanguage;
 	private StatusPrivacy visibility=StatusPrivacy.PUBLIC, newVisibility;
 	private StatusQuotePolicy quotePolicy=StatusQuotePolicy.PUBLIC, newQuotePolicy;
+	private boolean initialDefaultCw;
 
 	@Override
 	public void onCreate(Bundle savedInstanceState){
@@ -47,12 +50,16 @@ public class SettingsPostingDefaultsFragment extends BaseSettingsFragment<Void>{
 				visibility=account.preferences.postingDefaultVisibility;
 			if(account.preferences.postingDefaultQuotePolicy!=null)
 				quotePolicy=account.preferences.postingDefaultQuotePolicy;
+			initialDefaultCw=account.preferences.postingDefaultSpoilerField;
 		}
 		ArrayList<ListItem<Void>> items=new ArrayList<>();
 		items.add(visibilityItem=new ListItem<>(getString(R.string.default_post_visibility), getVisibilitySubtitle(), R.drawable.ic_visibility_24px, this::onVisibilityClick));
 		if(account.getInstanceInfo().supportsQuotePostAuthoring())
 			items.add(quotePolicyItem=new ListItem<>(getString(R.string.compose_quote_policy), getQuotePolicySubtitle(), R.drawable.ic_format_quote_fill1_24px, this::onQuotePolicyClick));
 		items.add(languageItem=new ListItem<>(getString(R.string.default_post_language), postLanguage!=null ? postLanguage.getDisplayName(Locale.getDefault()) : null, R.drawable.ic_language_24px, this::onDefaultLanguageClick));
+		if(account.getInstanceInfo().supportsDefaultSpoilerField()){
+			items.add(defaultCwItem=new CheckableListItem<>(R.string.default_post_cw, R.string.default_post_cw_summary, CheckableListItem.Style.SWITCH, initialDefaultCw, R.drawable.ic_fluent_important_24_regular, this::toggleCheckableItem));
+		}
 		updateQuotePolicyItem(visibility);
 		onDataLoaded(items);
 	}
@@ -63,7 +70,8 @@ public class SettingsPostingDefaultsFragment extends BaseSettingsFragment<Void>{
 	@Override
 	protected void onHidden(){
 		super.onHidden();
-		if(newPostLanguage!=null || newVisibility!=null || newQuotePolicy!=null){
+		boolean defaultCwChanged=defaultCwItem!=null && defaultCwItem.checked!=initialDefaultCw;
+		if(newPostLanguage!=null || newVisibility!=null || newQuotePolicy!=null || defaultCwChanged){
 			AccountSession s=AccountSessionManager.get(accountID);
 			if(s.preferences==null)
 				s.preferences=new Preferences();
@@ -73,6 +81,8 @@ public class SettingsPostingDefaultsFragment extends BaseSettingsFragment<Void>{
 				s.preferences.postingDefaultVisibility=newVisibility;
 			if(newQuotePolicy!=null)
 				s.preferences.postingDefaultQuotePolicy=newQuotePolicy;
+			if(defaultCwChanged)
+				s.preferences.postingDefaultSpoilerField=defaultCwItem.checked;
 			s.savePreferencesLater();
 		}
 		AccountSessionManager.get(accountID).savePreferencesIfPending();

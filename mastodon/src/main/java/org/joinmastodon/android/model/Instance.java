@@ -14,6 +14,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
+import androidx.annotation.Nullable;
+
 public abstract class Instance extends BaseModel{
 	/**
 	 * The title of the website.
@@ -95,6 +97,40 @@ public abstract class Instance extends BaseModel{
 
 	public boolean supportsQuotePostAuthoring(){
 		return getApiVersion()>=7;
+	}
+
+	/**
+	 * MAMMUT: Mastodon 5.0 advertises {@code registrations.oauth: true} on {@code /api/v2/instance}
+	 * when sign-up should use {@code GET /oauth/authorize?prompt=create} instead of the deprecated
+	 * {@code POST /api/v1/accounts} endpoint.
+	 */
+	public boolean supportsOAuthSignup(){
+		return false;
+	}
+
+	/** MAMMUT: Mastodon 5.0 (API v12+) server-side Home timeline filter query parameters. */
+	public boolean supportsHomeTimelineFiltering(){
+		return getApiVersion()>=12;
+	}
+
+	/** MAMMUT: Mastodon 5.0 (API v12+) {@code posting:default:spoiler_field} preference. */
+	public boolean supportsDefaultSpoilerField(){
+		return getApiVersion()>=12;
+	}
+
+	/**
+	 * MAMMUT: Mastodon 4.3+ exposes the server's WebPush VAPID public key under
+	 * {@code configuration.vapid.public_key} on {@code /api/v2/instance}, and Mastodon 5.0
+	 * removed the deprecated {@code Application.vapid_key} field.
+	 */
+	@Nullable
+	public String getVapidPublicKey(){
+		if(configuration!=null && configuration.vapid!=null && configuration.vapid.publicKey!=null){
+			String key=configuration.vapid.publicKey.trim();
+			if(!key.isEmpty())
+				return key;
+		}
+		return null;
 	}
 
 	// MOSHIDON:
@@ -181,9 +217,15 @@ public abstract class Instance extends BaseModel{
 		public PollsConfiguration polls;
 		public URLsConfiguration urls;
 		public TimelineAccessConfiguration timelineAccess;
+		public VapidConfiguration vapid;
 
 		// MOSHIDON: the reactions stuff
 		public ReactionsConfiguration reactions;
+	}
+
+	@Parcel
+	public static class VapidConfiguration{
+		public String publicKey;
 	}
 
 	@Parcel

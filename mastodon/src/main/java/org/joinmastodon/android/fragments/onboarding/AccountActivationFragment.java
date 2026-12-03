@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -42,7 +43,8 @@ public class AccountActivationFragment extends ToolbarFragment{
 	private String accountID;
 
 	private Button openEmailBtn, resendBtn;
-	private View contentView;
+	private View contentView, resendRow;
+	private TextView subtitleView;
 	private Handler uiHandler=new Handler(Looper.getMainLooper());
 	private Runnable pollRunnable=this::tryGetAccount;
 	private APIRequest currentRequest;
@@ -72,15 +74,37 @@ public class AccountActivationFragment extends ToolbarFragment{
 			Nav.go(getActivity(), SettingsMainFragment.class, args);
 			return true;
 		});
+		resendRow=view.findViewById(R.id.resend_row);
 		resendBtn=view.findViewById(R.id.btn_resend);
 		resendBtn.setOnClickListener(this::onResendClick);
-		TextView text=view.findViewById(R.id.subtitle);
+		subtitleView=view.findViewById(R.id.subtitle);
 		AccountSession session=AccountSessionManager.getInstance().getAccount(accountID);
-		text.setText(getString(R.string.confirm_email_subtitle, session.activationInfo!=null ? session.activationInfo.email : "?"));
+		updateActivationUi(session);
 		updateResendTimer();
 
 		contentView=view;
 		return view;
+	}
+
+	private void updateActivationUi(AccountSession session){
+		if(subtitleView==null || session==null)
+			return;
+		AccountActivationInfo info=session.activationInfo;
+		boolean approvalOnly=info!=null && info.isPendingApprovalOnly();
+		setTitle(approvalOnly ? R.string.pending_approval_title : R.string.confirm_email_title);
+		if(info!=null && !TextUtils.isEmpty(info.stateError)){
+			subtitleView.setText(info.stateError);
+		}else if(approvalOnly){
+			subtitleView.setText(getString(R.string.pending_approval_subtitle, session.domain));
+		}else if(info!=null && !TextUtils.isEmpty(info.email) && !"?".equals(info.email)){
+			subtitleView.setText(getString(R.string.confirm_email_subtitle, info.email));
+		}else{
+			subtitleView.setText(getString(R.string.confirm_email_subtitle_generic, session.domain));
+		}
+		if(resendRow!=null)
+			resendRow.setVisibility(approvalOnly ? View.GONE : View.VISIBLE);
+		if(openEmailBtn!=null)
+			openEmailBtn.setVisibility(approvalOnly ? View.GONE : View.VISIBLE);
 	}
 
 	@Override
@@ -169,19 +193,39 @@ public class AccountActivationFragment extends ToolbarFragment{
 			((MainActivity)getActivity()).restartHomeFragment();
 			return;
 		}
-		currentRequest=new GetOwnAccount()
+		currentRequest=new GetOwnAccount(true)
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(Account result){
 						currentRequest=null;
 						AccountSessionManager mgr=AccountSessionManager.getInstance();
-						AccountSession session=mgr.getAccount(accountID);
+						AccountSession session=mgr.tryGetAccount(accountID);
+						if(session==null)
+							return;
+						// MAMMUT: Mastodon 5.0 allow_nonfunctional=true returns HTTP 200 with
+						// Account.State while email confirmation or moderator approval is pending.
+						if(!result.isFunctional()){
+							if(session.activationInfo==null)
+								session.activationInfo=AccountActivationInfo.fromOAuthAccountState(result.state, System.currentTimeMillis());
+							else
+								session.activationInfo.applyAccountState(result.state);
+							mgr.writeAccountActivationInfo(accountID);
+							if(getActivity()!=null)
+								updateActivationUi(session);
+							if(result.state!=null && result.state.isPendingActivation()){
+								uiHandler.postDelayed(pollRunnable, 10_000L);
+							}else if(getActivity()!=null && result.state!=null && !TextUtils.isEmpty(result.state.error)){
+								Toast.makeText(getActivity(), result.state.error, Toast.LENGTH_LONG).show();
+							}
+							return;
+						}
+						boolean wasOAuthSignup=session.activationInfo!=null && session.activationInfo.oauthSignup;
 						Instance instance=mgr.getInstanceInfo(session.domain);
 						mgr.removeAccount(accountID);
 						mgr.addAccount(instance, session.token, result, session.app, null);
 						String newID=mgr.getLastActiveAccountID();
 						accountID=newID;
-						if((session.self.avatar!=null || session.self.displayName!=null) && !getArguments().getBoolean("debug")){
+						if(!wasOAuthSignup && (session.self.avatar!=null || session.self.displayName!=null) && !getArguments().getBoolean("debug")){
 							new UpdateAccountCredentials(session.self.displayName, "", (File)null, null, Collections.emptyList())
 									.setCallback(new Callback<>(){
 										@Override

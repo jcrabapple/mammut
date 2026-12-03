@@ -49,6 +49,10 @@ public class AccountSearchFragment extends BaseAccountListFragment{
 
 	@Override
 	protected void doLoadData(int offset, int count){
+		if(currentQuery==null || currentQuery.trim().isEmpty()){
+			onDataLoaded(java.util.Collections.emptyList(), false);
+			return;
+		}
 		refreshing=true;
 		currentRequest=new GetSearchResults(currentQuery, GetSearchResults.Type.ACCOUNTS, false, null, 0, 0)
 				.setCallback(new SimpleCallback<>(this){
@@ -104,7 +108,7 @@ public class AccountSearchFragment extends BaseAccountListFragment{
 			currentRequest.cancel();
 			currentRequest=null;
 		}
-		if(!TextUtils.isEmpty(currentQuery))
+		if(!TextUtils.isEmpty(currentQuery) && !currentQuery.trim().isEmpty())
 			loadData();
 	}
 

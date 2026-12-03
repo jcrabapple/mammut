@@ -39,6 +39,8 @@ public class Source extends BaseModel{
 	public int followRequestCount;
 	public Boolean indexable;
 	public boolean hideCollections;
+	/** MAMMUT: Mastodon 5.0 — default Content Warning field preference ({@code source.spoiler_field}). */
+	public boolean spoilerField;
 	public Role role;
 
 	@Override

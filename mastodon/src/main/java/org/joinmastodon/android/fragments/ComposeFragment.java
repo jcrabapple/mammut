@@ -192,6 +192,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	private EditText spoilerEdit;
 	private View spoilerWrap;
 	private boolean hasSpoiler;
+	private boolean openedSpoilerByDefault;
 	private ProgressBar sendProgress;
 	private View sendingOverlay;
 	private WindowManager wm;
@@ -518,6 +519,14 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			spoilerWrap.setVisibility(View.VISIBLE);
 			spoilerEdit.setText(getArguments().getString("sourceSpoiler", editingStatus.spoilerText));
 			spoilerBtn.setSelected(true);
+		}else if(savedInstanceState==null && draftToRestore==null && editingStatus==null){
+			Preferences prefs=AccountSessionManager.get(accountID).preferences;
+			if(prefs!=null && prefs.postingDefaultSpoilerField){
+				hasSpoiler=true;
+				openedSpoilerByDefault=true;
+				spoilerWrap.setVisibility(View.VISIBLE);
+				spoilerBtn.setSelected(true);
+			}
 		}
 
 		if(editingStatus!=null && editingStatus.visibility!=null){
@@ -1508,7 +1517,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		if(hasSpoiler){
 			if(spoilerEdit.length()>0)
 				req.spoilerText=spoilerEdit.getText().toString();
-			else
+			else if(!openedSpoilerByDefault)
 				req.sensitive=true;
 		}
 		if(postLang!=null){
@@ -1570,7 +1579,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		if(hasSpoiler){
 			if(spoilerEdit.length()>0)
 				req.spoilerText=spoilerEdit.getText().toString();
-			else
+			else if(!openedSpoilerByDefault)
 				req.sensitive=true;
 		}
 		if(postLang!=null){
@@ -2352,6 +2361,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			return;
 		}
 		hasSpoiler=!hasSpoiler;
+		openedSpoilerByDefault=false;
 		if(hasSpoiler){
 			spoilerWrap.setVisibility(View.VISIBLE);
 			spoilerBtn.setSelected(true);

@@ -25,6 +25,12 @@ public class Preferences extends BaseModel {
     public String postingDefaultLanguage;
 
     /**
+     * MAMMUT: Mastodon 5.0 — whether the Content Warning field should be shown by default.
+     */
+    @SerializedName("posting:default:spoiler_field")
+    public boolean postingDefaultSpoilerField;
+
+    /**
      * Whether media attachments should be automatically displayed or blurred/hidden.
      */
     @SerializedName("reading:expand:media")
@@ -35,6 +41,16 @@ public class Preferences extends BaseModel {
      */
     @SerializedName("reading:expand:spoilers")
     public boolean readingExpandSpoilers;
-	@SerializedName("posting:default:quote_policy")
-	public StatusQuotePolicy postingDefaultQuotePolicy;
+
+    @SerializedName("posting:default:quote_policy")
+    public StatusQuotePolicy postingDefaultQuotePolicy;
+
+    /**
+     * MAMMUT: Mastodon 5.0 — whether the user's own boosts/posts appear in their Home timeline.
+     */
+    @SerializedName("displaying:own:boosts")
+    public Boolean displayingOwnBoosts;
+
+    @SerializedName("displaying:own:posts")
+    public Boolean displayingOwnPosts;
 }
