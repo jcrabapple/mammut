@@ -15,6 +15,11 @@ import androidx.annotation.Nullable;
  * Only Mammut's own PendingIntents can start this Activity, so Parcelable Notification
  * payloads are verified here and handed off to exported {@link MainActivity} via an
  * in-process one-shot token rather than trusted from external Intent extras.
+ *
+ * Declared with {@code launchMode="singleInstance"} and an empty {@code taskAffinity}
+ * so {@code FLAG_ACTIVITY_NEW_TASK} PendingIntents never coalesce into an already-running
+ * {@link MainActivity} task (which previously brought the Home timeline to front without
+ * launching this Activity at all).
  */
 public class NotificationTapActivity extends Activity{
 	private static final String TAG="NotificationTapActivity";
@@ -22,7 +27,16 @@ public class NotificationTapActivity extends Activity{
 	@Override
 	protected void onCreate(@Nullable Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
-		Intent src=getIntent();
+		forwardToMain(getIntent());
+	}
+
+	@Override
+	protected void onNewIntent(Intent intent){
+		super.onNewIntent(intent);
+		forwardToMain(intent);
+	}
+
+	private void forwardToMain(@Nullable Intent src){
 		Intent dst=new Intent(this, MainActivity.class);
 		dst.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
 		if(src!=null && src.getBooleanExtra("fromNotification", false)){

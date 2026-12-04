@@ -52,6 +52,8 @@ public class MainActivity extends FragmentStackActivity{
 
 		if(savedInstanceState==null){
 			restartHomeFragment();
+		}else{
+			handleNotificationHandoff(getIntent());
 		}
 
 		if(BuildConfig.BUILD_TYPE.startsWith("appcenter")){
@@ -68,27 +70,10 @@ public class MainActivity extends FragmentStackActivity{
 	protected void onNewIntent(Intent intent){
 		super.onNewIntent(intent);
 		setIntent(intent);
-		NotificationHandoff.Entry handoff=NotificationHandoff.take(intent.getStringExtra(EXTRA_NOTIFICATION_HANDOFF));
-		intent.removeExtra(EXTRA_NOTIFICATION_HANDOFF);
-		if(handoff!=null){
-			String accountID=handoff.accountID;
-			try{
-				AccountSessionManager.getInstance().getAccount(accountID);
-			}catch(IllegalStateException x){
-				return;
-			}
-			if(handoff.notification!=null){
-				showFragmentForNotification(handoff.notification, accountID);
-			}else{
-				AccountSessionManager.getInstance().setLastActiveAccountID(accountID);
-				Bundle args=new Bundle();
-				args.putString("account", accountID);
-				args.putString("tab", "notifications");
-				Fragment fragment=new HomeFragment();
-				fragment.setArguments(args);
-				showFragmentClearingBackStack(fragment);
-			}
-		}else if(intent.getBooleanExtra("compose", false)){
+		if(handleNotificationHandoff(intent)){
+			return;
+		}
+		if(intent.getBooleanExtra("compose", false)){
 			showCompose();
 		}else if(Intent.ACTION_VIEW.equals(intent.getAction())){
 			handleURL(intent.getData(), null);
@@ -97,6 +82,36 @@ public class MainActivity extends FragmentStackActivity{
 		}/*else if(intent.hasExtra(PackageInstaller.EXTRA_STATUS) && GithubSelfUpdater.needSelfUpdating()){
 			GithubSelfUpdater.getInstance().handleIntentFromInstaller(intent, this);
 		}*/
+	}
+
+	private boolean handleNotificationHandoff(@Nullable Intent intent){
+		if(intent==null)
+			return false;
+		NotificationHandoff.Entry handoff=NotificationHandoff.take(intent.getStringExtra(EXTRA_NOTIFICATION_HANDOFF));
+		intent.removeExtra(EXTRA_NOTIFICATION_HANDOFF);
+		if(handoff==null)
+			return false;
+		String accountID=handoff.accountID;
+		try{
+			AccountSessionManager.getInstance().getAccount(accountID);
+		}catch(IllegalStateException x){
+			return true;
+		}
+		if(handoff.notification!=null && showFragmentForNotification(handoff.notification, accountID)){
+			return true;
+		}
+		openNotificationsTab(accountID);
+		return true;
+	}
+
+	private void openNotificationsTab(String accountID){
+		AccountSessionManager.getInstance().setLastActiveAccountID(accountID);
+		Bundle args=new Bundle();
+		args.putString("account", accountID);
+		args.putString("tab", "notifications");
+		Fragment fragment=new HomeFragment();
+		fragment.setArguments(args);
+		showFragmentClearingBackStack(fragment);
 	}
 
 	public void handleURL(Uri uri, String accountID){
@@ -141,19 +156,29 @@ public class MainActivity extends FragmentStackActivity{
 				.exec(accountID);
 	}
 
-	private void showFragmentForNotification(Notification notification, String accountID){
+	/**
+	 * MAMMUT: Pure check for whether a tapped notification can be opened directly into a
+	 * {@link ThreadFragment} (status) or {@link ProfileFragment} (account), versus falling back
+	 * to the Notifications tab.
+	 */
+	public static boolean canOpenNotification(@Nullable Notification notification){
 		if(notification==null)
-			return;
+			return false;
+		try{
+			notification.postprocess();
+		}catch(ObjectValidationException x){
+			return false;
+		}
+		return notification.status!=null || notification.account!=null;
+	}
+
+	private boolean showFragmentForNotification(Notification notification, String accountID){
+		if(!canOpenNotification(notification))
+			return false;
 		Fragment fragment;
 		Bundle args=new Bundle();
 		args.putString("account", accountID);
 		args.putBoolean("_can_go_back", true);
-		try{
-			notification.postprocess();
-		}catch(ObjectValidationException x){
-			Log.w("MainActivity", x);
-			return;
-		}
 		if(notification.status!=null){
 			fragment=new ThreadFragment();
 			args.putParcelable("status", Parcels.wrap(notification.status));
@@ -161,13 +186,14 @@ public class MainActivity extends FragmentStackActivity{
 			fragment=new ProfileFragment();
 			args.putParcelable("profileAccount", Parcels.wrap(notification.account));
 		}else{
-			return;
+			return false;
 		}
 		fragment.setArguments(args);
 		showFragment(fragment);
 		Intent intent=getIntent();
 		intent.removeExtra(EXTRA_NOTIFICATION_HANDOFF);
 		setIntent(intent);
+		return true;
 	}
 
 	private void showCompose(){
@@ -203,10 +229,11 @@ public class MainActivity extends FragmentStackActivity{
 			Intent intent=getIntent();
 			NotificationHandoff.Entry handoff=NotificationHandoff.take(intent.getStringExtra(EXTRA_NOTIFICATION_HANDOFF));
 			intent.removeExtra(EXTRA_NOTIFICATION_HANDOFF);
+			boolean openNotificationDirectly=handoff!=null && canOpenNotification(handoff.notification);
 			if(handoff!=null){
 				try{
 					session=AccountSessionManager.getInstance().getAccount(handoff.accountID);
-					if(handoff.notification==null)
+					if(!openNotificationDirectly)
 						args.putString("tab", "notifications");
 				}catch(IllegalStateException x){
 					session=AccountSessionManager.getInstance().getLastActiveAccount();
@@ -218,7 +245,7 @@ public class MainActivity extends FragmentStackActivity{
 			Fragment fragment=session.activated ? new HomeFragment() : new AccountActivationFragment();
 			fragment.setArguments(args);
 			showFragmentClearingBackStack(fragment);
-			if(handoff!=null && handoff.notification!=null){
+			if(openNotificationDirectly){
 				showFragmentForNotification(handoff.notification, session.getID());
 			}else if(intent.getBooleanExtra("compose", false)){
 				showCompose();

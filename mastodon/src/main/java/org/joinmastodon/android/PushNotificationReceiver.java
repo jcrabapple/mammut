@@ -189,6 +189,7 @@ public class PushNotificationReceiver extends BroadcastReceiver{
 					.setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE);
 		}
 		Intent contentIntent=new Intent(context, NotificationTapActivity.class);
+		contentIntent.setAction("org.joinmastodon.android.NOTIFICATION_TAP."+PushNotification.Fallback.contentIntentKey(accountID, pn.notificationId));
 		contentIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 		contentIntent.putExtra("fromNotification", true);
 		contentIntent.putExtra("accountID", accountID);
@@ -330,11 +331,16 @@ public class PushNotificationReceiver extends BroadcastReceiver{
 			for(String line:summaryLines){
 				inboxStyle.addLine(line);
 			}
+			Intent summaryIntent=new Intent(context, NotificationTapActivity.class);
+			summaryIntent.setAction("org.joinmastodon.android.NOTIFICATION_SUMMARY_TAP."+accountID);
+			summaryIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+			summaryIntent.putExtra("fromNotification", true);
+			summaryIntent.putExtra("accountID", accountID);
 			summaryBuilder.setContentTitle(context.getString(R.string.app_name))
 					.setContentText(context.getResources().getQuantityString(R.plurals.x_new_notifications, notificationCount, notificationCount))
 					.setSmallIcon(R.drawable.ic_ntf_logo)
 					.setColor(context.getColor(R.color.primary_700))
-					.setContentIntent(PendingIntent.getActivity(context, accountID.hashCode() & 0xFFFF, contentIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+					.setContentIntent(PendingIntent.getActivity(context, accountID.hashCode() & 0xFFFF, summaryIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
 					.setWhen(notification==null ? System.currentTimeMillis() : notification.createdAt.toEpochMilli())
 					.setShowWhen(true)
 					.setCategory(Notification.CATEGORY_SOCIAL)
