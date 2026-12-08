@@ -50,7 +50,7 @@ public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 	private ImageView themeTransitionWindowView;
 	private ListItem<Void> themeItem, colorItem, typefaceItem;
 	private CheckableListItem<Void> trueBlackModeItem, enhanceTextSizeItem;
-	private CheckableListItem<Void> fabLeftItem, hideFabItem, marqueeItem, showDividersItem;
+	private CheckableListItem<Void> fabLeftItem, hideFabItem, marqueeItem, showDividersItem, fediScrobbleItem;
 	private AccountLocalPreferences lp;
 
 	@Override
@@ -75,6 +75,7 @@ public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 		items.add(hideFabItem=new CheckableListItem<>(R.string.sk_settings_hide_fab, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.autoHideFab, R.drawable.ic_fluent_edit_24_regular, this::toggleCheckableItem));
 		items.add(marqueeItem=new CheckableListItem<>(R.string.sk_settings_enable_marquee, R.string.mo_setting_marquee_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.toolbarMarquee, R.drawable.ic_fluent_text_more_24_regular, this::toggleCheckableItem));
 		items.add(showDividersItem=new CheckableListItem<>(R.string.mo_enable_dividers, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.showDividers, R.drawable.ic_fluent_timeline_24_regular, this::toggleCheckableItem));
+		items.add(fediScrobbleItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_enabled, R.string.mo_settings_fediscrobble_enabled_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleEnabled, R.drawable.ic_fluent_music_note_2_24_regular, this::toggleCheckableItem));
 		onDataLoaded(items);
 	}
 
@@ -117,6 +118,7 @@ public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 		// MAMMUT: the FAB side is baked into the nav overlay at inflation; a change needs a recreate
 		restartPlease|=GlobalUserPreferences.fabOnLeft!=fabLeftItem.checked;
 		GlobalUserPreferences.fabOnLeft=fabLeftItem.checked;
+		GlobalUserPreferences.fediScrobbleEnabled=fediScrobbleItem.checked;
 		GlobalUserPreferences.save();
 		if(restartPlease)
 			restartActivityToApplyNewTheme();

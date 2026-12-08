@@ -86,6 +86,9 @@ public class GlobalUserPreferences{
 	public static String aiAltTextModel="";
 	public static AltTextPromptStyle aiAltTextPromptStyle=AltTextPromptStyle.DEFAULT;
 	public static String aiAltTextCustomPrompt="";
+	// MAMMUT: FediScrobble profile Now Playing integration
+	public static boolean fediScrobbleEnabled=true;
+	public static String fediScrobbleUrl="";
 
 	// MOSHIDON: we changed this to public, because otherwise we can't export the settings
 	public static SharedPreferences getPrefs(){
@@ -172,6 +175,8 @@ public class GlobalUserPreferences{
 		aiAltTextModel=prefs.getString("aiAltTextModel", "");
 		aiAltTextPromptStyle=enumOr(AltTextPromptStyle.class, prefs.getString("aiAltTextPromptStyle", null), AltTextPromptStyle.DEFAULT);
 		aiAltTextCustomPrompt=prefs.getString("aiAltTextCustomPrompt", "");
+		fediScrobbleEnabled=prefs.getBoolean("fediScrobbleEnabled", true);
+		fediScrobbleUrl=prefs.getString("fediScrobbleUrl", "");
 
 
 		if(!prefs.getBoolean("perAccountMigrationDone", false)){
@@ -259,6 +264,8 @@ public class GlobalUserPreferences{
 				.putString("aiAltTextModel", aiAltTextModel==null ? "" : aiAltTextModel)
 				.putString("aiAltTextPromptStyle", aiAltTextPromptStyle.name())
 				.putString("aiAltTextCustomPrompt", aiAltTextCustomPrompt==null ? "" : aiAltTextCustomPrompt)
+				.putBoolean("fediScrobbleEnabled", fediScrobbleEnabled)
+				.putString("fediScrobbleUrl", fediScrobbleUrl==null ? "" : fediScrobbleUrl)
 
 				.apply();
 	}

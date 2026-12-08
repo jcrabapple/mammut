@@ -52,6 +52,7 @@ import android.widget.Toolbar;
 import org.joinmastodon.android.BuildConfig;
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.R;
+import org.joinmastodon.android.api.FediScrobbleClient;
 import org.joinmastodon.android.api.MastodonAPIRequest;
 import org.joinmastodon.android.api.requests.accounts.GetAccountByID;
 import org.joinmastodon.android.api.requests.accounts.GetAccountFamiliarFollowers;
@@ -157,6 +158,11 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 	private View familiarFollowersRow;
 	private ImageView[] familiarFollowersAvatars;
 	private TextView familiarFollowersLabel;
+	private View fediScrobbleCard;
+	private ImageView fediScrobbleCover;
+	private TextView fediScrobbleStatus, fediScrobbleTrack, fediScrobbleArtist;
+	private FediScrobbleClient.CallHandle fediScrobbleHandle;
+	private String fediScrobbleTargetUrl;
 
 	private Account account;
 	private String accountID;
@@ -216,6 +222,10 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 	@Override
 	public void onDestroy(){
 		super.onDestroy();
+		if(fediScrobbleHandle!=null){
+			fediScrobbleHandle.cancel();
+			fediScrobbleHandle=null;
+		}
 		for(APIRequest<?> req:relationshipRequests)
 			req.cancel();
 		relationshipRequests.clear();
@@ -264,6 +274,20 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 				content.findViewById(R.id.familiar_followers_ava3),
 		};
 		familiarFollowersLabel=content.findViewById(R.id.familiar_followers_label);
+		fediScrobbleCard=content.findViewById(R.id.fediscrobble_card);
+		fediScrobbleCover=content.findViewById(R.id.fediscrobble_cover);
+		fediScrobbleStatus=content.findViewById(R.id.fediscrobble_status);
+		fediScrobbleTrack=content.findViewById(R.id.fediscrobble_track);
+		fediScrobbleArtist=content.findViewById(R.id.fediscrobble_artist);
+
+		fediScrobbleCard.setOutlineProvider(OutlineProviders.roundedRect(12));
+		fediScrobbleCard.setClipToOutline(true);
+		fediScrobbleCover.setOutlineProvider(OutlineProviders.roundedRect(8));
+		fediScrobbleCover.setClipToOutline(true);
+		fediScrobbleCard.setOnClickListener(v->{
+			if(fediScrobbleTargetUrl!=null && getActivity()!=null)
+				UiUtils.openURL(getActivity(), accountID, fediScrobbleTargetUrl, null);
+		});
 
 		avatar.setOutlineProvider(OutlineProviders.roundedRect(24));
 		avatar.setClipToOutline(true);
@@ -650,6 +674,53 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		}
 	}
 
+	private void bindFediScrobbleCard(){
+		if(fediScrobbleHandle!=null){
+			fediScrobbleHandle.cancel();
+			fediScrobbleHandle=null;
+		}
+		fediScrobbleTargetUrl=null;
+		if(fediScrobbleCard==null)
+			return;
+		if(!GlobalUserPreferences.fediScrobbleEnabled){
+			fediScrobbleCard.setVisibility(View.GONE);
+			return;
+		}
+		FediScrobbleClient.ProfileTarget target=FediScrobbleClient.discoverProfileTarget(account, GlobalUserPreferences.fediScrobbleUrl);
+		if(target==null){
+			fediScrobbleCard.setVisibility(View.GONE);
+			return;
+		}
+		fediScrobbleCard.setVisibility(View.GONE);
+		fediScrobbleHandle=FediScrobbleClient.fetchNowPlaying(target, new Callback<>(){
+			@Override
+			public void onSuccess(FediScrobbleClient.NowPlayingResult result){
+				if(getActivity()==null || fediScrobbleCard==null)
+					return;
+				fediScrobbleTargetUrl=result.url;
+				fediScrobbleStatus.setText(result.playing ? R.string.mo_fediscrobble_listening_now : R.string.mo_fediscrobble_last_played);
+				fediScrobbleTrack.setText(result.track);
+				fediScrobbleArtist.setText(TextUtils.isEmpty(result.album)
+						? result.artist
+						: result.artist+" · "+result.album);
+				if(!TextUtils.isEmpty(result.coverUrl)){
+					fediScrobbleCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+					ViewImageLoader.loadWithoutAnimation(fediScrobbleCover, null, new UrlImageLoaderRequest(result.coverUrl, V.dp(80), V.dp(80)));
+				}else{
+					fediScrobbleCover.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+					fediScrobbleCover.setImageResource(R.drawable.ic_fluent_music_note_2_24_regular);
+				}
+				fediScrobbleCard.setVisibility(View.VISIBLE);
+			}
+
+			@Override
+			public void onError(ErrorResponse error){
+				if(fediScrobbleCard!=null)
+					fediScrobbleCard.setVisibility(View.GONE);
+			}
+		});
+	}
+
 	private void bindHeaderViewForPreviewMaybe(){
 		if(loaded)
 			return;
@@ -767,6 +838,7 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		if(aboutFragment!=null){
 			aboutFragment.setFields(fields);
 		}
+		bindFediScrobbleCard();
 	}
 
 	private void updateToolbar(){

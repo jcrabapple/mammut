@@ -269,6 +269,8 @@ public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
 			m.put("enhanceTextSize", PrefRule.bool());
 			m.put("fontFamily", PrefRule.enumValue(GlobalUserPreferences.FontFamily.class));
 			m.put("fabOnLeft", PrefRule.bool());
+			m.put("fediScrobbleEnabled", PrefRule.bool());
+			m.put("fediScrobbleUrl", PrefRule.string());
 			// MAMMUT: Wave 2 S-M2 — libreTranslateApiKey, libreTranslateUrl, and translationService
 			// are intentionally excluded from export and import so API secrets never leak into
 			// shareable JSON files and imported files cannot silently redirect post translations.

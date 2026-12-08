@@ -157,4 +157,8 @@
 	<string name="mo_up_failed">Push registration failed</string>
 	<string name="mo_up_no_vapid">This server does not offer UnifiedPush (no VAPID key)</string>
 	<string name="mo_color_palette_mammut">Mammut</string>
+	<string name="mo_fediscrobble_listening_now">Listening now</string>
+	<string name="mo_fediscrobble_last_played">Last played</string>
+	<string name="mo_settings_fediscrobble_enabled">Show FediScrobble listening status</string>
+	<string name="mo_settings_fediscrobble_enabled_summary">Displays live Now Playing or Last Played music on profiles that link to FediScrobble</string>
 </resources>
