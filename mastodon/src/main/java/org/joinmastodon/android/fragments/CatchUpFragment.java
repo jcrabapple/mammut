@@ -390,6 +390,13 @@ public class CatchUpFragment extends StatusListFragment{
 						}else if(di instanceof org.joinmastodon.android.ui.displayitems.FooterStatusDisplayItem f){
 							// The action row keeps its own 8dp, landing it on the same 16dp line as text.
 							f.leadingInsetPx=me.grishka.appkit.utils.V.dp(8);
+						}else if(di instanceof org.joinmastodon.android.ui.displayitems.FediScrobblePillStatusDisplayItem p){
+							p.leadingInsetPx=me.grishka.appkit.utils.V.dp(16);
+						}else if(di instanceof org.joinmastodon.android.ui.displayitems.SpoilerStatusDisplayItem sp){
+							for(StatusDisplayItem sub:sp.contentItems){
+								if(sub instanceof org.joinmastodon.android.ui.displayitems.FediScrobblePillStatusDisplayItem p)
+									p.leadingInsetPx=me.grishka.appkit.utils.V.dp(16);
+							}
 						}
 					}
 					for(int i=0; i<postItems.size(); i++)

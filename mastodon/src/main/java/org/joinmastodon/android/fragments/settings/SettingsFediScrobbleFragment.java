@@ -21,10 +21,12 @@ import java.util.List;
 import me.grishka.appkit.utils.V;
 
 /**
- * MAMMUT: Dedicated FediScrobble settings (modeled after Solarium's FediScrobble Preferences).
+ * MAMMUT: Dedicated FediScrobble settings (full parity with Solarium's FediScrobble Preferences).
  */
 public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
 	private CheckableListItem<Void> enabledItem;
+	private CheckableListItem<Void> showPostsItem;
+	private CheckableListItem<Void> originalPostsOnlyItem;
 	private CheckableListItem<Void> showProfilesItem;
 	private CheckableListItem<Void> showArtworkItem;
 	private CheckableListItem<Void> followingOnlyItem;
@@ -37,10 +39,12 @@ public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
 		setTitle(R.string.mo_settings_cat_fediscrobble);
 
 		enabledItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_enabled, R.string.mo_settings_fediscrobble_enabled_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleEnabled, R.drawable.ic_fluent_music_note_2_24_regular, this::onMasterToggle);
-		showProfilesItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_show_profiles, R.string.mo_settings_fediscrobble_show_profiles_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleShowOnProfiles, R.drawable.ic_fluent_person_24_regular, this::toggleCheckableItem);
-		showArtworkItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_show_artwork, R.string.mo_settings_fediscrobble_show_artwork_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleShowArtwork, R.drawable.ic_fluent_image_24_regular, this::toggleCheckableItem);
-		followingOnlyItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_following_only, R.string.mo_settings_fediscrobble_following_only_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleFollowingOnly, R.drawable.ic_fluent_people_24_regular, this::toggleCheckableItem);
-		requireVerifiedItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_require_verified, R.string.mo_settings_fediscrobble_require_verified_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleRequireVerified, R.drawable.ic_fluent_checkmark_circle_24_regular, this::toggleCheckableItem);
+		showPostsItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_show_posts, R.string.mo_settings_fediscrobble_show_posts_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleShowOnPosts, R.drawable.ic_fluent_timeline_24_regular, this::onShowPostsToggle);
+		originalPostsOnlyItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_original_posts_only, R.string.mo_settings_fediscrobble_original_posts_only_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleOriginalPostsOnly, R.drawable.ic_fluent_edit_24_regular, this::onPreferenceToggle);
+		showProfilesItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_show_profiles, R.string.mo_settings_fediscrobble_show_profiles_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleShowOnProfiles, R.drawable.ic_fluent_person_24_regular, this::onPreferenceToggle);
+		showArtworkItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_show_artwork, R.string.mo_settings_fediscrobble_show_artwork_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleShowArtwork, R.drawable.ic_fluent_image_24_regular, this::onPreferenceToggle);
+		followingOnlyItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_following_only, R.string.mo_settings_fediscrobble_following_only_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleFollowingOnly, R.drawable.ic_fluent_people_24_regular, this::onPreferenceToggle);
+		requireVerifiedItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_require_verified, R.string.mo_settings_fediscrobble_require_verified_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleRequireVerified, R.drawable.ic_fluent_checkmark_circle_24_regular, this::onPreferenceToggle);
 		instanceItem=new ListItem<>(getString(R.string.mo_settings_fediscrobble_instance), getInstanceSummary(), R.drawable.ic_fluent_globe_24_regular, this::onInstanceClick);
 
 		updateChildEnabledState();
@@ -48,6 +52,8 @@ public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
 		onDataLoaded(List.of(
 				enabledItem,
 				new SectionHeaderListItem(R.string.mo_settings_fediscrobble_section_display),
+				showPostsItem,
+				originalPostsOnlyItem,
 				showProfilesItem,
 				showArtworkItem,
 				new SectionHeaderListItem(R.string.mo_settings_fediscrobble_section_privacy),
@@ -63,7 +69,13 @@ public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
 	@Override
 	protected void onHidden(){
 		super.onHidden();
+		persistToggles();
+	}
+
+	private void persistToggles(){
 		GlobalUserPreferences.fediScrobbleEnabled=enabledItem.checked;
+		GlobalUserPreferences.fediScrobbleShowOnPosts=showPostsItem.checked;
+		GlobalUserPreferences.fediScrobbleOriginalPostsOnly=originalPostsOnlyItem.checked;
 		GlobalUserPreferences.fediScrobbleShowOnProfiles=showProfilesItem.checked;
 		GlobalUserPreferences.fediScrobbleShowArtwork=showArtworkItem.checked;
 		GlobalUserPreferences.fediScrobbleFollowingOnly=followingOnlyItem.checked;
@@ -71,18 +83,35 @@ public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
 		GlobalUserPreferences.save();
 	}
 
+	private void onPreferenceToggle(ListItem<?> item){
+		toggleCheckableItem(item);
+		persistToggles();
+	}
+
+	private void onShowPostsToggle(ListItem<?> item){
+		toggleCheckableItem(item);
+		updateChildEnabledState();
+		rebindItem(originalPostsOnlyItem);
+		persistToggles();
+	}
+
 	private void onMasterToggle(ListItem<?> item){
 		toggleCheckableItem(item);
 		updateChildEnabledState();
+		rebindItem(showPostsItem);
+		rebindItem(originalPostsOnlyItem);
 		rebindItem(showProfilesItem);
 		rebindItem(showArtworkItem);
 		rebindItem(followingOnlyItem);
 		rebindItem(requireVerifiedItem);
 		rebindItem(instanceItem);
+		persistToggles();
 	}
 
 	private void updateChildEnabledState(){
 		boolean enabled=enabledItem.checked;
+		showPostsItem.isEnabled=enabled;
+		originalPostsOnlyItem.isEnabled=enabled && showPostsItem.checked;
 		showProfilesItem.isEnabled=enabled;
 		showArtworkItem.isEnabled=enabled;
 		followingOnlyItem.isEnabled=enabled;
@@ -118,6 +147,7 @@ public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
 				.setNeutralButton(R.string.mo_settings_fediscrobble_instance_reset, (d, w)->{
 					GlobalUserPreferences.fediScrobbleUrl="";
 					GlobalUserPreferences.save();
+					FediScrobbleClient.clearCaches();
 					instanceItem.subtitle=getInstanceSummary();
 					rebindItem(instanceItem);
 				})
@@ -128,6 +158,7 @@ public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
 			if(raw.isEmpty()){
 				GlobalUserPreferences.fediScrobbleUrl="";
 				GlobalUserPreferences.save();
+				FediScrobbleClient.clearCaches();
 				instanceItem.subtitle=getInstanceSummary();
 				rebindItem(instanceItem);
 				dlg.dismiss();
@@ -140,6 +171,7 @@ public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
 			}
 			GlobalUserPreferences.fediScrobbleUrl=normalized;
 			GlobalUserPreferences.save();
+			FediScrobbleClient.clearCaches();
 			instanceItem.subtitle=getInstanceSummary();
 			rebindItem(instanceItem);
 			dlg.dismiss();

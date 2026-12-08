@@ -10,6 +10,7 @@ import android.view.ViewGroup;
 
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.R;
+import org.joinmastodon.android.api.FediScrobbleClient;
 import org.joinmastodon.android.fragments.BaseStatusListFragment;
 import org.joinmastodon.android.fragments.ThreadFragment;
 import org.joinmastodon.android.model.Account;
@@ -129,6 +130,7 @@ public abstract class StatusDisplayItem{
 			// side-branch marker and the end-of-story footer.
 			case UNROLL_MARKER -> new UnrollBranchMarkerStatusDisplayItem.Holder(activity, parent);
 			case UNROLL_FOOTER -> new UnrollFooterStatusDisplayItem.Holder(activity, parent);
+			case FEDISCROBBLE_PILL -> new FediScrobblePillStatusDisplayItem.Holder(activity, parent);
 			};
 	}
 
@@ -273,6 +275,16 @@ public abstract class StatusDisplayItem{
 				contentItems.add(new QuoteErrorStatusDisplayItem(parentID, callbacks, context, statusForContent.quote.state));
 			}
 		}
+		if((flags & (FLAG_IS_QUOTE | FLAG_IS_FOR_QUOTE))==0 && FediScrobbleClient.isStatusEligibleForPostPill(statusForContent)){
+			FediScrobbleClient.ProfileTarget fsTarget=FediScrobbleClient.discoverProfileTarget(
+					statusForContent.account,
+					GlobalUserPreferences.fediScrobbleUrl,
+					GlobalUserPreferences.fediScrobbleRequireVerified
+			);
+			if(fsTarget!=null){
+				contentItems.add(new FediScrobblePillStatusDisplayItem(parentID, callbacks, context, statusForContent, accountID, fsTarget));
+			}
+		}
 		if(needAddCWItems){
 			cwParentItems.addAll(contentItems);
 		}
@@ -293,6 +305,7 @@ public abstract class StatusDisplayItem{
 		}
 		if(items!=contentItems){
 			for(StatusDisplayItem item:contentItems){
+				item.fullWidth=fullWidth;
 				item.index=i++;
 			}
 		}
@@ -347,7 +360,9 @@ public abstract class StatusDisplayItem{
 		CATCH_UP_TIMESTAMP,
 		// MAMMUT: Reading Room unroll mode (docs/READING-ROOM-SPEC.md §5)
 		UNROLL_MARKER,
-		UNROLL_FOOTER
+		UNROLL_FOOTER,
+		// MAMMUT: FediScrobble post-time listening pill
+		FEDISCROBBLE_PILL
 	}
 
 	public static abstract class Holder<T> extends BindableViewHolder<T> implements UsableRecyclerView.DisableableClickable{

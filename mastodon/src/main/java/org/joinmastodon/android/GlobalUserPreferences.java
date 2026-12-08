@@ -86,8 +86,10 @@ public class GlobalUserPreferences{
 	public static String aiAltTextModel="";
 	public static AltTextPromptStyle aiAltTextPromptStyle=AltTextPromptStyle.DEFAULT;
 	public static String aiAltTextCustomPrompt="";
-	// MAMMUT: FediScrobble profile Now Playing integration
+	// MAMMUT: FediScrobble profile & post listening pills
 	public static boolean fediScrobbleEnabled=true;
+	public static boolean fediScrobbleShowOnPosts=true;
+	public static boolean fediScrobbleOriginalPostsOnly=false;
 	public static boolean fediScrobbleShowOnProfiles=true;
 	public static boolean fediScrobbleShowArtwork=true;
 	public static boolean fediScrobbleRequireVerified=false;
@@ -180,6 +182,8 @@ public class GlobalUserPreferences{
 		aiAltTextPromptStyle=enumOr(AltTextPromptStyle.class, prefs.getString("aiAltTextPromptStyle", null), AltTextPromptStyle.DEFAULT);
 		aiAltTextCustomPrompt=prefs.getString("aiAltTextCustomPrompt", "");
 		fediScrobbleEnabled=prefs.getBoolean("fediScrobbleEnabled", true);
+		fediScrobbleShowOnPosts=prefs.getBoolean("fediScrobbleShowOnPosts", true);
+		fediScrobbleOriginalPostsOnly=prefs.getBoolean("fediScrobbleOriginalPostsOnly", false);
 		fediScrobbleShowOnProfiles=prefs.getBoolean("fediScrobbleShowOnProfiles", true);
 		fediScrobbleShowArtwork=prefs.getBoolean("fediScrobbleShowArtwork", true);
 		fediScrobbleRequireVerified=prefs.getBoolean("fediScrobbleRequireVerified", false);
@@ -273,6 +277,8 @@ public class GlobalUserPreferences{
 				.putString("aiAltTextPromptStyle", aiAltTextPromptStyle.name())
 				.putString("aiAltTextCustomPrompt", aiAltTextCustomPrompt==null ? "" : aiAltTextCustomPrompt)
 				.putBoolean("fediScrobbleEnabled", fediScrobbleEnabled)
+				.putBoolean("fediScrobbleShowOnPosts", fediScrobbleShowOnPosts)
+				.putBoolean("fediScrobbleOriginalPostsOnly", fediScrobbleOriginalPostsOnly)
 				.putBoolean("fediScrobbleShowOnProfiles", fediScrobbleShowOnProfiles)
 				.putBoolean("fediScrobbleShowArtwork", fediScrobbleShowArtwork)
 				.putBoolean("fediScrobbleRequireVerified", fediScrobbleRequireVerified)

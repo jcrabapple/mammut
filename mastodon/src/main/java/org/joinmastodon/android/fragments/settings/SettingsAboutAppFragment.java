@@ -270,6 +270,8 @@ public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
 			m.put("fontFamily", PrefRule.enumValue(GlobalUserPreferences.FontFamily.class));
 			m.put("fabOnLeft", PrefRule.bool());
 			m.put("fediScrobbleEnabled", PrefRule.bool());
+			m.put("fediScrobbleShowOnPosts", PrefRule.bool());
+			m.put("fediScrobbleOriginalPostsOnly", PrefRule.bool());
 			m.put("fediScrobbleShowOnProfiles", PrefRule.bool());
 			m.put("fediScrobbleShowArtwork", PrefRule.bool());
 			m.put("fediScrobbleRequireVerified", PrefRule.bool());

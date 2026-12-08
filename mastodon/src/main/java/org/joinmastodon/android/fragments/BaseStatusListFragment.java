@@ -868,6 +868,8 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 
 	public void putRelationship(String id, Relationship rel){
 		relationships.put(id, rel);
+		if(rel!=null)
+			org.joinmastodon.android.api.FediScrobbleClient.recordRelationship(accountID, id, rel.following);
 	}
 
 	protected void loadRelationships(Set<String> ids){
@@ -881,8 +883,10 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(List<Relationship> result){
-						for(Relationship r:result)
+						for(Relationship r:result){
 							relationships.put(r.id, r);
+							org.joinmastodon.android.api.FediScrobbleClient.recordRelationship(accountID, r.id, r.following);
+						}
 						onRelationshipsLoaded();
 					}
 
@@ -1309,6 +1313,8 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 			boolean isRTL=parent.getLayoutDirection()==View.LAYOUT_DIRECTION_RTL;
 			for(StatusDisplayItem.Holder<?> vh:itemsTopToBottom){
 				StatusDisplayItem item=(StatusDisplayItem) vh.getItem();
+				if(item instanceof org.joinmastodon.android.ui.displayitems.FediScrobblePillStatusDisplayItem pill && !pill.isVisible())
+					continue;
 				if(item.isQuote){
 					if(!insideQuote){
 						insideQuote=true;
@@ -1351,11 +1357,25 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 					if(item.getType()==StatusDisplayItem.Type.HEADER_COMPACT){
 						outRect.top=V.dp(8);
 					}
+				}else if(item instanceof org.joinmastodon.android.ui.displayitems.FediScrobblePillStatusDisplayItem pill && pill.isVisible()){
+					int itemIndex=ih.getAbsoluteAdapterPosition()-getMainAdapterOffset();
+					if(itemIndex>0){
+						StatusDisplayItem topSibling=displayItems.get(itemIndex-1);
+						if(topSibling.isQuote){
+							outRect.top=V.dp(switch(topSibling.getType()){
+								case TEXT, CARD_COMPACT, CARD_LARGE -> 12;
+								case MEDIA_GRID, AUDIO -> 14;
+								default -> 20;
+							});
+						}
+					}
 				}else if((item.getType()==StatusDisplayItem.Type.FOOTER && !item.fullWidth) || item.getType()==StatusDisplayItem.Type.EXTENDED_FOOTER){
 					// Apply this as the top offset to the footer to avoid breaking spoiler transitions
 					int itemIndex=ih.getAbsoluteAdapterPosition()-getMainAdapterOffset();
 					if(itemIndex>0){
 						StatusDisplayItem topSibling=displayItems.get(itemIndex-1);
+						if(topSibling instanceof org.joinmastodon.android.ui.displayitems.FediScrobblePillStatusDisplayItem pill && !pill.isVisible() && itemIndex>1)
+							topSibling=displayItems.get(itemIndex-2);
 						if(topSibling.isQuote){
 							outRect.top=V.dp(switch(topSibling.getType()){
 								case TEXT, CARD_COMPACT, CARD_LARGE -> 12;

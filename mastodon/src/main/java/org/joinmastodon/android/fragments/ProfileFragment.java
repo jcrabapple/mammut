@@ -14,6 +14,7 @@ import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.content.res.TypedArray;
 import android.graphics.Outline;
+import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
@@ -21,11 +22,13 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
+import android.text.Spannable;
 import android.text.SpannableString;
 import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.ImageSpan;
+import android.text.style.StyleSpan;
 import android.transition.ChangeBounds;
 import android.transition.Fade;
 import android.transition.Transition;
@@ -160,7 +163,8 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 	private TextView familiarFollowersLabel;
 	private View fediScrobbleCard;
 	private ImageView fediScrobbleCover;
-	private TextView fediScrobbleStatus, fediScrobbleTrack, fediScrobbleArtist;
+	private View fediScrobbleLiveDot;
+	private TextView fediScrobbleLabel;
 	private FediScrobbleClient.CallHandle fediScrobbleHandle;
 	private String fediScrobbleTargetUrl;
 
@@ -276,13 +280,10 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		familiarFollowersLabel=content.findViewById(R.id.familiar_followers_label);
 		fediScrobbleCard=content.findViewById(R.id.fediscrobble_card);
 		fediScrobbleCover=content.findViewById(R.id.fediscrobble_cover);
-		fediScrobbleStatus=content.findViewById(R.id.fediscrobble_status);
-		fediScrobbleTrack=content.findViewById(R.id.fediscrobble_track);
-		fediScrobbleArtist=content.findViewById(R.id.fediscrobble_artist);
+		fediScrobbleLiveDot=content.findViewById(R.id.fediscrobble_live_dot);
+		fediScrobbleLabel=content.findViewById(R.id.fediscrobble_label);
 
-		fediScrobbleCard.setOutlineProvider(OutlineProviders.roundedRect(12));
-		fediScrobbleCard.setClipToOutline(true);
-		fediScrobbleCover.setOutlineProvider(OutlineProviders.roundedRect(8));
+		fediScrobbleCover.setOutlineProvider(OutlineProviders.OVAL);
 		fediScrobbleCover.setClipToOutline(true);
 		fediScrobbleCard.setOnClickListener(v->{
 			if(fediScrobbleTargetUrl!=null && getActivity()!=null)
@@ -606,6 +607,41 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		});
 		if(!loaded)
 			bindHeaderViewForPreviewMaybe();
+		else
+			refreshAccountHeaderQuietly();
+	}
+
+	@Override
+	public void onShown(){
+		super.onShown();
+		if(loaded && account!=null && fediScrobbleCard!=null)
+			bindFediScrobbleCard();
+	}
+
+	private void refreshAccountHeaderQuietly(){
+		if(TextUtils.isEmpty(profileAccountID))
+			return;
+		GetAccountByID req=new GetAccountByID(profileAccountID);
+		req.setCallback(new Callback<>(){
+					@Override
+					public void onSuccess(Account result){
+						relationshipRequests.remove(req);
+						if(getActivity()==null || isInEditMode || result==null)
+							return;
+						account=result;
+						isOwnProfile=AccountSessionManager.getInstance().isSelf(accountID, account);
+						if(isOwnProfile)
+							AccountSessionManager.getInstance().updateAccountInfo(accountID, account);
+						bindHeaderView();
+					}
+
+					@Override
+					public void onError(ErrorResponse error){
+						relationshipRequests.remove(req);
+					}
+				})
+				.exec(accountID);
+		relationshipRequests.add(req);
 	}
 
 	public ImageButton getFab() {
@@ -699,20 +735,41 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		fediScrobbleHandle=FediScrobbleClient.fetchNowPlaying(target, new Callback<>(){
 			@Override
 			public void onSuccess(FediScrobbleClient.NowPlayingResult result){
-				if(getActivity()==null || fediScrobbleCard==null)
+				Activity act=getActivity();
+				if(act==null || fediScrobbleCard==null)
 					return;
 				fediScrobbleTargetUrl=result.url;
-				fediScrobbleStatus.setText(result.playing ? R.string.mo_fediscrobble_listening_now : R.string.mo_fediscrobble_last_played);
-				fediScrobbleTrack.setText(result.track);
-				fediScrobbleArtist.setText(TextUtils.isEmpty(result.album)
-						? result.artist
-						: result.artist+" · "+result.album);
+				fediScrobbleLiveDot.setVisibility(result.playing ? View.VISIBLE : View.GONE);
+
+				int primaryColor=UiUtils.getThemeColor(act, R.attr.colorM3Primary);
+				int mutedColor=UiUtils.getThemeColor(act, R.attr.colorM3OnSurfaceVariant);
+				String prefix=getString(result.playing ? R.string.mo_fediscrobble_listening_now : R.string.mo_fediscrobble_last_played)+" · ";
+
+				SpannableStringBuilder label=new SpannableStringBuilder();
+				label.append(prefix);
+				label.setSpan(new ForegroundColorSpan(result.playing ? primaryColor : mutedColor), 0, prefix.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+				if(result.playing)
+					label.setSpan(new StyleSpan(Typeface.BOLD), 0, prefix.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+				int artistStart=label.length();
+				label.append(result.artist);
+				label.setSpan(new StyleSpan(Typeface.BOLD), artistStart, label.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+
+				int sepStart=label.length();
+				label.append(" — ");
+				label.setSpan(new ForegroundColorSpan(mutedColor), sepStart, label.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+				label.append(result.track);
+				fediScrobbleLabel.setText(label);
+
 				if(GlobalUserPreferences.fediScrobbleShowArtwork && !TextUtils.isEmpty(result.coverUrl)){
+					fediScrobbleCover.setImageTintList(null);
 					fediScrobbleCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-					ViewImageLoader.loadWithoutAnimation(fediScrobbleCover, null, new UrlImageLoaderRequest(result.coverUrl, V.dp(80), V.dp(80)));
+					ViewImageLoader.loadWithoutAnimation(fediScrobbleCover, null, new UrlImageLoaderRequest(result.coverUrl, V.dp(44), V.dp(44)));
 				}else{
+					ViewImageLoader.loadWithoutAnimation(fediScrobbleCover, null, null);
 					fediScrobbleCover.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
 					fediScrobbleCover.setImageResource(R.drawable.ic_fluent_music_note_2_24_regular);
+					fediScrobbleCover.setImageTintList(android.content.res.ColorStateList.valueOf(result.playing ? primaryColor : mutedColor));
 				}
 				fediScrobbleCard.setVisibility(View.VISIBLE);
 			}
@@ -1049,6 +1106,8 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 
 		// MOSHIDON: private note stuff!
 		showPrivateNote();
+		if(relationship!=null && account!=null)
+			FediScrobbleClient.recordRelationship(accountID, account.id, relationship.following);
 		if(GlobalUserPreferences.fediScrobbleFollowingOnly)
 			bindFediScrobbleCard();
 		UiUtils.beginLayoutTransition(scrollableContent);

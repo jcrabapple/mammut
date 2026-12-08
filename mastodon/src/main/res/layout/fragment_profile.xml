@@ -183,67 +183,49 @@
 
 				<LinearLayout
 					android:id="@+id/fediscrobble_card"
-					android:layout_width="match_parent"
+					android:layout_width="wrap_content"
 					android:layout_height="wrap_content"
 					android:layout_marginHorizontal="16dp"
 					android:layout_marginTop="10dp"
-					android:background="?colorM3SurfaceVariant"
-					android:foreground="?android:attr/selectableItemBackground"
+					android:layout_marginBottom="4dp"
+					android:background="@drawable/bg_fediscrobble_pill"
 					android:gravity="center_vertical"
+					android:minHeight="34dp"
 					android:orientation="horizontal"
-					android:padding="10dp"
+					android:paddingStart="8dp"
+					android:paddingTop="5dp"
+					android:paddingEnd="14dp"
+					android:paddingBottom="5dp"
 					android:visibility="gone"
 					tools:visibility="visible">
 
 					<ImageView
 						android:id="@+id/fediscrobble_cover"
-						android:layout_width="40dp"
-						android:layout_height="40dp"
-						android:layout_marginEnd="10dp"
-						android:background="?colorM3Surface"
+						android:layout_width="22dp"
+						android:layout_height="22dp"
+						android:layout_marginEnd="7dp"
 						android:contentDescription="@null"
 						android:scaleType="centerCrop"
 						tools:src="@drawable/ic_fluent_music_note_2_24_regular" />
 
-					<LinearLayout
-						android:layout_width="0dp"
+					<View
+						android:id="@+id/fediscrobble_live_dot"
+						android:layout_width="6dp"
+						android:layout_height="6dp"
+						android:layout_marginEnd="6dp"
+						android:background="@drawable/bg_fediscrobble_live_dot"
+						android:visibility="gone"
+						tools:visibility="visible" />
+
+					<TextView
+						android:id="@+id/fediscrobble_label"
+						android:layout_width="wrap_content"
 						android:layout_height="wrap_content"
-						android:layout_weight="1"
-						android:orientation="vertical">
-
-						<TextView
-							android:id="@+id/fediscrobble_status"
-							android:layout_width="wrap_content"
-							android:layout_height="wrap_content"
-							android:ellipsize="end"
-							android:fontFamily="sans-serif-medium"
-							android:singleLine="true"
-							android:textAllCaps="true"
-							android:textColor="?colorM3Primary"
-							android:textSize="11sp"
-							tools:text="Listening now" />
-
-						<TextView
-							android:id="@+id/fediscrobble_track"
-							android:layout_width="match_parent"
-							android:layout_height="wrap_content"
-							android:ellipsize="end"
-							android:fontFamily="sans-serif-medium"
-							android:singleLine="true"
-							android:textColor="?colorM3OnSurface"
-							android:textSize="14sp"
-							tools:text="New Scream" />
-
-						<TextView
-							android:id="@+id/fediscrobble_artist"
-							android:layout_width="match_parent"
-							android:layout_height="wrap_content"
-							android:ellipsize="end"
-							android:singleLine="true"
-							android:textColor="?colorM3OnSurfaceVariant"
-							android:textSize="12sp"
-							tools:text="Turnover · Peripheral Vision" />
-					</LinearLayout>
+						android:ellipsize="end"
+						android:maxLines="2"
+						android:textColor="?colorM3OnSurface"
+						android:textSize="13sp"
+						tools:text="Listening now · STARSET — a n 0 m a l y" />
 				</LinearLayout>
 
 				<LinearLayout
