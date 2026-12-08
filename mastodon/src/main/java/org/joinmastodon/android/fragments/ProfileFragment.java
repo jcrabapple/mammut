@@ -167,6 +167,7 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 	private TextView fediScrobbleLabel;
 	private FediScrobbleClient.CallHandle fediScrobbleHandle;
 	private String fediScrobbleTargetUrl;
+	private int fediScrobbleBindGen;
 
 	private Account account;
 	private String accountID;
@@ -715,6 +716,7 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 			fediScrobbleHandle.cancel();
 			fediScrobbleHandle=null;
 		}
+		final int gen=++fediScrobbleBindGen;
 		fediScrobbleTargetUrl=null;
 		if(fediScrobbleCard==null)
 			return;
@@ -736,7 +738,7 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 			@Override
 			public void onSuccess(FediScrobbleClient.NowPlayingResult result){
 				Activity act=getActivity();
-				if(act==null || fediScrobbleCard==null)
+				if(act==null || fediScrobbleCard==null || fediScrobbleBindGen!=gen)
 					return;
 				fediScrobbleTargetUrl=result.url;
 				fediScrobbleLiveDot.setVisibility(result.playing ? View.VISIBLE : View.GONE);
@@ -761,15 +763,28 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 				label.append(result.track);
 				fediScrobbleLabel.setText(label);
 
+				int fallbackTint=result.playing ? primaryColor : mutedColor;
+				fediScrobbleCover.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+				fediScrobbleCover.setImageResource(R.drawable.ic_fluent_music_note_2_24_regular);
+				fediScrobbleCover.setImageTintList(android.content.res.ColorStateList.valueOf(fallbackTint));
 				if(GlobalUserPreferences.fediScrobbleShowArtwork && !TextUtils.isEmpty(result.coverUrl)){
-					fediScrobbleCover.setImageTintList(null);
-					fediScrobbleCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-					ViewImageLoader.loadWithoutAnimation(fediScrobbleCover, null, new UrlImageLoaderRequest(result.coverUrl, V.dp(44), V.dp(44)));
-				}else{
-					ViewImageLoader.loadWithoutAnimation(fediScrobbleCover, null, null);
-					fediScrobbleCover.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-					fediScrobbleCover.setImageResource(R.drawable.ic_fluent_music_note_2_24_regular);
-					fediScrobbleCover.setImageTintList(android.content.res.ColorStateList.valueOf(result.playing ? primaryColor : mutedColor));
+					ViewImageLoader.load(new ViewImageLoader.Target(){
+						@Override
+						public void setImageDrawable(Drawable d){
+							if(getActivity()==null || fediScrobbleCover==null || fediScrobbleBindGen!=gen)
+								return;
+							if(d!=null){
+								fediScrobbleCover.setImageTintList(null);
+								fediScrobbleCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+								fediScrobbleCover.setImageDrawable(d);
+							}
+						}
+
+						@Override
+						public View getView(){
+							return fediScrobbleCover;
+						}
+					}, null, new UrlImageLoaderRequest(result.coverUrl, V.dp(44), V.dp(44)), false, true);
 				}
 				fediScrobbleCard.setVisibility(View.VISIBLE);
 			}

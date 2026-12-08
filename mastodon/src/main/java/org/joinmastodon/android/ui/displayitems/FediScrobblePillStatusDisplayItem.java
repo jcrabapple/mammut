@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
@@ -112,7 +113,7 @@ public class FediScrobblePillStatusDisplayItem extends StatusDisplayItem{
 				boolean wasVisible=item.isVisible();
 				item.resolved=true;
 				item.resolvedTrack=cached.track;
-				applyTrackOrHide(item, cached.track);
+				applyTrackOrHide(item, cached.track, gen);
 				notifyDecorationsIfNeeded(wasVisible, item.isVisible());
 			}else{
 				hidePill(item);
@@ -129,7 +130,7 @@ public class FediScrobblePillStatusDisplayItem extends StatusDisplayItem{
 					boolean wasVisible=item.isVisible();
 					item.resolved=true;
 					item.resolvedTrack=result;
-					applyTrackOrHide(item, result);
+					applyTrackOrHide(item, result, gen);
 					notifyDecorationsIfNeeded(wasVisible, item.isVisible());
 				}
 
@@ -146,7 +147,13 @@ public class FediScrobblePillStatusDisplayItem extends StatusDisplayItem{
 			});
 		}
 
-		private void applyTrackOrHide(FediScrobblePillStatusDisplayItem item, @Nullable FediScrobbleClient.ListeningTrackResult track){
+		private void applyFallbackCoverIcon(int tintColor){
+			cover.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+			cover.setImageResource(R.drawable.ic_fluent_music_note_2_24_regular);
+			cover.setImageTintList(ColorStateList.valueOf(tintColor));
+		}
+
+		private void applyTrackOrHide(FediScrobblePillStatusDisplayItem item, @Nullable FediScrobbleClient.ListeningTrackResult track, int gen){
 			if(track==null || !track.matched){
 				hidePill(item);
 				return;
@@ -185,15 +192,27 @@ public class FediScrobblePillStatusDisplayItem extends StatusDisplayItem{
 			ssb.append(track.track);
 			label.setText(ssb);
 
+			applyFallbackCoverIcon(primaryColor);
 			if(GlobalUserPreferences.fediScrobbleShowArtwork && !TextUtils.isEmpty(track.coverUrl)){
-				cover.setImageTintList(null);
-				cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
-				ViewImageLoader.loadWithoutAnimation(cover, null, new UrlImageLoaderRequest(track.coverUrl, V.dp(36), V.dp(36)));
-			}else{
-				ViewImageLoader.loadWithoutAnimation(cover, null, null);
-				cover.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-				cover.setImageResource(R.drawable.ic_fluent_music_note_2_24_regular);
-				cover.setImageTintList(ColorStateList.valueOf(primaryColor));
+				ViewImageLoader.load(new ViewImageLoader.Target(){
+					@Override
+					public void setImageDrawable(Drawable d){
+						if(Holder.this.item!=item || bindGen!=gen)
+							return;
+						if(d!=null){
+							cover.setImageTintList(null);
+							cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+							cover.setImageDrawable(d);
+						}else{
+							applyFallbackCoverIcon(primaryColor);
+						}
+					}
+
+					@Override
+					public View getView(){
+						return cover;
+					}
+				}, null, new UrlImageLoaderRequest(track.coverUrl, V.dp(36), V.dp(36)), false, true);
 			}
 
 			pillView.setOnClickListener(v->{
@@ -205,7 +224,6 @@ public class FediScrobblePillStatusDisplayItem extends StatusDisplayItem{
 		}
 
 		private void hidePill(@Nullable FediScrobblePillStatusDisplayItem item){
-			ViewImageLoader.loadWithoutAnimation(cover, null, null);
 			cover.setImageDrawable(null);
 			pillView.setOnClickListener(null);
 			pillView.setVisibility(View.GONE);

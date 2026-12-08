@@ -1359,7 +1359,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 					}
 				}else if(item instanceof org.joinmastodon.android.ui.displayitems.FediScrobblePillStatusDisplayItem pill && pill.isVisible()){
 					int itemIndex=ih.getAbsoluteAdapterPosition()-getMainAdapterOffset();
-					if(itemIndex>0){
+					if(itemIndex>0 && itemIndex<displayItems.size()){
 						StatusDisplayItem topSibling=displayItems.get(itemIndex-1);
 						if(topSibling.isQuote){
 							outRect.top=V.dp(switch(topSibling.getType()){
@@ -1372,7 +1372,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 				}else if((item.getType()==StatusDisplayItem.Type.FOOTER && !item.fullWidth) || item.getType()==StatusDisplayItem.Type.EXTENDED_FOOTER){
 					// Apply this as the top offset to the footer to avoid breaking spoiler transitions
 					int itemIndex=ih.getAbsoluteAdapterPosition()-getMainAdapterOffset();
-					if(itemIndex>0){
+					if(itemIndex>0 && itemIndex<displayItems.size()){
 						StatusDisplayItem topSibling=displayItems.get(itemIndex-1);
 						if(topSibling instanceof org.joinmastodon.android.ui.displayitems.FediScrobblePillStatusDisplayItem pill && !pill.isVisible() && itemIndex>1)
 							topSibling=displayItems.get(itemIndex-2);
