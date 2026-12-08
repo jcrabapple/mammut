@@ -56,6 +56,19 @@ public class FediScrobbleClientTest{
 	}
 
 	@Test
+	public void respectsRequireVerifiedAndDiscoversFediscrobbleSubdomains(){
+		Account unverified=accountWithFields(field("FediScrobble", "https://fediscrobble.snakepit.us/users/jason", false));
+		assertNotNull(FediScrobbleClient.discoverProfileTarget(unverified, null, false));
+		assertNull(FediScrobbleClient.discoverProfileTarget(unverified, null, true));
+
+		Account verifiedSubdomain=accountWithFields(field("Website", "<a href=\"https://fediscrobble.snakepit.us/users/jason\" rel=\"me\">me</a>", true));
+		FediScrobbleClient.ProfileTarget target=FediScrobbleClient.discoverProfileTarget(verifiedSubdomain, null, true);
+		assertNotNull(target);
+		assertEquals("https://fediscrobble.snakepit.us", target.origin);
+		assertEquals("jason", target.handle);
+	}
+
+	@Test
 	public void ignoresUnrelatedProfileLinks(){
 		Account acc=accountWithFields(
 				field("Website", "<a href=\"https://jcrabapple.com\" rel=\"me\">blog</a>", true),

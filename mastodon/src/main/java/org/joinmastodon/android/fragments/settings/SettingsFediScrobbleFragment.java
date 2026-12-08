@@ -1,0 +1,149 @@
+package org.joinmastodon.android.fragments.settings;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.os.Bundle;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+
+import org.joinmastodon.android.GlobalUserPreferences;
+import org.joinmastodon.android.R;
+import org.joinmastodon.android.api.FediScrobbleClient;
+import org.joinmastodon.android.model.viewmodel.CheckableListItem;
+import org.joinmastodon.android.model.viewmodel.ListItem;
+import org.joinmastodon.android.model.viewmodel.SectionHeaderListItem;
+import org.joinmastodon.android.ui.M3AlertDialogBuilder;
+
+import java.util.List;
+
+import me.grishka.appkit.utils.V;
+
+/**
+ * MAMMUT: Dedicated FediScrobble settings (modeled after Solarium's FediScrobble Preferences).
+ */
+public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
+	private CheckableListItem<Void> enabledItem;
+	private CheckableListItem<Void> showProfilesItem;
+	private CheckableListItem<Void> showArtworkItem;
+	private CheckableListItem<Void> followingOnlyItem;
+	private CheckableListItem<Void> requireVerifiedItem;
+	private ListItem<Void> instanceItem;
+
+	@Override
+	public void onCreate(Bundle savedInstanceState){
+		super.onCreate(savedInstanceState);
+		setTitle(R.string.mo_settings_cat_fediscrobble);
+
+		enabledItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_enabled, R.string.mo_settings_fediscrobble_enabled_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleEnabled, R.drawable.ic_fluent_music_note_2_24_regular, this::onMasterToggle);
+		showProfilesItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_show_profiles, R.string.mo_settings_fediscrobble_show_profiles_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleShowOnProfiles, R.drawable.ic_fluent_person_24_regular, this::toggleCheckableItem);
+		showArtworkItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_show_artwork, R.string.mo_settings_fediscrobble_show_artwork_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleShowArtwork, R.drawable.ic_fluent_image_24_regular, this::toggleCheckableItem);
+		followingOnlyItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_following_only, R.string.mo_settings_fediscrobble_following_only_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleFollowingOnly, R.drawable.ic_fluent_people_24_regular, this::toggleCheckableItem);
+		requireVerifiedItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_require_verified, R.string.mo_settings_fediscrobble_require_verified_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleRequireVerified, R.drawable.ic_fluent_checkmark_circle_24_regular, this::toggleCheckableItem);
+		instanceItem=new ListItem<>(getString(R.string.mo_settings_fediscrobble_instance), getInstanceSummary(), R.drawable.ic_fluent_globe_24_regular, this::onInstanceClick);
+
+		updateChildEnabledState();
+
+		onDataLoaded(List.of(
+				enabledItem,
+				new SectionHeaderListItem(R.string.mo_settings_fediscrobble_section_display),
+				showProfilesItem,
+				showArtworkItem,
+				new SectionHeaderListItem(R.string.mo_settings_fediscrobble_section_privacy),
+				followingOnlyItem,
+				requireVerifiedItem,
+				instanceItem
+		));
+	}
+
+	@Override
+	protected void doLoadData(int offset, int count){}
+
+	@Override
+	protected void onHidden(){
+		super.onHidden();
+		GlobalUserPreferences.fediScrobbleEnabled=enabledItem.checked;
+		GlobalUserPreferences.fediScrobbleShowOnProfiles=showProfilesItem.checked;
+		GlobalUserPreferences.fediScrobbleShowArtwork=showArtworkItem.checked;
+		GlobalUserPreferences.fediScrobbleFollowingOnly=followingOnlyItem.checked;
+		GlobalUserPreferences.fediScrobbleRequireVerified=requireVerifiedItem.checked;
+		GlobalUserPreferences.save();
+	}
+
+	private void onMasterToggle(ListItem<?> item){
+		toggleCheckableItem(item);
+		updateChildEnabledState();
+		rebindItem(showProfilesItem);
+		rebindItem(showArtworkItem);
+		rebindItem(followingOnlyItem);
+		rebindItem(requireVerifiedItem);
+		rebindItem(instanceItem);
+	}
+
+	private void updateChildEnabledState(){
+		boolean enabled=enabledItem.checked;
+		showProfilesItem.isEnabled=enabled;
+		showArtworkItem.isEnabled=enabled;
+		followingOnlyItem.isEnabled=enabled;
+		requireVerifiedItem.isEnabled=enabled;
+		instanceItem.isEnabled=enabled;
+	}
+
+	private String getInstanceSummary(){
+		return TextUtils.isEmpty(GlobalUserPreferences.fediScrobbleUrl)
+				? getString(R.string.mo_settings_fediscrobble_instance_default)
+				: GlobalUserPreferences.fediScrobbleUrl;
+	}
+
+	private void onInstanceClick(ListItem<?> item){
+		Context ctx=getActivity();
+		if(ctx==null)
+			return;
+		LinearLayout wrap=new LinearLayout(ctx);
+		wrap.setOrientation(LinearLayout.VERTICAL);
+		wrap.setPadding(V.dp(24), V.dp(8), V.dp(24), 0);
+
+		EditText urlInput=new EditText(ctx);
+		urlInput.setHint(R.string.mo_settings_fediscrobble_instance_hint);
+		urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+		urlInput.setSingleLine(true);
+		urlInput.setText(GlobalUserPreferences.fediScrobbleUrl);
+		wrap.addView(urlInput);
+
+		AlertDialog dlg=new M3AlertDialogBuilder(ctx)
+				.setTitle(R.string.mo_settings_fediscrobble_instance)
+				.setView(wrap)
+				.setPositiveButton(R.string.save, null)
+				.setNeutralButton(R.string.mo_settings_fediscrobble_instance_reset, (d, w)->{
+					GlobalUserPreferences.fediScrobbleUrl="";
+					GlobalUserPreferences.save();
+					instanceItem.subtitle=getInstanceSummary();
+					rebindItem(instanceItem);
+				})
+				.setNegativeButton(R.string.cancel, null)
+				.create();
+		dlg.setOnShowListener(d->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+			String raw=urlInput.getText()==null ? "" : urlInput.getText().toString().trim();
+			if(raw.isEmpty()){
+				GlobalUserPreferences.fediScrobbleUrl="";
+				GlobalUserPreferences.save();
+				instanceItem.subtitle=getInstanceSummary();
+				rebindItem(instanceItem);
+				dlg.dismiss();
+				return;
+			}
+			String normalized=FediScrobbleClient.normalizeOrigin(raw);
+			if(normalized==null){
+				urlInput.setError(getString(R.string.mo_settings_fediscrobble_instance_invalid));
+				return;
+			}
+			GlobalUserPreferences.fediScrobbleUrl=normalized;
+			GlobalUserPreferences.save();
+			instanceItem.subtitle=getInstanceSummary();
+			rebindItem(instanceItem);
+			dlg.dismiss();
+		}));
+		dlg.show();
+	}
+}

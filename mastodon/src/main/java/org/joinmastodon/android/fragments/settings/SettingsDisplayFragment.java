@@ -37,6 +37,8 @@ import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.text.MammutTypeface;
 
 import java.util.ArrayList;
+
+import me.grishka.appkit.Nav;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
@@ -48,9 +50,9 @@ import me.grishka.appkit.utils.V;
 
 public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 	private ImageView themeTransitionWindowView;
-	private ListItem<Void> themeItem, colorItem, typefaceItem;
+	private ListItem<Void> themeItem, colorItem, typefaceItem, fediScrobbleItem;
 	private CheckableListItem<Void> trueBlackModeItem, enhanceTextSizeItem;
-	private CheckableListItem<Void> fabLeftItem, hideFabItem, marqueeItem, showDividersItem, fediScrobbleItem;
+	private CheckableListItem<Void> fabLeftItem, hideFabItem, marqueeItem, showDividersItem;
 	private AccountLocalPreferences lp;
 
 	@Override
@@ -75,8 +77,29 @@ public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 		items.add(hideFabItem=new CheckableListItem<>(R.string.sk_settings_hide_fab, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.autoHideFab, R.drawable.ic_fluent_edit_24_regular, this::toggleCheckableItem));
 		items.add(marqueeItem=new CheckableListItem<>(R.string.sk_settings_enable_marquee, R.string.mo_setting_marquee_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.toolbarMarquee, R.drawable.ic_fluent_text_more_24_regular, this::toggleCheckableItem));
 		items.add(showDividersItem=new CheckableListItem<>(R.string.mo_enable_dividers, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.showDividers, R.drawable.ic_fluent_timeline_24_regular, this::toggleCheckableItem));
-		items.add(fediScrobbleItem=new CheckableListItem<>(R.string.mo_settings_fediscrobble_enabled, R.string.mo_settings_fediscrobble_enabled_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fediScrobbleEnabled, R.drawable.ic_fluent_music_note_2_24_regular, this::toggleCheckableItem));
+		items.add(fediScrobbleItem=new ListItem<>(getString(R.string.mo_settings_cat_fediscrobble), getFediScrobbleSummary(), R.drawable.ic_fluent_music_note_2_24_regular, this::onFediScrobbleClick));
 		onDataLoaded(items);
+	}
+
+	@Override
+	public void onShown(){
+		super.onShown();
+		if(fediScrobbleItem!=null){
+			fediScrobbleItem.subtitle=getFediScrobbleSummary();
+			rebindItem(fediScrobbleItem);
+		}
+	}
+
+	private String getFediScrobbleSummary(){
+		return getString(GlobalUserPreferences.fediScrobbleEnabled
+				? R.string.mo_settings_fediscrobble_summary_on
+				: R.string.mo_settings_fediscrobble_summary_off);
+	}
+
+	private void onFediScrobbleClick(ListItem<?> item){
+		Bundle args=new Bundle();
+		args.putString("account", accountID);
+		Nav.go(getActivity(), SettingsFediScrobbleFragment.class, args);
 	}
 
 	@Override
@@ -118,7 +141,6 @@ public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 		// MAMMUT: the FAB side is baked into the nav overlay at inflation; a change needs a recreate
 		restartPlease|=GlobalUserPreferences.fabOnLeft!=fabLeftItem.checked;
 		GlobalUserPreferences.fabOnLeft=fabLeftItem.checked;
-		GlobalUserPreferences.fediScrobbleEnabled=fediScrobbleItem.checked;
 		GlobalUserPreferences.save();
 		if(restartPlease)
 			restartActivityToApplyNewTheme();

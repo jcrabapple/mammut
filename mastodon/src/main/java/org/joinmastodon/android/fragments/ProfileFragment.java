@@ -682,11 +682,15 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		fediScrobbleTargetUrl=null;
 		if(fediScrobbleCard==null)
 			return;
-		if(!GlobalUserPreferences.fediScrobbleEnabled){
+		if(!GlobalUserPreferences.fediScrobbleEnabled || !GlobalUserPreferences.fediScrobbleShowOnProfiles){
 			fediScrobbleCard.setVisibility(View.GONE);
 			return;
 		}
-		FediScrobbleClient.ProfileTarget target=FediScrobbleClient.discoverProfileTarget(account, GlobalUserPreferences.fediScrobbleUrl);
+		if(GlobalUserPreferences.fediScrobbleFollowingOnly && !isOwnProfile && (relationship==null || !relationship.following)){
+			fediScrobbleCard.setVisibility(View.GONE);
+			return;
+		}
+		FediScrobbleClient.ProfileTarget target=FediScrobbleClient.discoverProfileTarget(account, GlobalUserPreferences.fediScrobbleUrl, GlobalUserPreferences.fediScrobbleRequireVerified);
 		if(target==null){
 			fediScrobbleCard.setVisibility(View.GONE);
 			return;
@@ -703,7 +707,7 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 				fediScrobbleArtist.setText(TextUtils.isEmpty(result.album)
 						? result.artist
 						: result.artist+" · "+result.album);
-				if(!TextUtils.isEmpty(result.coverUrl)){
+				if(GlobalUserPreferences.fediScrobbleShowArtwork && !TextUtils.isEmpty(result.coverUrl)){
 					fediScrobbleCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
 					ViewImageLoader.loadWithoutAnimation(fediScrobbleCover, null, new UrlImageLoaderRequest(result.coverUrl, V.dp(80), V.dp(80)));
 				}else{
@@ -1045,6 +1049,8 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 
 		// MOSHIDON: private note stuff!
 		showPrivateNote();
+		if(GlobalUserPreferences.fediScrobbleFollowingOnly)
+			bindFediScrobbleCard();
 		UiUtils.beginLayoutTransition(scrollableContent);
 	}
 

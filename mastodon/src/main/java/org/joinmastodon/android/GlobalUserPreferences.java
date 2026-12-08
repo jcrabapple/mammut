@@ -88,6 +88,10 @@ public class GlobalUserPreferences{
 	public static String aiAltTextCustomPrompt="";
 	// MAMMUT: FediScrobble profile Now Playing integration
 	public static boolean fediScrobbleEnabled=true;
+	public static boolean fediScrobbleShowOnProfiles=true;
+	public static boolean fediScrobbleShowArtwork=true;
+	public static boolean fediScrobbleRequireVerified=false;
+	public static boolean fediScrobbleFollowingOnly=false;
 	public static String fediScrobbleUrl="";
 
 	// MOSHIDON: we changed this to public, because otherwise we can't export the settings
@@ -176,6 +180,10 @@ public class GlobalUserPreferences{
 		aiAltTextPromptStyle=enumOr(AltTextPromptStyle.class, prefs.getString("aiAltTextPromptStyle", null), AltTextPromptStyle.DEFAULT);
 		aiAltTextCustomPrompt=prefs.getString("aiAltTextCustomPrompt", "");
 		fediScrobbleEnabled=prefs.getBoolean("fediScrobbleEnabled", true);
+		fediScrobbleShowOnProfiles=prefs.getBoolean("fediScrobbleShowOnProfiles", true);
+		fediScrobbleShowArtwork=prefs.getBoolean("fediScrobbleShowArtwork", true);
+		fediScrobbleRequireVerified=prefs.getBoolean("fediScrobbleRequireVerified", false);
+		fediScrobbleFollowingOnly=prefs.getBoolean("fediScrobbleFollowingOnly", false);
 		fediScrobbleUrl=prefs.getString("fediScrobbleUrl", "");
 
 
@@ -265,6 +273,10 @@ public class GlobalUserPreferences{
 				.putString("aiAltTextPromptStyle", aiAltTextPromptStyle.name())
 				.putString("aiAltTextCustomPrompt", aiAltTextCustomPrompt==null ? "" : aiAltTextCustomPrompt)
 				.putBoolean("fediScrobbleEnabled", fediScrobbleEnabled)
+				.putBoolean("fediScrobbleShowOnProfiles", fediScrobbleShowOnProfiles)
+				.putBoolean("fediScrobbleShowArtwork", fediScrobbleShowArtwork)
+				.putBoolean("fediScrobbleRequireVerified", fediScrobbleRequireVerified)
+				.putBoolean("fediScrobbleFollowingOnly", fediScrobbleFollowingOnly)
 				.putString("fediScrobbleUrl", fediScrobbleUrl==null ? "" : fediScrobbleUrl)
 
 				.apply();

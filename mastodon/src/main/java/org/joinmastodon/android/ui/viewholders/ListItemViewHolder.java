@@ -44,7 +44,7 @@ public abstract class ListItemViewHolder<T extends ListItem<?>> extends Bindable
 			view.setMinimumHeight(V.dp(56));
 		}else{
 			subtitle.setVisibility(View.VISIBLE);
-			title.setMaxLines(1);
+			title.setMaxLines(2);
 			view.setMinimumHeight(V.dp(72));
 			if(TextUtils.isEmpty(item.subtitle))
 				subtitle.setText(item.subtitleRes);

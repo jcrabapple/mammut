@@ -75,6 +75,7 @@ public class SettingsMainFragment extends BaseSettingsFragment<Object>{
 				new ListItem<>(R.string.settings_cat_media, 0, R.drawable.ic_fluent_image_24_regular, this::onMediaClick),
 				new ListItem<>(R.string.settings_cat_posting, 0, R.drawable.ic_edit_square_24px, this::onPostingClick),
 				new ListItem<>(R.string.settings_cat_translation, 0, R.drawable.ic_fluent_translate_24_regular, this::onTranslationClick),
+				new ListItem<>(R.string.mo_settings_cat_fediscrobble, 0, R.drawable.ic_fluent_music_note_2_24_regular, this::onFediScrobbleClick),
 				new ListItem<>(R.string.settings_cat_links, 0, R.drawable.ic_open_in_browser_24px, this::onLinksClick),
 				new ListItem<>(R.string.settings_cat_data, 0, R.drawable.ic_fluent_archive_24_regular, this::onDataClick)
 		));
@@ -168,6 +169,10 @@ public class SettingsMainFragment extends BaseSettingsFragment<Object>{
 
 	private void onTranslationClick(ListItem<?> item_){
 		Nav.go(getActivity(), SettingsTranslationFragment.class, makeFragmentArgs());
+	}
+
+	private void onFediScrobbleClick(ListItem<?> item_){
+		Nav.go(getActivity(), SettingsFediScrobbleFragment.class, makeFragmentArgs());
 	}
 
 	private void onLinksClick(ListItem<?> item_){

@@ -159,6 +159,24 @@
 	<string name="mo_color_palette_mammut">Mammut</string>
 	<string name="mo_fediscrobble_listening_now">Listening now</string>
 	<string name="mo_fediscrobble_last_played">Last played</string>
-	<string name="mo_settings_fediscrobble_enabled">Show FediScrobble listening status</string>
-	<string name="mo_settings_fediscrobble_enabled_summary">Displays live Now Playing or Last Played music on profiles that link to FediScrobble</string>
+	<string name="mo_settings_cat_fediscrobble">FediScrobble</string>
+	<string name="mo_settings_fediscrobble_enabled">Enable FediScrobble</string>
+	<string name="mo_settings_fediscrobble_enabled_summary">Show Now Playing and Last Played music from linked FediScrobble profiles</string>
+	<string name="mo_settings_fediscrobble_section_display">Display</string>
+	<string name="mo_settings_fediscrobble_show_profiles">Show on profiles</string>
+	<string name="mo_settings_fediscrobble_show_profiles_summary">Display live Listening now and Last played music on user profiles</string>
+	<string name="mo_settings_fediscrobble_show_artwork">Show album cover artwork</string>
+	<string name="mo_settings_fediscrobble_show_artwork_summary">When off, uses a local music icon instead of loading remote cover art</string>
+	<string name="mo_settings_fediscrobble_section_privacy">Privacy &amp; discovery</string>
+	<string name="mo_settings_fediscrobble_following_only">Only for accounts I follow</string>
+	<string name="mo_settings_fediscrobble_following_only_summary">Only query FediScrobble for your own profile and accounts you follow</string>
+	<string name="mo_settings_fediscrobble_require_verified">Require verified profile links</string>
+	<string name="mo_settings_fediscrobble_require_verified_summary">Only trust rel=\"me\" verified metadata fields</string>
+	<string name="mo_settings_fediscrobble_instance">Custom FediScrobble instance</string>
+	<string name="mo_settings_fediscrobble_instance_default">Default (fediscrobble.app)</string>
+	<string name="mo_settings_fediscrobble_instance_hint">https://fediscrobble.snakepit.us</string>
+	<string name="mo_settings_fediscrobble_instance_reset">Use default</string>
+	<string name="mo_settings_fediscrobble_instance_invalid">Enter a valid https:// URL or leave blank for default</string>
+	<string name="mo_settings_fediscrobble_summary_on">Enabled</string>
+	<string name="mo_settings_fediscrobble_summary_off">Off</string>
 </resources>

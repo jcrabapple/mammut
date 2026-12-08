@@ -125,12 +125,18 @@ public class FediScrobbleClient{
 		return parsed.scheme()+"://"+parsed.host()+(parsed.port()!=443 ? ":"+parsed.port() : "");
 	}
 
+	@Nullable
+	public static ProfileTarget discoverProfileTarget(@Nullable Account account, @Nullable String configuredOrigin){
+		return discoverProfileTarget(account, configuredOrigin, false);
+	}
+
 	/**
 	 * Inspect an account's profile fields for a FediScrobble profile URL.
 	 * Prefers verified fields ({@code verifiedAt != null}) over unverified ones.
+	 * When {@code requireVerified} is true, unverified fields are ignored.
 	 */
 	@Nullable
-	public static ProfileTarget discoverProfileTarget(@Nullable Account account, @Nullable String configuredOrigin){
+	public static ProfileTarget discoverProfileTarget(@Nullable Account account, @Nullable String configuredOrigin, boolean requireVerified){
 		if(account==null || account.fields==null || account.fields.isEmpty())
 			return null;
 		String customHost=null;
@@ -144,6 +150,8 @@ public class FediScrobbleClient{
 		ProfileTarget unverifiedMatch=null;
 		for(AccountField field:account.fields){
 			if(field==null || field.value==null)
+				continue;
+			if(requireVerified && field.verifiedAt==null)
 				continue;
 			boolean labelMentionsFediScrobble=field.name!=null && (
 					field.name.toLowerCase(Locale.ROOT).contains("fediscrobble")
@@ -159,7 +167,7 @@ public class FediScrobbleClient{
 			if(unverifiedMatch==null)
 				unverifiedMatch=target;
 		}
-		return unverifiedMatch;
+		return requireVerified ? null : unverifiedMatch;
 	}
 
 	@Nullable
@@ -183,6 +191,8 @@ public class FediScrobbleClient{
 		String host=url.host().toLowerCase(Locale.ROOT);
 		boolean knownHost="fediscrobble.app".equals(host)
 				|| "www.fediscrobble.app".equals(host)
+				|| host.startsWith("fediscrobble.")
+				|| host.contains(".fediscrobble.")
 				|| (customHost!=null && customHost.equals(host));
 		if(!knownHost && !labelMentionsFediScrobble)
 			return null;
