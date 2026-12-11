@@ -17,6 +17,7 @@ import androidx.recyclerview.widget.RecyclerView;
 public class NestedRecyclerScrollView extends CustomScrollView{
 	private Supplier<View> scrollableChildSupplier;
 	private boolean takePriorityOverChildViews;
+	private Runnable onNestedPreScrollConsumedListener;
 
 	public NestedRecyclerScrollView(Context context){
 		this(context, null);
@@ -39,11 +40,15 @@ public class NestedRecyclerScrollView extends CustomScrollView{
 			if((dy<0 && getScrollY()>0) || (dy>0 && canScrollVertically(1))){
 				scrollBy(0, dy);
 				consumed[1]=dy;
+				if(onNestedPreScrollConsumedListener!=null)
+					onNestedPreScrollConsumedListener.run();
 				return;
 			}
 		}else if((dy<0 && isScrolledToTop(target)) || (dy>0 && !isScrolledToBottom())){
 			scrollBy(0, dy);
 			consumed[1]=dy;
+			if(onNestedPreScrollConsumedListener!=null)
+				onNestedPreScrollConsumedListener.run();
 			return;
 		}
 		super.onNestedPreScroll(target, dx, dy, consumed);
@@ -112,5 +117,9 @@ public class NestedRecyclerScrollView extends CustomScrollView{
 
 	public void setTakePriorityOverChildViews(boolean takePriorityOverChildViews){
 		this.takePriorityOverChildViews=takePriorityOverChildViews;
+	}
+
+	public void setOnNestedPreScrollConsumedListener(Runnable listener){
+		this.onNestedPreScrollConsumedListener=listener;
 	}
 }

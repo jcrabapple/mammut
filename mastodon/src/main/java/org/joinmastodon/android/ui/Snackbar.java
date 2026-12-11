@@ -41,6 +41,10 @@ public class Snackbar{
 
 	private final Context context;
 	private int bottomOffset;
+	private final boolean compactAvoidFab;
+	private final boolean fabOnLeft;
+	private int compactMaxWidthPx;
+	private int compactGravity;
 	private FrameLayout windowView;
 	private LinearLayout contentView;
 	private boolean hasAction;
@@ -74,9 +78,11 @@ public class Snackbar{
 		}
 	};
 
-	private Snackbar(Context context, String text, String action, Runnable onActionClick, int bottomOffset, boolean persistent, int duration){
+	private Snackbar(Context context, String text, String action, Runnable onActionClick, int bottomOffset, boolean persistent, int duration, boolean compactAvoidFab, boolean fabOnLeft){
 		this.context=context;
 		this.bottomOffset=bottomOffset;
+		this.compactAvoidFab=compactAvoidFab;
+		this.fabOnLeft=fabOnLeft;
 		hasAction=onActionClick!=null;
 		this.persistent=persistent;
 		this.duration=duration;
@@ -87,26 +93,51 @@ public class Snackbar{
 		windowView.setClipToPadding(false);
 		contentView=new LinearLayout(context);
 		contentView.setOrientation(LinearLayout.HORIZONTAL);
+		contentView.setGravity(Gravity.CENTER_VERTICAL);
 		contentView.setBaselineAligned(false);
 		contentView.setBackgroundColor(UiUtils.getThemeColor(context, R.attr.colorM3SurfaceInverse));
 		contentView.setOutlineProvider(outlineProvider=new AnimatableOutlineProvider(contentView));
 		contentView.setClipToOutline(true);
 		contentView.setElevation(V.dp(6));
-		contentView.setPaddingRelative(V.dp(16), 0, V.dp(8), 0);
-		FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-		lp.leftMargin=lp.topMargin=lp.rightMargin=lp.bottomMargin=V.dp(16);
-		windowView.addView(contentView, lp);
+		if(compactAvoidFab){
+			int screenWidth=context.getResources().getDisplayMetrics().widthPixels;
+			float density=context.getResources().getDisplayMetrics().density;
+			CompactLayout layout=CompactLayout.compute(fabOnLeft, screenWidth, bottomOffset, density);
+			this.compactMaxWidthPx=layout.maxWidthPx;
+			this.compactGravity=layout.gravity;
+			this.bottomOffset=layout.bottomOffsetPx;
+			contentView.setPaddingRelative(V.dp(14), 0, V.dp(6), 0);
+			FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			lp.gravity=layout.gravity;
+			lp.topMargin=lp.bottomMargin=V.dp(16);
+			lp.setMarginStart(fabOnLeft ? V.dp(8) : V.dp(16));
+			lp.setMarginEnd(fabOnLeft ? V.dp(16) : V.dp(8));
+			windowView.addView(contentView, lp);
+		}else{
+			this.compactMaxWidthPx=0;
+			this.compactGravity=Gravity.BOTTOM;
+			contentView.setPaddingRelative(V.dp(16), 0, V.dp(8), 0);
+			FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			lp.leftMargin=lp.topMargin=lp.rightMargin=lp.bottomMargin=V.dp(16);
+			windowView.addView(contentView, lp);
+		}
 
 		TextView textView=new TextView(context);
 		textView.setTextAppearance(R.style.m3_body_medium);
 		textView.setTextColor(UiUtils.getThemeColor(context, R.attr.colorM3OnSurfaceInverse));
-		textView.setMaxLines(2);
+		textView.setMaxLines(compactAvoidFab ? 1 : 2);
 		textView.setEllipsize(TextUtils.TruncateAt.END);
 		textView.setText(text);
-		textView.setMinHeight(V.dp(48));
+		textView.setMinHeight(V.dp(compactAvoidFab ? 44 : 48));
 		textView.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-		textView.setPadding(0, V.dp(14), 0, V.dp(14));
-		contentView.addView(textView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		textView.setPadding(0, V.dp(compactAvoidFab ? 10 : 14), 0, V.dp(compactAvoidFab ? 10 : 14));
+		if(compactAvoidFab){
+			LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			tlp.setMarginEnd(V.dp(4));
+			contentView.addView(textView, tlp);
+		}else{
+			contentView.addView(textView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		}
 
 		if(action!=null){
 			Button button=new Button(context);
@@ -115,9 +146,17 @@ public class Snackbar{
 			button.setBackgroundResource(R.drawable.bg_rect_4dp_ripple);
 			button.setBackgroundTintList(ColorStateList.valueOf(primaryInverse));
 			button.setText(action);
-			button.setPadding(V.dp(8), 0, V.dp(8), 0);
+			if(compactAvoidFab){
+				button.setMinWidth(0);
+				button.setMinimumWidth(0);
+				button.setMinHeight(0);
+				button.setMinimumHeight(0);
+				button.setPadding(V.dp(10), 0, V.dp(10), 0);
+			}else{
+				button.setPadding(V.dp(8), 0, V.dp(8), 0);
+			}
 			button.setOnClickListener(v->onActionClick.run());
-			LinearLayout.LayoutParams blp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, V.dp(40));
+			LinearLayout.LayoutParams blp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, V.dp(compactAvoidFab ? 36 : 40));
 			blp.leftMargin=blp.topMargin=blp.rightMargin=blp.bottomMargin=V.dp(4);
 			contentView.addView(button, blp);
 		}
@@ -129,9 +168,9 @@ public class Snackbar{
 			currentSnackbar.dismiss();
 		setCurrent(this);
 		WindowManager.LayoutParams lp=new WindowManager.LayoutParams(WindowManager.LayoutParams.LAST_APPLICATION_WINDOW, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
-		lp.width=ViewGroup.LayoutParams.MATCH_PARENT;
+		lp.width=compactAvoidFab ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT;
 		lp.height=ViewGroup.LayoutParams.WRAP_CONTENT;
-		lp.gravity=Gravity.BOTTOM;
+		lp.gravity=compactAvoidFab ? compactGravity : Gravity.BOTTOM;
 		lp.y=bottomOffset;
 		windowLayoutParams=lp;
 		WindowManager wm=context.getSystemService(WindowManager.class);
@@ -145,9 +184,9 @@ public class Snackbar{
 		if(currentSnackbar!=null)
 			currentSnackbar.dismiss();
 		setCurrent(this);
-		FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(compactAvoidFab ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		lp.bottomMargin=bottomOffset;
-		lp.gravity=Gravity.BOTTOM;
+		lp.gravity=compactAvoidFab ? compactGravity : Gravity.BOTTOM;
 		container.addView(windowView, lp);
 		playShowAnimation();
 	}
@@ -296,6 +335,8 @@ public class Snackbar{
 		private int bottomOffset;
 		private boolean persistent;
 		private int duration=4000;
+		private boolean compactAvoidFab;
+		private boolean fabOnLeft;
 
 		public Builder(Context context){
 			this.context=context;
@@ -328,8 +369,16 @@ public class Snackbar{
 			return this;
 		}
 
+		// MAMMUT: compact pill layout anchored opposite the navigation FAB so the snackbar
+		// neither overlaps nor intercepts touches intended for the FAB.
+		public Builder setCompactAvoidFab(boolean fabOnLeft){
+			this.compactAvoidFab=true;
+			this.fabOnLeft=fabOnLeft;
+			return this;
+		}
+
 		public Snackbar create(){
-			return new Snackbar(context, text, action, onActionClick, bottomOffset, persistent, duration);
+			return new Snackbar(context, text, action, onActionClick, bottomOffset, persistent, duration, compactAvoidFab, fabOnLeft);
 		}
 
 		public void show(){
@@ -349,9 +398,59 @@ public class Snackbar{
 		}
 	}
 
+	/**
+	 * Pure geometry for compact FAB-clearing snackbars (unit-testable on the JVM).
+	 * Keeps the snackbar on the side opposite the 56dp navigation FAB (+ 16dp edge margin
+	 * + 12dp gap = 84dp reserve) and caps its width so it never encroaches on the FAB.
+	 */
+	public static final class CompactLayout{
+		public static final int OUTER_MARGIN_DP=16;
+		public static final int FAB_SIZE_DP=56;
+		public static final int FAB_GAP_DP=12;
+		public static final int FAB_RESERVE_DP=OUTER_MARGIN_DP+FAB_SIZE_DP+FAB_GAP_DP;
+		public static final int MAX_COMPACT_WIDTH_DP=240;
+		public static final int MIN_INSET_FLOOR_DP=24;
+		public static final int FAB_VERTICAL_CENTER_OFFSET_DP=6;
+
+		public final int gravity;
+		public final int maxWidthPx;
+		public final int bottomOffsetPx;
+
+		private CompactLayout(int gravity, int maxWidthPx, int bottomOffsetPx){
+			this.gravity=gravity;
+			this.maxWidthPx=maxWidthPx;
+			this.bottomOffsetPx=bottomOffsetPx;
+		}
+
+		public static CompactLayout compute(boolean fabOnLeft, int screenWidthPx, int bottomInsetPx, float density){
+			int gravity=Gravity.BOTTOM | (fabOnLeft ? Gravity.END : Gravity.START);
+			int outerMarginPx=Math.round(OUTER_MARGIN_DP*density);
+			int fabReservePx=Math.round(FAB_RESERVE_DP*density);
+			int availableWidthPx=Math.max(0, screenWidthPx-outerMarginPx-fabReservePx);
+			int preferredMaxPx=Math.round(MAX_COMPACT_WIDTH_DP*density);
+			int maxWidthPx=Math.min(availableWidthPx, preferredMaxPx);
+			int navOffsetPx=bottomInsetPx>0 ? Math.max(bottomInsetPx, Math.round(MIN_INSET_FLOOR_DP*density)) : 0;
+			int bottomOffsetPx=navOffsetPx+Math.round(FAB_VERTICAL_CENTER_OFFSET_DP*density);
+			return new CompactLayout(gravity, maxWidthPx, bottomOffsetPx);
+		}
+	}
+
 	private class WindowFrameLayout extends FrameLayout{
 		public WindowFrameLayout(@NonNull Context context){
 			super(context);
+		}
+
+		@Override
+		protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec){
+			if(compactAvoidFab && compactMaxWidthPx>0){
+				int maxWindowWidth=compactMaxWidthPx+V.dp(24);
+				int specSize=MeasureSpec.getSize(widthMeasureSpec);
+				int specMode=MeasureSpec.getMode(widthMeasureSpec);
+				if(specMode==MeasureSpec.UNSPECIFIED || specSize>maxWindowWidth){
+					widthMeasureSpec=MeasureSpec.makeMeasureSpec(maxWindowWidth, MeasureSpec.AT_MOST);
+				}
+			}
+			super.onMeasure(widthMeasureSpec, heightMeasureSpec);
 		}
 
 		@Override

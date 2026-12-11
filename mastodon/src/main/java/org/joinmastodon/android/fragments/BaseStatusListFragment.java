@@ -36,6 +36,7 @@ import org.joinmastodon.android.model.Relationship;
 import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.model.Translation;
 import org.joinmastodon.android.ui.BetterItemAnimator;
+import org.joinmastodon.android.ui.SwitchableSelectorDrawable;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.PhotoLayoutHelper;
 import org.joinmastodon.android.ui.displayitems.AccountStatusDisplayItem;
@@ -389,6 +390,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	@Override
 	protected void onHidden(){
 		super.onHidden();
+		clearListSelectorHighlight();
 		// Clear any loaded images from the list to make it possible for the GC to deallocate them.
 		// The delay avoids blank image views showing up in the app switcher.
 		content.postDelayed(()->{
@@ -413,7 +415,21 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	@Override
 	protected void onShown(){
 		super.onShown();
+		clearListSelectorHighlight();
 		imgLoader.activate();
+	}
+
+	protected void clearListSelectorHighlight(){
+		if(listSelector!=null)
+			listSelector.clearHighlight();
+		if(list!=null){
+			for(int i=0;i<list.getChildCount();i++){
+				View child=list.getChildAt(i);
+				if(child.isPressed())
+					child.setPressed(false);
+			}
+			list.invalidate();
+		}
 	}
 
 	@Override
@@ -518,6 +534,12 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 
 		list.addOnScrollListener(new RecyclerView.OnScrollListener(){
 			@Override
+			public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState){
+				if(newState==RecyclerView.SCROLL_STATE_DRAGGING)
+					clearListSelectorHighlight();
+			}
+
+			@Override
 			public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy){
 				if(currentPhotoViewer!=null)
 					currentPhotoViewer.offsetView(-dx, -dy);
@@ -543,6 +565,8 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		Drawable defaultSelector=ta.getDrawable(0);
 		ta.recycle();
 		Drawable roundedSelector=getResources().getDrawable(R.drawable.bg_list_item_rounded, getActivity().getTheme());
+		listSelector=new SwitchableSelectorDrawable(defaultSelector, roundedSelector);
+		((UsableRecyclerView)list).setSelector(listSelector);
 
 		((UsableRecyclerView)list).setSelectorBoundsProvider(new UsableRecyclerView.SelectorBoundsProvider(){
 			private Rect tmpRect=new Rect();
@@ -599,7 +623,8 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 								}
 							}
 						}
-						((UsableRecyclerView)list).setSelector(roundedSelector);
+						if(listSelector!=null)
+							listSelector.setUseRounded(true);
 					}else{
 						for(int i=0;i<list.getChildCount();i++){
 							View child=list.getChildAt(i);
@@ -615,7 +640,8 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 								}
 							}
 						}
-						((UsableRecyclerView)list).setSelector(defaultSelector);
+						if(listSelector!=null)
+							listSelector.setUseRounded(false);
 					}
 				}
 			}
@@ -997,6 +1023,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	@Override
 	public void onPause(){
 		super.onPause();
+		clearListSelectorHighlight();
 		if(currentPhotoViewer!=null)
 			currentPhotoViewer.onPause();
 	}
@@ -1028,12 +1055,15 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		updateTranslation(itemID);
 	}
 
+	private SwitchableSelectorDrawable listSelector;
 	private final ArrayList<APIRequest<?>> activeTranslationRequests=new ArrayList<>();
 	private final ArrayList<LibreTranslateClient.TranslationHandle> activeTranslationCalls=new ArrayList<>();
 	private final ArrayList<Status> translatingStatuses=new ArrayList<>();
 
 	@Override
 	public void onDestroyView(){
+		clearListSelectorHighlight();
+		listSelector=null;
 		cancelActiveTranslations();
 		super.onDestroyView();
 	}

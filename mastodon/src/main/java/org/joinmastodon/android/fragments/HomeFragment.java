@@ -131,7 +131,7 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 				tx.add(me.grishka.appkit.R.id.fragment_wrap, homeTabFragment);
 			if(!notificationsFragment.isAdded())
 				tx.add(me.grishka.appkit.R.id.fragment_wrap, notificationsFragment);
-			tx.hide(notificationsFragment).show(current).commit();
+			tx.hide(homeTabFragment).hide(notificationsFragment).show(current).commit();
 			maybeTriggerLoading(current);
 		}
 

@@ -180,6 +180,11 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 		NestedRecyclerScrollView scroller=view.findViewById(R.id.scroller);
 		scroller.setScrollableChildSupplier(()->list);
 		scroller.setTakePriorityOverChildViews(true);
+		// MAMMUT: when NestedRecyclerScrollView consumes vertical scroll before RecyclerView
+		// enters SCROLL_STATE_DRAGGING, UsableRecyclerView does not cancel its active press
+		// highlight on its own; clear it here so scrolling notifications never leaves a
+		// translucent white ripple stuck over an item.
+		scroller.setOnNestedPreScrollConsumedListener(this::clearListSelectorHighlight);
 
 		list.addItemDecoration(new RecyclerView.ItemDecoration(){
 			private Paint paint=new Paint();
@@ -209,10 +214,10 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 			}
 		}, 0);
 
-		// MAMMUT: root destinations carry the avatar/account-switcher entry point
+		// MAMMUT: root destinations carry the avatar/account-switcher entry point.
+		// Omit the unread bell chip here because we are already on Notifications.
 		if(getParentFragment() instanceof HomeFragment){
 			NavToolbarUtils.addAvatarButton(getActivity(), getToolbar(), getParentFragment(), accountID);
-			NavToolbarUtils.addUnreadChip(getActivity(), getToolbar(), getParentFragment(), accountID);
 		}
 	}
 
@@ -285,8 +290,8 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 		followRequestsItem=menu.findItem(R.id.follow_requests);
 		if(followRequestsItem!=null){
 			followRequestsItem.setVisible(hasPendingFollowRequests);
-			UiUtils.enableOptionsMenuIcons(getActivity(), menu, R.id.follow_requests, R.id.mark_all_read);
 		}
+		UiUtils.enableOptionsMenuIcons(getActivity(), menu, R.id.follow_requests, R.id.mark_all_read, R.id.nav_search);
 		refreshFollowRequestsBadge();
 	}
 
@@ -378,6 +383,8 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 		resetUnreadBackground();
 		AccountSessionManager.get(accountID).reloadNotificationsMarker(m->{
 			unreadMarker=realUnreadMarker=m;
+			if(list!=null)
+				list.invalidate();
 		});
 	}
 

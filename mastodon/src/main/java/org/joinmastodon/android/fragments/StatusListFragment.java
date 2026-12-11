@@ -2,6 +2,8 @@ package org.joinmastodon.android.fragments;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.view.View;
+import android.view.WindowInsets;
 
 import com.squareup.otto.Subscribe;
 
@@ -211,9 +213,16 @@ public abstract class StatusListFragment extends BaseStatusListFragment<Status>{
 		Activity activity=getActivity();
 		if(activity==null || getView()==null || isHidden() || postedUndoSnackbar!=null)
 			return;
+		int bottomInset=0;
+		View decor=activity.getWindow()!=null ? activity.getWindow().getDecorView() : null;
+		WindowInsets rootInsets=decor!=null ? decor.getRootWindowInsets() : null;
+		if(rootInsets!=null)
+			bottomInset=rootInsets.getSystemWindowInsetBottom();
 		Snackbar snackbar=new Snackbar.Builder(activity)
 				.setText(R.string.posted_undo_text)
 				.setAction(R.string.posted_undo_action, ()->undoPostedStatus(status))
+				.setCompactAvoidFab(GlobalUserPreferences.fabOnLeft)
+				.setBottomOffset(bottomInset)
 				.setDuration(10_000)
 				.create();
 		// The field must be released when the snackbar goes away by ANY path (timer, swipe,
