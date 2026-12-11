@@ -389,6 +389,8 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 			bindHeaderView();
 			dataLoaded();
 			tabLayoutMediator.attach();
+			if(!isOwnProfile && relationship!=null)
+				updateRelationship();
 		}else{
 			fab.setVisibility(View.GONE);
 		}
@@ -502,6 +504,8 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 	}
 
 	private void savePrivateNote(String note){
+		if(relationship==null)
+			return;
 		if(note!=null && note.equals(relationship.note)){
 			updateRelationship();
 			invalidateOptionsMenu();
@@ -876,6 +880,7 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		UiUtils.loadCustomEmojiInTextView(bio);
 
 		if(AccountSessionManager.getInstance().isSelf(accountID, account)){
+			actionButton.setVisibility(View.VISIBLE);
 			actionButton.setText(R.string.edit_profile);
 			TypedArray ta=actionButton.getContext().obtainStyledAttributes(R.style.Widget_Mastodon_M3_Button_Tonal, new int[]{android.R.attr.background});
 			actionButton.setBackground(ta.getDrawable(0));
@@ -883,6 +888,11 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 			ta=actionButton.getContext().obtainStyledAttributes(R.style.Widget_Mastodon_M3_Button_Tonal, new int[]{android.R.attr.textColor});
 			actionButton.setTextColor(ta.getColorStateList(0));
 			ta.recycle();
+		}else if(shouldShowActionButton(false, relationship!=null)){
+			actionButton.setVisibility(View.VISIBLE);
+			UiUtils.setRelationshipToActionButtonM3(relationship, actionButton);
+			actionProgress.setIndeterminateTintList(actionButton.getTextColors());
+			followsYouView.setVisibility(relationship.followedBy ? View.VISIBLE : View.GONE);
 		}else{
 			actionButton.setVisibility(View.GONE);
 		}
@@ -1112,7 +1122,13 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		relationshipRequests.add(followersReq);
 	}
 
+	static boolean shouldShowActionButton(boolean isOwnProfile, boolean hasRelationship){
+		return isOwnProfile || hasRelationship;
+	}
+
 	private void updateRelationship(){
+		if(actionButton==null || relationship==null)
+			return;
 		invalidateOptionsMenu();
 		actionButton.setVisibility(View.VISIBLE);
 		UiUtils.setRelationshipToActionButtonM3(relationship, actionButton);
@@ -1129,6 +1145,8 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 	}
 
 	private void updateFamiliarFollowers(){
+		if(familiarFollowersRow==null || familiarFollowers==null)
+			return;
 		if(!familiarFollowers.isEmpty()){
 			familiarFollowersRow.setVisibility(View.VISIBLE);
 			List<AccountViewModel> followers=familiarFollowers.stream().limit(3).map(a->new AccountViewModel(a, accountID, false, getActivity())).collect(Collectors.toList());
