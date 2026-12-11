@@ -3,11 +3,14 @@ package org.joinmastodon.android.ui.utils;
 import android.app.Activity;
 import android.app.Fragment;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toolbar;
 
@@ -33,27 +36,35 @@ import me.grishka.appkit.utils.V;
 public class NavToolbarUtils{
 	private NavToolbarUtils(){}
 
+	public static final int AVATAR_TITLE_GAP_DP=16;
+
 	/**
 	 * Adds the self-profile avatar as a leading control of the given toolbar.
 	 * Call only for fragments hosted as root destinations (i.e. children of
 	 * HomeFragment), never for pushed fragments that need the back arrow.
+	 *
+	 * Because android.widget.Toolbar always lays out its built-in title/subtitle
+	 * views independently of custom START views (leaving almost no breathing room
+	 * between them), we group the avatar and title/subtitle inside a single leading
+	 * header row with a consistent 16dp gap.
 	 */
 	public static void addAvatarButton(Activity activity, Toolbar toolbar, Fragment hostFragment, String accountID){
 		if(toolbar.findViewById(R.id.nav_toolbar_avatar)!=null)
 			return;
+		CharSequence title=toolbar.getTitle();
+		CharSequence subtitle=toolbar.getSubtitle();
+		boolean hasTitle=!TextUtils.isEmpty(title) || !TextUtils.isEmpty(subtitle);
+
 		// MAMMUT: no M3 Icon style here — it paints a persistent tonal tile behind the avatar,
 		// which reads as a stuck ripple and does not match the borderless controls beside it
 		ImageButton avatar=new ImageButton(activity);
 		avatar.setBackground(activity.getDrawable(R.drawable.bg_round_ripple));
 		avatar.setId(R.id.nav_toolbar_avatar);
+		avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
 		int size=V.dp(40);
-		Toolbar.LayoutParams lp=new Toolbar.LayoutParams(size, size, Gravity.START|Gravity.CENTER_VERTICAL);
-		lp.setMargins(V.dp(4), 0, 0, 0);
-		avatar.setLayoutParams(lp);
 		avatar.setContentDescription(activity.getString(R.string.my_profile));
 		avatar.setOutlineProvider(OutlineProviders.OVAL);
 		avatar.setClipToOutline(true);
-		toolbar.addView(avatar, 0);
 		Account self=AccountSessionManager.getInstance().getAccount(accountID).self;
 		ViewImageLoader.loadWithoutAnimation(avatar, null, new UrlImageLoaderRequest(self.avatar, V.dp(40), V.dp(40)));
 		avatar.setOnClickListener(v->openSelfProfile(activity, accountID));
@@ -64,6 +75,55 @@ public class NavToolbarUtils{
 			}
 			return false;
 		});
+
+		if(hasTitle){
+			toolbar.setTitle(null);
+			toolbar.setSubtitle(null);
+			toolbar.setContentInsetsRelative(V.dp(16), toolbar.getContentInsetEnd());
+
+			LinearLayout header=new LinearLayout(activity);
+			header.setOrientation(LinearLayout.HORIZONTAL);
+			header.setGravity(Gravity.CENTER_VERTICAL);
+
+			LinearLayout.LayoutParams avatarLp=new LinearLayout.LayoutParams(size, size);
+			header.addView(avatar, avatarLp);
+
+			LinearLayout titleBlock=new LinearLayout(activity);
+			titleBlock.setOrientation(LinearLayout.VERTICAL);
+			titleBlock.setGravity(Gravity.CENTER_VERTICAL);
+			LinearLayout.LayoutParams blockLp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			blockLp.setMarginStart(V.dp(AVATAR_TITLE_GAP_DP));
+			blockLp.setMarginEnd(V.dp(8));
+
+			if(!TextUtils.isEmpty(title)){
+				TextView titleView=new TextView(activity);
+				titleView.setTextAppearance(R.style.action_bar_title);
+				titleView.setTextColor(UiUtils.getThemeColor(activity, R.attr.colorM3OnSurface));
+				titleView.setSingleLine(true);
+				titleView.setEllipsize(TextUtils.TruncateAt.END);
+				titleView.setText(title);
+				titleBlock.addView(titleView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+			}
+			if(!TextUtils.isEmpty(subtitle)){
+				TextView subtitleView=new TextView(activity);
+				subtitleView.setTextAppearance(R.style.action_bar_subtitle);
+				subtitleView.setTextColor(UiUtils.getThemeColor(activity, R.attr.colorM3OnSurfaceVariant));
+				subtitleView.setSingleLine(true);
+				subtitleView.setEllipsize(TextUtils.TruncateAt.END);
+				subtitleView.setText(subtitle);
+				titleBlock.addView(subtitleView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+			}
+
+			header.addView(titleBlock, blockLp);
+			Toolbar.LayoutParams headerLp=new Toolbar.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START|Gravity.CENTER_VERTICAL);
+			toolbar.addView(header, 0, headerLp);
+		}else{
+			Toolbar.LayoutParams lp=new Toolbar.LayoutParams(size, size, Gravity.START|Gravity.CENTER_VERTICAL);
+			lp.setMarginStart(V.dp(4));
+			lp.setMarginEnd(V.dp(AVATAR_TITLE_GAP_DP));
+			avatar.setLayoutParams(lp);
+			toolbar.addView(avatar, 0);
+		}
 	}
 
 	/**
