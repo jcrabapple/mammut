@@ -26,12 +26,16 @@ import org.joinmastodon.android.api.requests.accounts.UpdateAccountCredentialsPr
 import org.joinmastodon.android.api.requests.markers.GetMarkers;
 import org.joinmastodon.android.api.requests.markers.SaveMarkers;
 import org.joinmastodon.android.api.requests.oauth.RevokeOauthToken;
+import org.joinmastodon.android.api.requests.tags.GetFollowedTags;
+import org.joinmastodon.android.events.FollowedHashtagsUpdatedEvent;
 import org.joinmastodon.android.events.NotificationsMarkerUpdatedEvent;
 import org.joinmastodon.android.model.Account;
 import org.joinmastodon.android.model.Application;
 import org.joinmastodon.android.model.FilterAction;
 import org.joinmastodon.android.model.FilterContext;
 import org.joinmastodon.android.model.FilterResult;
+import org.joinmastodon.android.model.Hashtag;
+import org.joinmastodon.android.model.HeaderPaginationList;
 import org.joinmastodon.android.model.Instance;
 import org.joinmastodon.android.model.LegacyFilter;
 import org.joinmastodon.android.model.Preferences;
@@ -41,12 +45,16 @@ import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.model.TimelineMarkers;
 import org.joinmastodon.android.model.Token;
 import org.joinmastodon.android.utils.ObjectIdComparator;
+import org.joinmastodon.android.utils.TimelineReasonResolver;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -101,6 +109,11 @@ public class AccountSession{
 	private transient SharedPreferences prefs;
 	private transient boolean preferencesNeedSaving;
 	private transient AccountLocalPreferences localPreferences;
+	private transient Set<String> followedHashtags;
+	private transient long followedHashtagsLastUpdated;
+	private transient boolean followedHashtagsLoading;
+	private static final long FOLLOWED_HASHTAGS_REFRESH_INTERVAL_MS=10*60*1000L;
+	private static final int FOLLOWED_HASHTAGS_MAX_PAGES=10;
 
 	AccountSession(Token token, Account self, Application app, String domain, boolean activated, AccountActivationInfo activationInfo){
 		this.token=token;
@@ -447,5 +460,111 @@ public class AccountSession{
 		Instance instance=getInstanceInfo();
 		return instance==null || instance.configuration==null || instance.configuration.timelineAccess==null
 				|| instance.configuration.timelineAccess.liveFeeds==null || instance.configuration.timelineAccess.liveFeeds.local!=Instance.TimelineAccessValue.DISABLED;
+	}
+
+	/**
+	 * Returns this account's cached set of followed hashtag names (normalized lowercase,
+	 * without leading '#'). Loaded lazily from local preferences so cached timelines can
+	 * render followed-hashtag indicators immediately on cold start.
+	 */
+	public Set<String> getFollowedHashtags(){
+		if(followedHashtags==null){
+			Set<String> stored=getRawLocalPreferences().getStringSet("followedHashtags", null);
+			HashSet<String> loaded=new HashSet<>();
+			if(stored!=null){
+				for(String raw:stored){
+					String norm=TimelineReasonResolver.normalizeTagName(raw);
+					if(norm!=null)
+						loaded.add(norm);
+				}
+			}
+			followedHashtags=loaded;
+		}
+		return Collections.unmodifiableSet(followedHashtags);
+	}
+
+	public void refreshFollowedHashtagsIfNeeded(){
+		long now=System.currentTimeMillis();
+		if(followedHashtagsLoading)
+			return;
+		if(followedHashtagsLastUpdated>0 && now-followedHashtagsLastUpdated<FOLLOWED_HASHTAGS_REFRESH_INTERVAL_MS)
+			return;
+		refreshFollowedHashtags();
+	}
+
+	public void refreshFollowedHashtags(){
+		if(followedHashtagsLoading)
+			return;
+		followedHashtagsLoading=true;
+		loadFollowedHashtagsPage(null, new HashSet<>(), 0);
+	}
+
+	private void loadFollowedHashtagsPage(String maxID, Set<String> collected, int pageCount){
+		new GetFollowedTags(maxID, 200)
+				.setCallback(new Callback<>(){
+					@Override
+					public void onSuccess(HeaderPaginationList<Hashtag> result){
+						if(result!=null){
+							for(Hashtag tag:result){
+								if(tag==null)
+									continue;
+								String norm=TimelineReasonResolver.normalizeTagName(tag.name);
+								if(norm!=null)
+									collected.add(norm);
+							}
+						}
+						String nextMaxID=result!=null ? result.getNextPageMaxID() : null;
+						if(nextMaxID!=null && !nextMaxID.equals(maxID) && pageCount+1<FOLLOWED_HASHTAGS_MAX_PAGES){
+							loadFollowedHashtagsPage(nextMaxID, collected, pageCount+1);
+							return;
+						}
+						followedHashtagsLoading=false;
+						followedHashtagsLastUpdated=System.currentTimeMillis();
+						replaceFollowedHashtags(collected);
+					}
+
+					@Override
+					public void onError(ErrorResponse error){
+						followedHashtagsLoading=false;
+					}
+				})
+				.exec(getID());
+	}
+
+	public void updateFollowedHashtagsFromServer(HeaderPaginationList<Hashtag> page){
+		if(page==null || page.getNextPageMaxID()!=null)
+			return;
+		HashSet<String> collected=new HashSet<>();
+		for(Hashtag tag:page){
+			if(tag==null)
+				continue;
+			String norm=TimelineReasonResolver.normalizeTagName(tag.name);
+			if(norm!=null)
+				collected.add(norm);
+		}
+		followedHashtagsLastUpdated=System.currentTimeMillis();
+		replaceFollowedHashtags(collected);
+	}
+
+	public void updateFollowedHashtag(String tagName, boolean followed){
+		String norm=TimelineReasonResolver.normalizeTagName(tagName);
+		if(norm==null)
+			return;
+		getFollowedHashtags();
+		boolean changed=followed ? followedHashtags.add(norm) : followedHashtags.remove(norm);
+		if(changed){
+			getRawLocalPreferences().edit().putStringSet("followedHashtags", new HashSet<>(followedHashtags)).apply();
+			E.post(new FollowedHashtagsUpdatedEvent(getID()));
+		}
+	}
+
+	private void replaceFollowedHashtags(Set<String> updated){
+		getFollowedHashtags();
+		boolean changed=!followedHashtags.equals(updated);
+		followedHashtags=new HashSet<>(updated);
+		if(changed){
+			getRawLocalPreferences().edit().putStringSet("followedHashtags", new HashSet<>(followedHashtags)).apply();
+			E.post(new FollowedHashtagsUpdatedEvent(getID()));
+		}
 	}
 }

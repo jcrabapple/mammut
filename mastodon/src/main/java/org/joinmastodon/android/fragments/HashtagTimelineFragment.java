@@ -362,6 +362,7 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 					@Override
 					public void onSuccess(Hashtag result){
 						hashtag=result;
+						AccountSessionManager.get(accountID).updateFollowedHashtag(result.name, result.following);
 						updateHeader();
 					}
 
@@ -383,6 +384,7 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(Hashtag result){
+						AccountSessionManager.get(accountID).updateFollowedHashtag(result.name, result.following);
 						if(getActivity()==null)
 							return;
 						hashtag=result;

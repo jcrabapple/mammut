@@ -50,6 +50,7 @@ import org.joinmastodon.android.api.requests.timelines.GetListTimeline;
 import org.joinmastodon.android.api.requests.timelines.GetPublicTimeline;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.events.DismissDonationCampaignBannerEvent;
+import org.joinmastodon.android.events.FollowedHashtagsUpdatedEvent;
 import org.joinmastodon.android.events.SelfUpdateStateChangedEvent;
 import org.joinmastodon.android.fragments.settings.SettingsMainFragment;
 import org.joinmastodon.android.model.CacheablePaginatedResponse;
@@ -59,6 +60,7 @@ import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.model.TimelineMarkers;
 import org.joinmastodon.android.model.donations.DonationCampaign;
 import org.joinmastodon.android.ui.displayitems.GapStatusDisplayItem;
+import org.joinmastodon.android.ui.displayitems.ReblogOrReplyLineCustomStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.StatusDisplayItem;
 import org.joinmastodon.android.ui.sheets.DonationSheet;
 import org.joinmastodon.android.ui.sheets.DonationSuccessfulSheet;
@@ -70,6 +72,7 @@ import org.joinmastodon.android.ui.views.FixedAspectRatioImageView;
 import org.joinmastodon.android.ui.views.NestedRecyclerScrollView;
 import org.joinmastodon.android.ui.views.NewPostsButtonContainer;
 import org.joinmastodon.android.updater.GithubSelfUpdater;
+import org.joinmastodon.android.utils.TimelineReasonResolver;
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.parceler.Parcels;
 
@@ -78,6 +81,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -154,6 +158,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 					.execNoAuth("");
 		}
 		E.register(this);
+		AccountSessionManager.get(accountID).refreshFollowedHashtagsIfNeeded();
 	}
 
 	@Override
@@ -581,6 +586,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 							}
 							if(needCache)
 								AccountSessionManager.getInstance().getAccount(accountID).getCacheController().putHomeTimeline(new ArrayList<>(insertedPosts), false);
+							loadRelationships(insertedPosts.stream().map(Status::getAccountID).filter(Objects::nonNull).collect(Collectors.toSet()));
 						}else{
 							Set<String> idsAboveGap=new HashSet<>();
 							int gapPostIndex=0;
@@ -644,6 +650,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 								if(needAdjustScroll){
 									((LinearLayoutManager)list.getLayoutManager()).scrollToPositionWithOffset(getMainAdapterOffset()+gapPos+(gapRemoved ? 0 : 1)+addedItemCount, scrollTop);
 								}
+								loadRelationships(insertedPosts.stream().map(Status::getAccountID).filter(Objects::nonNull).collect(Collectors.toSet()));
 							}
 						}
 					}
@@ -681,7 +688,146 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			currentRequest=null;
 			dataLoading=false;
 		}
+		if(listMode==ListMode.FOLLOWING){
+			relationships.clear();
+			AccountSessionManager.get(accountID).refreshFollowedHashtags();
+		}
 		super.onRefresh();
+	}
+
+	@Override
+	protected List<StatusDisplayItem> buildDisplayItems(Status s, int extraFlags){
+		List<StatusDisplayItem> items=super.buildDisplayItems(s, extraFlags);
+		if(listMode==ListMode.FOLLOWING && (extraFlags & StatusDisplayItem.FLAG_NO_HEADER)==0){
+			List<String> matchedTags=findFollowedHashtagsForPost(s);
+			if(!matchedTags.isEmpty()){
+				ReblogOrReplyLineCustomStatusDisplayItem hashtagLine=buildFollowedHashtagLine(s.id, matchedTags);
+				if(hashtagLine!=null){
+					if(!items.isEmpty() && items.get(0) instanceof ReblogOrReplyLineCustomStatusDisplayItem existing && !existing.followedHashtagLine){
+						hashtagLine.extra=existing;
+						items.set(0, hashtagLine);
+					}else{
+						items.add(0, hashtagLine);
+					}
+				}
+			}
+		}
+		return items;
+	}
+
+	@Override
+	protected void onRelationshipsLoaded(){
+		updateTimelineReasonIndicators();
+	}
+
+	@Subscribe
+	public void onFollowedHashtagsUpdated(FollowedHashtagsUpdatedEvent ev){
+		if(accountID!=null && accountID.equals(ev.accountID))
+			updateTimelineReasonIndicators();
+	}
+
+	private List<String> findFollowedHashtagsForPost(Status s){
+		if(s==null || accountID==null)
+			return Collections.emptyList();
+		String selfID=AccountSessionManager.get(accountID).self.id;
+		Set<String> followed=AccountSessionManager.get(accountID).getFollowedHashtags();
+		return TimelineReasonResolver.findFollowedHashtagsForHomePost(
+				s,
+				selfID,
+				s.account!=null ? relationships.get(s.account.id) : null,
+				followed);
+	}
+
+	private ReblogOrReplyLineCustomStatusDisplayItem buildFollowedHashtagLine(String parentID, List<String> matchedTags){
+		Activity activity=getActivity();
+		if(activity==null || matchedTags.isEmpty())
+			return null;
+		String summary=TimelineReasonResolver.formatFollowedHashtagsSummary(matchedTags);
+		String rawText=activity.getString(R.string.home_reason_followed_hashtag, summary);
+		SpannableStringBuilder ssb=new SpannableStringBuilder(rawText);
+		int tagStart=rawText.indexOf(summary);
+		if(tagStart>=0){
+			int primaryColor=UiUtils.getThemeColor(activity, R.attr.colorM3Primary);
+			ssb.setSpan(new ForegroundColorSpan(primaryColor), tagStart, tagStart+summary.length(), 0);
+		}
+		String a11yText=activity.getString(R.string.home_reason_followed_hashtag_a11y, summary);
+		String primaryTag=matchedTags.get(0);
+		ReblogOrReplyLineCustomStatusDisplayItem item=new ReblogOrReplyLineCustomStatusDisplayItem(
+				parentID,
+				this,
+				activity,
+				ssb,
+				null,
+				R.drawable.ic_fluent_number_symbol_20_filled,
+				null,
+				v->{
+					Activity a=getActivity();
+					if(a!=null)
+						UiUtils.openHashtagTimeline(a, accountID, primaryTag);
+				},
+				a11yText,
+				null);
+		item.textColorAttr=R.attr.colorM3OnSurfaceVariant;
+		item.followedHashtagLine=true;
+		item.followedHashtagKey=summary;
+		return item;
+	}
+
+	private void updateTimelineReasonIndicators(){
+		if(listMode!=ListMode.FOLLOWING || getActivity()==null || adapter==null || displayItems.isEmpty())
+			return;
+		if(list!=null && list.isComputingLayout()){
+			list.post(this::updateTimelineReasonIndicators);
+			return;
+		}
+		int i=0;
+		while(i<displayItems.size()){
+			String parentID=displayItems.get(i).parentID;
+			int start=i;
+			while(i<displayItems.size() && Objects.equals(displayItems.get(i).parentID, parentID)){
+				i++;
+			}
+			Status s=getStatusByID(parentID);
+			if(s==null)
+				continue;
+			List<String> matchedTags=findFollowedHashtagsForPost(s);
+			String desiredKey=matchedTags.isEmpty() ? null : TimelineReasonResolver.formatFollowedHashtagsSummary(matchedTags);
+			StatusDisplayItem first=displayItems.get(start);
+			if(first instanceof ReblogOrReplyLineCustomStatusDisplayItem line && line.followedHashtagLine){
+				if(Objects.equals(line.followedHashtagKey, desiredKey))
+					continue;
+				if(desiredKey==null){
+					if(line.extra!=null){
+						displayItems.set(start, line.extra);
+						adapter.notifyItemChanged(start);
+					}else{
+						displayItems.remove(start);
+						adapter.notifyItemRemoved(start);
+						i--;
+					}
+				}else{
+					ReblogOrReplyLineCustomStatusDisplayItem replacement=buildFollowedHashtagLine(s.id, matchedTags);
+					if(replacement!=null){
+						replacement.extra=line.extra;
+						displayItems.set(start, replacement);
+						adapter.notifyItemChanged(start);
+					}
+				}
+			}else if(desiredKey!=null){
+				ReblogOrReplyLineCustomStatusDisplayItem hashtagLine=buildFollowedHashtagLine(s.id, matchedTags);
+				if(hashtagLine==null)
+					continue;
+				if(first instanceof ReblogOrReplyLineCustomStatusDisplayItem existing){
+					hashtagLine.extra=existing;
+					displayItems.set(start, hashtagLine);
+					adapter.notifyItemChanged(start);
+				}else{
+					displayItems.add(start, hashtagLine);
+					adapter.notifyItemInserted(start);
+					i++;
+				}
+			}
+		}
 	}
 
 	private void updateToolbarLogo(){

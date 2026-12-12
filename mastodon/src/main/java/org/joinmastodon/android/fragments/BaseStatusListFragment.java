@@ -896,32 +896,38 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		relationships.put(id, rel);
 		if(rel!=null)
 			org.joinmastodon.android.api.FediScrobbleClient.recordRelationship(accountID, id, rel.following);
+		onRelationshipsLoaded();
 	}
 
 	protected void loadRelationships(Set<String> ids){
 		if(ids.isEmpty())
 			return;
-		ids=ids.stream().filter(id->!relationships.containsKey(id)).collect(Collectors.toSet());
-		if(ids.isEmpty())
+		List<String> toLoad=ids.stream().filter(id->!relationships.containsKey(id)).collect(Collectors.toList());
+		if(toLoad.isEmpty())
 			return;
-		// TODO somehow manage these and cancel outstanding requests on refresh
-		new GetAccountRelationships(ids)
-				.setCallback(new Callback<>(){
-					@Override
-					public void onSuccess(List<Relationship> result){
-						for(Relationship r:result){
-							relationships.put(r.id, r);
-							org.joinmastodon.android.api.FediScrobbleClient.recordRelationship(accountID, r.id, r.following);
+		// Batch into chunks of 40 so large initial cached loads never exceed server id[] limits.
+		final int batchSize=40;
+		for(int i=0;i<toLoad.size();i+=batchSize){
+			List<String> chunk=toLoad.subList(i, Math.min(toLoad.size(), i+batchSize));
+			// TODO somehow manage these and cancel outstanding requests on refresh
+			new GetAccountRelationships(chunk)
+					.setCallback(new Callback<>(){
+						@Override
+						public void onSuccess(List<Relationship> result){
+							for(Relationship r:result){
+								relationships.put(r.id, r);
+								org.joinmastodon.android.api.FediScrobbleClient.recordRelationship(accountID, r.id, r.following);
+							}
+							onRelationshipsLoaded();
 						}
-						onRelationshipsLoaded();
-					}
 
-					@Override
-					public void onError(ErrorResponse error){
+						@Override
+						public void onError(ErrorResponse error){
 
-					}
-				})
-				.exec(accountID);
+						}
+					})
+					.exec(accountID);
+		}
 	}
 
 	protected void loadExtraStatuses(Set<String> ids){

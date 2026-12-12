@@ -77,6 +77,7 @@ public class ManageFollowedHashtagsFragment extends BaseSettingsFragment<Hashtag
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(Hashtag result){
+						org.joinmastodon.android.api.session.AccountSessionManager.get(accountID).updateFollowedHashtag(item.parentObject.name, false);
 						int index=data.indexOf(item);
 						if(index==-1)
 							return;

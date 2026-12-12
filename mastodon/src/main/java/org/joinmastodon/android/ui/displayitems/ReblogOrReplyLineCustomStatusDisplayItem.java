@@ -46,7 +46,11 @@ public class ReblogOrReplyLineCustomStatusDisplayItem extends StatusDisplayItem{
 	private CustomEmojiHelper emojiHelper=new CustomEmojiHelper();
 	private View.OnClickListener handleClick;
 	public boolean needBottomPadding;
-	ReblogOrReplyLineCustomStatusDisplayItem extra;
+	public ReblogOrReplyLineCustomStatusDisplayItem extra;
+	/** True for the home-timeline "Followed #hashtag" reason row. */
+	public boolean followedHashtagLine;
+	/** Formatted summary of matched followed hashtags for idempotent updates. */
+	public String followedHashtagKey;
 	CharSequence fullText;
 	// MAMMUT: Address line (docs/ADDRESS-LINE-SPEC.md §2, §4, §7) — the six-state
 	// thread grammar renders in this row type rather than a look-alike. The inset

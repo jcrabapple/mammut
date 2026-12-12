@@ -345,6 +345,7 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 		new GetFollowedTags(null, 200).setCallback(new Callback<>() {
 			@Override
 			public void onSuccess(HeaderPaginationList<Hashtag> hashtags) {
+				AccountSessionManager.get(accountID).updateFollowedHashtagsFromServer(hashtags);
 				updateList(hashtags, hashtagsItems);
 			}
 
