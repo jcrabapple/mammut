@@ -3,7 +3,7 @@ package org.joinmastodon.android.api;
 import android.content.Context;
 import android.view.View;
 import android.widget.TextView;
-import android.widget.Toast;
+import org.joinmastodon.android.ui.Snackbar;
 
 import com.google.gson.JsonIOException;
 import com.google.gson.JsonSyntaxException;
@@ -61,6 +61,6 @@ public class MastodonErrorResponse extends ErrorResponse{
 		}else{
 			message=error;
 		}
-		Toast.makeText(context, message, Toast.LENGTH_SHORT).show();
+		Snackbar.showMessage(context, message, Snackbar.DURATION_SHORT);
 	}
 }

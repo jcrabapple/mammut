@@ -211,20 +211,20 @@ public class NavToolbarUtils{
 					public void onSuccess(java.util.List<org.joinmastodon.android.model.Notification> result){
 						if(storeUpdateAfterSave(result.isEmpty())==StoreUpdateAfterSave.CLEAR){
 							UnreadNotificationStore.markRead(accountID);
-							android.widget.Toast.makeText(activity, R.string.nav_notifications_marked_read, android.widget.Toast.LENGTH_SHORT).show();
+							org.joinmastodon.android.ui.Snackbar.showMessage(activity, R.string.nav_notifications_marked_read, org.joinmastodon.android.ui.Snackbar.DURATION_SHORT);
 							return;
 						}
 						markAllNotificationsReadServerOnly(activity, accountID, result.get(0).id, ()->{
 							// Recompute instead of forcing zero: the save covered everything
 							// up to the fetched id, but a push may have landed after the fetch.
 							UnreadNotificationStore.refresh(accountID);
-							android.widget.Toast.makeText(activity, R.string.nav_notifications_marked_read, android.widget.Toast.LENGTH_SHORT).show();
+							org.joinmastodon.android.ui.Snackbar.showMessage(activity, R.string.nav_notifications_marked_read, org.joinmastodon.android.ui.Snackbar.DURATION_SHORT);
 						});
 					}
 
 					@Override
 					public void onError(me.grishka.appkit.api.ErrorResponse error){
-						android.widget.Toast.makeText(activity, R.string.nav_notifications_mark_read_failed, android.widget.Toast.LENGTH_SHORT).show();
+						org.joinmastodon.android.ui.Snackbar.showMessage(activity, R.string.nav_notifications_mark_read_failed, org.joinmastodon.android.ui.Snackbar.DURATION_SHORT);
 					}
 				})
 				.exec(accountID);
@@ -256,7 +256,7 @@ public class NavToolbarUtils{
 					if(onSuccess!=null)
 						onSuccess.run();
 				},
-				()->android.widget.Toast.makeText(activity, R.string.nav_notifications_mark_read_failed, android.widget.Toast.LENGTH_SHORT).show());
+				()->org.joinmastodon.android.ui.Snackbar.showMessage(activity, R.string.nav_notifications_mark_read_failed, org.joinmastodon.android.ui.Snackbar.DURATION_SHORT));
 	}
 
 	/**

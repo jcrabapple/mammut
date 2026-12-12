@@ -60,7 +60,7 @@ public abstract class PinnableStatusListFragment extends StatusListFragment {
         boolean pinned = isPinned();
         if (pinned) timelines.remove(def);
         else timelines.add(def);
-        Toast.makeText(getContext(), pinned ? R.string.sk_unpinned_timeline : R.string.sk_pinned_timeline, Toast.LENGTH_SHORT).show();
+        org.joinmastodon.android.ui.Snackbar.showMessage(getContext(), pinned ? R.string.sk_unpinned_timeline : R.string.sk_pinned_timeline, org.joinmastodon.android.ui.Snackbar.DURATION_SHORT);
 		AccountLocalPreferences prefs=AccountSessionManager.get(accountID).getLocalPreferences();
 		prefs.timelines=new ArrayList<>(timelines);
         prefs.save();

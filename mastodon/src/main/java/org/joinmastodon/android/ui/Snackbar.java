@@ -4,29 +4,35 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
+import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.res.ColorStateList;
-import android.graphics.Outline;
+import android.graphics.Color;
 import android.graphics.PixelFormat;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewOutlineProvider;
 import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.animation.AnimationUtils;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.ui.utils.UiUtils;
 
-import androidx.annotation.Keep;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
@@ -37,18 +43,17 @@ import me.grishka.appkit.utils.CubicBezierInterpolator;
 import me.grishka.appkit.utils.V;
 
 public class Snackbar{
+	public static final int DURATION_SHORT=2500;
+	public static final int DURATION_LONG=4000;
+
 	private static Snackbar current;
 
 	private final Context context;
 	private int bottomOffset;
 	private final boolean compactAvoidFab;
-	private final boolean fabOnLeft;
-	private int compactMaxWidthPx;
-	private int compactGravity;
+	private int maxContentWidthPx;
 	private FrameLayout windowView;
 	private LinearLayout contentView;
-	private boolean hasAction;
-	private AnimatableOutlineProvider outlineProvider;
 	private Animator currentAnim;
 	private Runnable dismissRunnable=this::dismiss;
 	private ViewGroup containerView;
@@ -58,7 +63,7 @@ public class Snackbar{
 	private boolean dismissedByGesture;
 	private Runnable dismissListener;
 	private boolean ignoreTouchEvents;
-	private int duration=4000;
+	private int duration=DURATION_LONG;
 	private GestureDetector gestureDetector;
 	private GestureDetector.SimpleOnGestureListener gestureListener=new GestureDetector.SimpleOnGestureListener(){
 		@Override
@@ -73,108 +78,186 @@ public class Snackbar{
 		public boolean onScroll(@Nullable MotionEvent e1, @NonNull MotionEvent e2, float distanceX, float distanceY){
 			swipeDistance-=distanceX;
 			contentView.setTranslationX(swipeDistance);
-			contentView.setAlpha(1f-Math.abs(swipeDistance)/contentView.getWidth());
+			contentView.setAlpha(1f-Math.abs(swipeDistance)/Math.max(1f, contentView.getWidth()));
 			return true;
 		}
 	};
 
-	private Snackbar(Context context, String text, String action, Runnable onActionClick, int bottomOffset, boolean persistent, int duration, boolean compactAvoidFab, boolean fabOnLeft){
+	private Snackbar(Context context, String text, String action, Runnable onActionClick, int bottomOffset, boolean persistent, int duration, boolean compactAvoidFab){
 		this.context=context;
 		this.bottomOffset=bottomOffset;
 		this.compactAvoidFab=compactAvoidFab;
-		this.fabOnLeft=fabOnLeft;
-		hasAction=onActionClick!=null;
 		this.persistent=persistent;
 		this.duration=duration;
 
 		gestureDetector=new GestureDetector(context, gestureListener);
 
+		int screenWidth=context.getResources().getDisplayMetrics().widthPixels;
+		float density=context.getResources().getDisplayMetrics().density;
+		CompactLayout layout=CompactLayout.compute(compactAvoidFab, screenWidth, density);
+		this.maxContentWidthPx=layout.maxWidthPx;
+
 		windowView=new WindowFrameLayout(context);
 		windowView.setClipToPadding(false);
+		windowView.setClipChildren(false);
+
+		int surfaceColor=UiUtils.getThemeColor(context, R.attr.colorM3SurfaceVariant);
+		int onSurfaceColor=UiUtils.getThemeColor(context, R.attr.colorM3OnSurface);
+		int outlineColor=UiUtils.getThemeColor(context, R.attr.colorM3Outline);
+		int primaryColor=UiUtils.getThemeColor(context, R.attr.colorM3Primary);
+		int strokeColor=withAlpha(outlineColor, 0x47); // ~28% alpha hairline border
+		int dividerColor=withAlpha(outlineColor, 0x3D); // ~24% alpha subtle divider
+
+		GradientDrawable pillBg=new GradientDrawable();
+		pillBg.setShape(GradientDrawable.RECTANGLE);
+		pillBg.setColor(surfaceColor);
+		pillBg.setCornerRadius(V.dp(22));
+		pillBg.setStroke(V.dp(1), strokeColor);
+
 		contentView=new LinearLayout(context);
 		contentView.setOrientation(LinearLayout.HORIZONTAL);
 		contentView.setGravity(Gravity.CENTER_VERTICAL);
 		contentView.setBaselineAligned(false);
-		contentView.setBackgroundColor(UiUtils.getThemeColor(context, R.attr.colorM3SurfaceInverse));
-		contentView.setOutlineProvider(outlineProvider=new AnimatableOutlineProvider(contentView));
-		contentView.setClipToOutline(true);
+		contentView.setBackground(pillBg);
 		contentView.setElevation(V.dp(6));
-		if(compactAvoidFab){
-			int screenWidth=context.getResources().getDisplayMetrics().widthPixels;
-			float density=context.getResources().getDisplayMetrics().density;
-			CompactLayout layout=CompactLayout.compute(fabOnLeft, screenWidth, bottomOffset, density);
-			this.compactMaxWidthPx=layout.maxWidthPx;
-			this.compactGravity=layout.gravity;
-			this.bottomOffset=layout.bottomOffsetPx;
-			contentView.setPaddingRelative(V.dp(14), 0, V.dp(6), 0);
-			FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-			lp.gravity=layout.gravity;
-			lp.topMargin=lp.bottomMargin=V.dp(16);
-			lp.setMarginStart(fabOnLeft ? V.dp(8) : V.dp(16));
-			lp.setMarginEnd(fabOnLeft ? V.dp(16) : V.dp(8));
-			windowView.addView(contentView, lp);
+		contentView.setMinimumHeight(V.dp(44));
+		if(action!=null){
+			contentView.setPaddingRelative(V.dp(18), V.dp(4), V.dp(6), V.dp(4));
 		}else{
-			this.compactMaxWidthPx=0;
-			this.compactGravity=Gravity.BOTTOM;
-			contentView.setPaddingRelative(V.dp(16), 0, V.dp(8), 0);
-			FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-			lp.leftMargin=lp.topMargin=lp.rightMargin=lp.bottomMargin=V.dp(16);
-			windowView.addView(contentView, lp);
+			contentView.setPaddingRelative(V.dp(18), V.dp(10), V.dp(18), V.dp(10));
 		}
+
+		FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		lp.gravity=Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+		lp.leftMargin=V.dp(CompactLayout.OUTER_MARGIN_DP);
+		lp.rightMargin=V.dp(CompactLayout.OUTER_MARGIN_DP);
+		lp.topMargin=V.dp(10);
+		lp.bottomMargin=V.dp(compactAvoidFab ? (CompactLayout.OUTER_MARGIN_DP+CompactLayout.FAB_VERTICAL_CENTER_OFFSET_DP) : CompactLayout.OUTER_MARGIN_DP);
+		windowView.addView(contentView, lp);
 
 		TextView textView=new TextView(context);
 		textView.setTextAppearance(R.style.m3_body_medium);
-		textView.setTextColor(UiUtils.getThemeColor(context, R.attr.colorM3OnSurfaceInverse));
+		textView.setTextColor(onSurfaceColor);
 		textView.setMaxLines(compactAvoidFab ? 1 : 2);
 		textView.setEllipsize(TextUtils.TruncateAt.END);
 		textView.setText(text);
-		textView.setMinHeight(V.dp(compactAvoidFab ? 44 : 48));
 		textView.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-		textView.setPadding(0, V.dp(compactAvoidFab ? 10 : 14), 0, V.dp(compactAvoidFab ? 10 : 14));
-		if(compactAvoidFab){
-			LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-			tlp.setMarginEnd(V.dp(4));
-			contentView.addView(textView, tlp);
-		}else{
-			contentView.addView(textView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-		}
-
 		if(action!=null){
+			textView.setPadding(0, V.dp(6), 0, V.dp(6));
+			LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+			contentView.addView(textView, tlp);
+
+			View divider=new View(context);
+			divider.setBackgroundColor(dividerColor);
+			LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(V.dp(1), V.dp(18));
+			dlp.setMarginStart(V.dp(12));
+			dlp.setMarginEnd(V.dp(4));
+			contentView.addView(divider, dlp);
+
 			Button button=new Button(context);
-			int primaryInverse=UiUtils.getThemeColor(context, R.attr.colorM3PrimaryInverse);
-			button.setTextColor(primaryInverse);
-			button.setBackgroundResource(R.drawable.bg_rect_4dp_ripple);
-			button.setBackgroundTintList(ColorStateList.valueOf(primaryInverse));
+			button.setTextAppearance(R.style.m3_label_large);
+			button.setAllCaps(false);
+			button.setTextColor(primaryColor);
+			GradientDrawable rippleMask=new GradientDrawable();
+			rippleMask.setShape(GradientDrawable.RECTANGLE);
+			rippleMask.setColor(Color.BLACK);
+			rippleMask.setCornerRadius(V.dp(18));
+			button.setBackground(new RippleDrawable(ColorStateList.valueOf(withAlpha(primaryColor, 0x33)), null, rippleMask));
 			button.setText(action);
-			if(compactAvoidFab){
-				button.setMinWidth(0);
-				button.setMinimumWidth(0);
-				button.setMinHeight(0);
-				button.setMinimumHeight(0);
-				button.setPadding(V.dp(10), 0, V.dp(10), 0);
-			}else{
-				button.setPadding(V.dp(8), 0, V.dp(8), 0);
-			}
-			button.setOnClickListener(v->onActionClick.run());
-			LinearLayout.LayoutParams blp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, V.dp(compactAvoidFab ? 36 : 40));
-			blp.leftMargin=blp.topMargin=blp.rightMargin=blp.bottomMargin=V.dp(4);
+			button.setMinWidth(0);
+			button.setMinimumWidth(0);
+			button.setMinHeight(0);
+			button.setMinimumHeight(0);
+			button.setPadding(V.dp(12), 0, V.dp(12), 0);
+			button.setStateListAnimator(null);
+			button.setOnClickListener(v->{
+				if(onActionClick!=null)
+					onActionClick.run();
+			});
+			LinearLayout.LayoutParams blp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, V.dp(36));
 			contentView.addView(button, blp);
+		}else{
+			LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+			contentView.addView(textView, tlp);
 		}
 	}
 
+	private static int withAlpha(int color, int alpha){
+		return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+	}
+
+	/**
+	 * Shows a Mammut-styled bottom-centered toast when {@code context} resolves to a live,
+	 * attached Activity on the main thread, and falls back safely to a system {@link Toast}
+	 * otherwise (e.g., Application context, Service, finishing Activity, or background thread).
+	 */
+	public static void showMessage(@Nullable Context context, @StringRes int textRes, int durationMs){
+		if(context==null)
+			return;
+		showMessage(context, context.getString(textRes), durationMs);
+	}
+
+	public static void showMessage(@Nullable Context context, @Nullable CharSequence text, int durationMs){
+		if(context==null || TextUtils.isEmpty(text))
+			return;
+		Activity activity=findAttachedActivity(context);
+		if(activity!=null && Looper.myLooper()==Looper.getMainLooper()){
+			new Builder(activity)
+					.setText(text.toString())
+					.setDuration(durationMs)
+					.show();
+		}else{
+			Toast.makeText(context, text, durationMs>=DURATION_LONG ? Toast.LENGTH_LONG : Toast.LENGTH_SHORT).show();
+		}
+	}
+
+	@Nullable
+	private static Activity findAttachedActivity(@Nullable Context context){
+		Context cur=context;
+		while(cur instanceof ContextWrapper){
+			if(cur instanceof Activity a){
+				if(!a.isFinishing() && !a.isDestroyed() && a.getWindow()!=null && a.getWindow().getDecorView().getWindowToken()!=null)
+					return a;
+				return null;
+			}
+			cur=((ContextWrapper) cur).getBaseContext();
+		}
+		return null;
+	}
+
 	public void show(){
+		Activity activity=findAttachedActivity(context);
+		if(activity==null)
+			return;
 		Snackbar currentSnackbar=getCurrent();
 		if(currentSnackbar!=null)
 			currentSnackbar.dismiss();
 		setCurrent(this);
-		WindowManager.LayoutParams lp=new WindowManager.LayoutParams(WindowManager.LayoutParams.LAST_APPLICATION_WINDOW, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
-		lp.width=compactAvoidFab ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT;
+		WindowManager.LayoutParams lp=new WindowManager.LayoutParams(
+				WindowManager.LayoutParams.LAST_APPLICATION_WINDOW,
+				WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+				PixelFormat.TRANSLUCENT);
+		lp.width=ViewGroup.LayoutParams.WRAP_CONTENT;
 		lp.height=ViewGroup.LayoutParams.WRAP_CONTENT;
-		lp.gravity=compactAvoidFab ? compactGravity : Gravity.BOTTOM;
+		lp.gravity=Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+		lp.x=0;
 		lp.y=bottomOffset;
+		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.R){
+			// Fit inside system bars/cutouts and explicitly exclude IME so returning from
+			// Compose while the keyboard is closing never pushes the toast up the screen.
+			lp.setFitInsetsTypes(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
+			lp.setFitInsetsSides(WindowInsets.Side.all());
+			lp.setFitInsetsIgnoringVisibility(false);
+		}
 		windowLayoutParams=lp;
 		WindowManager wm=context.getSystemService(WindowManager.class);
-		wm.addView(windowView, lp);
+		try{
+			wm.addView(windowView, lp);
+		}catch(WindowManager.BadTokenException ignored){
+			if(getCurrent()==this)
+				setCurrent(null);
+			return;
+		}
 		playShowAnimation();
 	}
 
@@ -184,14 +267,16 @@ public class Snackbar{
 		if(currentSnackbar!=null)
 			currentSnackbar.dismiss();
 		setCurrent(this);
-		FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(compactAvoidFab ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		lp.bottomMargin=bottomOffset;
-		lp.gravity=compactAvoidFab ? compactGravity : Gravity.BOTTOM;
+		lp.gravity=Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
 		container.addView(windowView, lp);
 		playShowAnimation();
 	}
 
 	private void playShowAnimation(){
+		contentView.setAlpha(0f);
+		contentView.setTranslationY(V.dp(12));
 		windowView.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){
 			@Override
 			public boolean onPreDraw(){
@@ -199,11 +284,11 @@ public class Snackbar{
 
 				AnimatorSet set=new AnimatorSet();
 				set.playTogether(
-						ObjectAnimator.ofFloat(outlineProvider, "fraction", 0, 1),
-						ObjectAnimator.ofFloat(contentView, View.ALPHA, 0, 1)
+						ObjectAnimator.ofFloat(contentView, View.TRANSLATION_Y, V.dp(12), 0f),
+						ObjectAnimator.ofFloat(contentView, View.ALPHA, 0f, 1f)
 				);
 				set.setInterpolator(AnimationUtils.loadInterpolator(context, R.interpolator.m3_sys_motion_easing_standard_decelerate));
-				set.setDuration(350);
+				set.setDuration(240);
 				set.addListener(new AnimatorListenerAdapter(){
 					@Override
 					public void onAnimationEnd(Animator animation){
@@ -247,9 +332,13 @@ public class Snackbar{
 			dismissListener=null;
 		}
 		windowView.removeCallbacks(dismissRunnable);
-		ObjectAnimator anim=ObjectAnimator.ofFloat(contentView, View.ALPHA, 0);
+		AnimatorSet anim=new AnimatorSet();
+		anim.playTogether(
+				ObjectAnimator.ofFloat(contentView, View.ALPHA, 0f),
+				ObjectAnimator.ofFloat(contentView, View.TRANSLATION_Y, V.dp(8))
+		);
 		anim.setInterpolator(CubicBezierInterpolator.DEFAULT);
-		anim.setDuration(200);
+		anim.setDuration(180);
 		anim.addListener(new AnimatorListenerAdapter(){
 			@Override
 			public void onAnimationEnd(Animator animation){
@@ -262,8 +351,10 @@ public class Snackbar{
 	public void dismissImmediately(){
 		if(getCurrent()==this)
 			setCurrent(null);
-		if(dismissListener!=null)
+		if(dismissListener!=null){
 			dismissListener.run();
+			dismissListener=null;
+		}
 		if(containerView!=null){
 			containerView.removeView(windowView);
 		}else if(windowView.isAttachedToWindow()){
@@ -302,31 +393,6 @@ public class Snackbar{
 			current=sb;
 	}
 
-	private static class AnimatableOutlineProvider extends ViewOutlineProvider{
-		private float fraction=1f;
-		private final View view;
-
-		private AnimatableOutlineProvider(View view){
-			this.view=view;
-		}
-
-		@Override
-		public void getOutline(View view, Outline outline){
-			outline.setRoundRect(0, Math.round(view.getHeight()*(1f-fraction)), view.getWidth(), view.getHeight(), V.dp(4));
-		}
-
-		@Keep
-		public float getFraction(){
-			return fraction;
-		}
-
-		@Keep
-		public void setFraction(float fraction){
-			this.fraction=fraction;
-			view.invalidateOutline();
-		}
-	}
-
 	public static class Builder{
 		private final Context context;
 		private String text;
@@ -334,9 +400,8 @@ public class Snackbar{
 		private Runnable onActionClick;
 		private int bottomOffset;
 		private boolean persistent;
-		private int duration=4000;
+		private int duration=DURATION_LONG;
 		private boolean compactAvoidFab;
-		private boolean fabOnLeft;
 
 		public Builder(Context context){
 			this.context=context;
@@ -369,16 +434,15 @@ public class Snackbar{
 			return this;
 		}
 
-		// MAMMUT: compact pill layout anchored opposite the navigation FAB so the snackbar
-		// neither overlaps nor intercepts touches intended for the FAB.
+		// MAMMUT: compact bottom-centered pill layout whose width stays clear of the 56dp
+		// navigation FAB on either side so it never overlaps or intercepts FAB touches.
 		public Builder setCompactAvoidFab(boolean fabOnLeft){
 			this.compactAvoidFab=true;
-			this.fabOnLeft=fabOnLeft;
 			return this;
 		}
 
 		public Snackbar create(){
-			return new Snackbar(context, text, action, onActionClick, bottomOffset, persistent, duration, compactAvoidFab, fabOnLeft);
+			return new Snackbar(context, text, action, onActionClick, bottomOffset, persistent, duration, compactAvoidFab);
 		}
 
 		public void show(){
@@ -399,9 +463,10 @@ public class Snackbar{
 	}
 
 	/**
-	 * Pure geometry for compact FAB-clearing snackbars (unit-testable on the JVM).
-	 * Keeps the snackbar on the side opposite the 56dp navigation FAB (+ 16dp edge margin
-	 * + 12dp gap = 84dp reserve) and caps its width so it never encroaches on the FAB.
+	 * Pure geometry for bottom-centered Mammut toasts/snackbars (unit-testable on the JVM).
+	 * Every toast is centered horizontally at the bottom; compact FAB-avoiding toasts cap their
+	 * width symmetrically so the centered pill clears the 56dp navigation FAB (+ 16dp edge margin
+	 * + 12dp gap = 84dp reserve) regardless of whether the FAB is on the left or right.
 	 */
 	public static final class CompactLayout{
 		public static final int OUTER_MARGIN_DP=16;
@@ -409,29 +474,32 @@ public class Snackbar{
 		public static final int FAB_GAP_DP=12;
 		public static final int FAB_RESERVE_DP=OUTER_MARGIN_DP+FAB_SIZE_DP+FAB_GAP_DP;
 		public static final int MAX_COMPACT_WIDTH_DP=240;
-		public static final int MIN_INSET_FLOOR_DP=24;
+		public static final int MAX_STANDARD_WIDTH_DP=400;
 		public static final int FAB_VERTICAL_CENTER_OFFSET_DP=6;
 
 		public final int gravity;
 		public final int maxWidthPx;
-		public final int bottomOffsetPx;
 
-		private CompactLayout(int gravity, int maxWidthPx, int bottomOffsetPx){
+		private CompactLayout(int gravity, int maxWidthPx){
 			this.gravity=gravity;
 			this.maxWidthPx=maxWidthPx;
-			this.bottomOffsetPx=bottomOffsetPx;
 		}
 
-		public static CompactLayout compute(boolean fabOnLeft, int screenWidthPx, int bottomInsetPx, float density){
-			int gravity=Gravity.BOTTOM | (fabOnLeft ? Gravity.END : Gravity.START);
-			int outerMarginPx=Math.round(OUTER_MARGIN_DP*density);
-			int fabReservePx=Math.round(FAB_RESERVE_DP*density);
-			int availableWidthPx=Math.max(0, screenWidthPx-outerMarginPx-fabReservePx);
-			int preferredMaxPx=Math.round(MAX_COMPACT_WIDTH_DP*density);
-			int maxWidthPx=Math.min(availableWidthPx, preferredMaxPx);
-			int navOffsetPx=bottomInsetPx>0 ? Math.max(bottomInsetPx, Math.round(MIN_INSET_FLOOR_DP*density)) : 0;
-			int bottomOffsetPx=navOffsetPx+Math.round(FAB_VERTICAL_CENTER_OFFSET_DP*density);
-			return new CompactLayout(gravity, maxWidthPx, bottomOffsetPx);
+		public static CompactLayout compute(boolean compactAvoidFab, int screenWidthPx, float density){
+			int gravity=Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+			int outerMarginsPx=Math.round(OUTER_MARGIN_DP*2*density);
+			int maxUsablePx=Math.max(0, screenWidthPx-outerMarginsPx);
+			int maxWidthPx;
+			if(compactAvoidFab){
+				int fabReservesBothSidesPx=Math.round(FAB_RESERVE_DP*2*density);
+				int symmetricAvailablePx=Math.max(0, screenWidthPx-fabReservesBothSidesPx);
+				int preferredCompactPx=Math.round(MAX_COMPACT_WIDTH_DP*density);
+				maxWidthPx=Math.min(maxUsablePx, Math.min(symmetricAvailablePx, preferredCompactPx));
+			}else{
+				int preferredStandardPx=Math.round(MAX_STANDARD_WIDTH_DP*density);
+				maxWidthPx=Math.min(maxUsablePx, preferredStandardPx);
+			}
+			return new CompactLayout(gravity, maxWidthPx);
 		}
 	}
 
@@ -442,8 +510,8 @@ public class Snackbar{
 
 		@Override
 		protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec){
-			if(compactAvoidFab && compactMaxWidthPx>0){
-				int maxWindowWidth=compactMaxWidthPx+V.dp(24);
+			if(maxContentWidthPx>0){
+				int maxWindowWidth=maxContentWidthPx+V.dp(CompactLayout.OUTER_MARGIN_DP*2);
 				int specSize=MeasureSpec.getSize(widthMeasureSpec);
 				int specMode=MeasureSpec.getMode(widthMeasureSpec);
 				if(specMode==MeasureSpec.UNSPECIFIED || specSize>maxWindowWidth){

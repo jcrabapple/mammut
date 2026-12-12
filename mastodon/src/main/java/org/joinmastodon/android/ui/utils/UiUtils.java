@@ -552,7 +552,7 @@ public class UiUtils{
 							@Override
 							public void onSuccess(Status result){
 								resultCallback.run();
-								Toast.makeText(activity, result.muted ? R.string.mo_muted_conversation_successfully : R.string.mo_unmuted_conversation_successfully, Toast.LENGTH_SHORT).show();
+								Snackbar.showMessage(activity, result.muted ? R.string.mo_muted_conversation_successfully : R.string.mo_unmuted_conversation_successfully, Snackbar.DURATION_SHORT);
 								E.post(new StatusMuteChangedEvent(result));
 							}
 
@@ -808,7 +808,7 @@ public class UiUtils{
 							@Override
 							public void onError(ErrorResponse error){
 								if(error instanceof MastodonErrorResponse mer && mer.httpStatus==404){
-									Toast.makeText(activity, R.string.remove_follower_not_supported, Toast.LENGTH_SHORT).show();
+									Snackbar.showMessage(activity, R.string.remove_follower_not_supported, Snackbar.DURATION_SHORT);
 								}else{
 									error.showToast(activity);
 								}
@@ -1494,7 +1494,7 @@ public class UiUtils{
 		//show toast, android from S_V2 on has built-in popup, as documented in
 		//https://developer.android.com/develop/ui/views/touch-and-input/copy-paste#duplicate-notifications
 		if(needShowClipboardToast()){
-			Toast.makeText(context, R.string.text_copied, Toast.LENGTH_SHORT).show();
+			Snackbar.showMessage(context, R.string.text_copied, Snackbar.DURATION_SHORT);
 		}
 	}
 
@@ -1759,14 +1759,14 @@ public class UiUtils{
 				if (status == null) return;
 
 				if (checkInteracted.test(status)) {
-					Toast.makeText(context, alreadyInteractedRes, Toast.LENGTH_SHORT).show();
+					Snackbar.showMessage(context, alreadyInteractedRes, Snackbar.DURATION_SHORT);
 					return;
 				}
 
 				StatusInteractionController ic = AccountSessionManager.getInstance().getAccount(session.getID()).getRemoteStatusInteractionController();
 				interactionPerformer.interact(ic, status, s -> {
 					if (checkInteracted.test(s)) {
-						Toast.makeText(context, context.getString(interactedAsAccountRes, session.getFullUsername()), Toast.LENGTH_SHORT).show();
+						Snackbar.showMessage(context, context.getString(interactedAsAccountRes, session.getFullUsername()), Snackbar.DURATION_SHORT);
 					}
 				});
 			});
@@ -1800,7 +1800,7 @@ public class UiUtils{
 						Optional<T> result = extractResult.apply(results);
 						if (result.isPresent()) resultConsumer.accept(result.get());
 						else {
-							Toast.makeText(context, R.string.sk_resource_not_found, Toast.LENGTH_SHORT).show();
+							Snackbar.showMessage(context, R.string.sk_resource_not_found, Snackbar.DURATION_SHORT);
 							resultConsumer.accept(null);
 						}
 					}

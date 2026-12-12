@@ -10,56 +10,46 @@ import static org.junit.Assert.assertTrue;
 public class SnackbarCompactLayoutTest{
 
 	@Test
-	public void rightSideFabAnchorsCompactSnackbarAtStart(){
+	public void compactToastIsBottomCenteredAndClearsFabOnEitherSide(){
 		float density=3f;
 		int screenWidthPx=Math.round(412*density);
-		Snackbar.CompactLayout layout=Snackbar.CompactLayout.compute(false, screenWidthPx, 0, density);
+		Snackbar.CompactLayout layout=Snackbar.CompactLayout.compute(true, screenWidthPx, density);
 
-		assertEquals(Gravity.BOTTOM | Gravity.START, layout.gravity);
+		assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, layout.gravity);
 		assertEquals(Math.round(Snackbar.CompactLayout.MAX_COMPACT_WIDTH_DP*density), layout.maxWidthPx);
-		int snackbarRightEdgePx=Math.round(Snackbar.CompactLayout.OUTER_MARGIN_DP*density)+layout.maxWidthPx;
-		int fabLeftEdgePx=screenWidthPx-Math.round((Snackbar.CompactLayout.OUTER_MARGIN_DP+Snackbar.CompactLayout.FAB_SIZE_DP)*density);
-		assertTrue("Compact snackbar must stay well clear of the right-side FAB", snackbarRightEdgePx<fabLeftEdgePx);
+
+		int snackbarLeftEdgePx=(screenWidthPx-layout.maxWidthPx)/2;
+		int snackbarRightEdgePx=(screenWidthPx+layout.maxWidthPx)/2;
+		int leftFabRightEdgePx=Math.round((Snackbar.CompactLayout.OUTER_MARGIN_DP+Snackbar.CompactLayout.FAB_SIZE_DP)*density);
+		int rightFabLeftEdgePx=screenWidthPx-leftFabRightEdgePx;
+
+		assertTrue("Centered compact toast must clear a left-side FAB", snackbarLeftEdgePx>=leftFabRightEdgePx+Math.round(Snackbar.CompactLayout.FAB_GAP_DP*density));
+		assertTrue("Centered compact toast must clear a right-side FAB", snackbarRightEdgePx<=rightFabLeftEdgePx-Math.round(Snackbar.CompactLayout.FAB_GAP_DP*density));
 	}
 
 	@Test
-	public void leftSideFabAnchorsCompactSnackbarAtEnd(){
-		float density=3f;
-		int screenWidthPx=Math.round(412*density);
-		Snackbar.CompactLayout layout=Snackbar.CompactLayout.compute(true, screenWidthPx, 0, density);
-
-		assertEquals(Gravity.BOTTOM | Gravity.END, layout.gravity);
-		assertEquals(Math.round(Snackbar.CompactLayout.MAX_COMPACT_WIDTH_DP*density), layout.maxWidthPx);
-		int fabRightEdgePx=Math.round((Snackbar.CompactLayout.OUTER_MARGIN_DP+Snackbar.CompactLayout.FAB_SIZE_DP)*density);
-		int snackbarLeftEdgePx=screenWidthPx-Math.round(Snackbar.CompactLayout.OUTER_MARGIN_DP*density)-layout.maxWidthPx;
-		assertTrue("Compact snackbar must stay well clear of the left-side FAB", snackbarLeftEdgePx>fabRightEdgePx);
-	}
-
-	@Test
-	public void narrowScreenClampsMaxWidthToPreserveFabReserve(){
+	public void compactToastClampsWidthSymmetricallyOnNarrowScreens(){
 		float density=2f;
-		int screenWidthPx=Math.round(320*density);
-		Snackbar.CompactLayout layout=Snackbar.CompactLayout.compute(false, screenWidthPx, 0, density);
+		int screenWidthPx=Math.round(360*density);
+		Snackbar.CompactLayout layout=Snackbar.CompactLayout.compute(true, screenWidthPx, density);
 
-		int expectedMaxWidthPx=Math.round((320-Snackbar.CompactLayout.OUTER_MARGIN_DP-Snackbar.CompactLayout.FAB_RESERVE_DP)*density);
+		int expectedMaxWidthPx=Math.round((360-Snackbar.CompactLayout.FAB_RESERVE_DP*2)*density);
+		assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, layout.gravity);
 		assertEquals(expectedMaxWidthPx, layout.maxWidthPx);
 		assertTrue(layout.maxWidthPx>0);
 	}
 
 	@Test
-	public void bottomOffsetMatchesFabInsetFloorAndCentering(){
+	public void standardToastIsBottomCenteredAndCappedCleanly(){
 		float density=3f;
-		int screenWidthPx=Math.round(412*density);
+		int phoneWidthPx=Math.round(412*density);
+		Snackbar.CompactLayout phoneLayout=Snackbar.CompactLayout.compute(false, phoneWidthPx, density);
+		assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, phoneLayout.gravity);
+		assertEquals(Math.round((412-Snackbar.CompactLayout.OUTER_MARGIN_DP*2)*density), phoneLayout.maxWidthPx);
 
-		Snackbar.CompactLayout noInset=Snackbar.CompactLayout.compute(false, screenWidthPx, 0, density);
-		assertEquals(Math.round(Snackbar.CompactLayout.FAB_VERTICAL_CENTER_OFFSET_DP*density), noInset.bottomOffsetPx);
-
-		int smallGestureInset=Math.round(16*density);
-		Snackbar.CompactLayout gestureInset=Snackbar.CompactLayout.compute(false, screenWidthPx, smallGestureInset, density);
-		assertEquals(Math.round((Snackbar.CompactLayout.MIN_INSET_FLOOR_DP+Snackbar.CompactLayout.FAB_VERTICAL_CENTER_OFFSET_DP)*density), gestureInset.bottomOffsetPx);
-
-		int threeButtonInset=Math.round(48*density);
-		Snackbar.CompactLayout navBarInset=Snackbar.CompactLayout.compute(false, screenWidthPx, threeButtonInset, density);
-		assertEquals(threeButtonInset+Math.round(Snackbar.CompactLayout.FAB_VERTICAL_CENTER_OFFSET_DP*density), navBarInset.bottomOffsetPx);
+		int tabletWidthPx=Math.round(800*density);
+		Snackbar.CompactLayout tabletLayout=Snackbar.CompactLayout.compute(false, tabletWidthPx, density);
+		assertEquals(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL, tabletLayout.gravity);
+		assertEquals(Math.round(Snackbar.CompactLayout.MAX_STANDARD_WIDTH_DP*density), tabletLayout.maxWidthPx);
 	}
 }
