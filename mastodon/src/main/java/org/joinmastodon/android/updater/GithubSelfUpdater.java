@@ -5,6 +5,8 @@ import android.content.Intent;
 
 import org.joinmastodon.android.BuildConfig;
 
+import androidx.annotation.Nullable;
+
 public abstract class GithubSelfUpdater{
 	private static GithubSelfUpdater instance;
 	public static boolean forceUpdate;
@@ -26,6 +28,10 @@ public abstract class GithubSelfUpdater{
 
 	public abstract void maybeCheckForUpdates();
 
+	public void checkForUpdatesNow(@Nullable CheckCallback callback){
+		maybeCheckForUpdates();
+	}
+
 	public abstract GithubSelfUpdater.UpdateState getState();
 
 	public abstract GithubSelfUpdater.UpdateInfo getUpdateInfo();
@@ -42,6 +48,36 @@ public abstract class GithubSelfUpdater{
 
 	public abstract void reset();
 
+	@Nullable
+	public String getLastError(){
+		return null;
+	}
+
+	public void clearLastError(){}
+
+	@Nullable
+	public String getDismissedVersion(){
+		return null;
+	}
+
+	public void dismissVersion(@Nullable String version){}
+
+	public boolean isPendingInstallAfterPermission(){
+		return false;
+	}
+
+	public void setPendingInstallAfterPermission(boolean pending){}
+
+	public interface CheckCallback{
+		void onCheckFinished(CheckResult result, @Nullable UpdateInfo info, @Nullable String errorMessage);
+	}
+
+	public enum CheckResult{
+		UPDATE_AVAILABLE,
+		UP_TO_DATE,
+		ERROR
+	}
+
 	public enum UpdateState{
 		NO_UPDATE,
 		CHECKING,
@@ -53,5 +89,9 @@ public abstract class GithubSelfUpdater{
 	public static class UpdateInfo{
 		public String version;
 		public long size;
+		@Nullable
+		public String releaseNotes;
+		@Nullable
+		public String htmlUrl;
 	}
 }

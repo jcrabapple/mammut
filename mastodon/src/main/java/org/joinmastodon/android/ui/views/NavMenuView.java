@@ -94,6 +94,7 @@ public class NavMenuView extends FrameLayout{
 	private final Map<NavDestination, TextView> rowBadges=new EnumMap<>(NavDestination.class);
 	private View composeRow;
 	private View currentRow;
+	private TextView settingsBadge;
 
 	private NavDestination destination=NavDestination.HOME;
 	private OnMenuActionListener listener;
@@ -204,13 +205,40 @@ public class NavMenuView extends FrameLayout{
 	protected void onAttachedToWindow(){
 		super.onAttachedToWindow();
 		getViewTreeObserver().addOnGlobalLayoutListener(menuMaxHeightListener);
+		org.joinmastodon.android.E.register(this);
+		updateSettingsUpdateBadge();
 	}
 
 	@Override
 	protected void onDetachedFromWindow(){
+		try{
+			org.joinmastodon.android.E.unregister(this);
+		}catch(IllegalArgumentException ignored){
+		}
 		getViewTreeObserver().removeOnGlobalLayoutListener(menuMaxHeightListener);
 		cancelAnims();
 		super.onDetachedFromWindow();
+	}
+
+	@com.squareup.otto.Subscribe
+	public void onSelfUpdateStateChanged(org.joinmastodon.android.events.SelfUpdateStateChangedEvent ev){
+		updateSettingsUpdateBadge();
+	}
+
+	private void updateSettingsUpdateBadge(){
+		if(settingsBadge==null)
+			return;
+		boolean hasUpdate=false;
+		if(org.joinmastodon.android.updater.GithubSelfUpdater.needSelfUpdating()){
+			org.joinmastodon.android.updater.GithubSelfUpdater updater=org.joinmastodon.android.updater.GithubSelfUpdater.getInstance();
+			hasUpdate=updater!=null && org.joinmastodon.android.updater.UpdatePromptPolicy.hasActionableUpdate(updater.getState());
+		}
+		if(hasUpdate){
+			settingsBadge.setText(R.string.update_nav_badge);
+			settingsBadge.setVisibility(VISIBLE);
+		}else{
+			settingsBadge.setVisibility(GONE);
+		}
 	}
 
 	private View createDivider(Context context){
@@ -275,6 +303,7 @@ public class NavMenuView extends FrameLayout{
 		View row=inflater.inflate(R.layout.nav_menu_row, menuPanel, false);
 		ImageView icon=row.findViewById(R.id.icon);
 		TextView label=row.findViewById(R.id.label);
+		settingsBadge=row.findViewById(R.id.badge);
 		icon.setImageResource(R.drawable.ic_fluent_settings_24_regular);
 		label.setText(R.string.settings);
 		row.setContentDescription(getContext().getString(R.string.settings));
@@ -287,6 +316,7 @@ public class NavMenuView extends FrameLayout{
 			if(getContext() instanceof android.app.Activity activity)
 				Nav.go(activity, SettingsMainFragment.class, args);
 		});
+		updateSettingsUpdateBadge();
 		return row;
 	}
 

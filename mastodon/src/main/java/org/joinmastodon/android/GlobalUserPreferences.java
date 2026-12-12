@@ -95,6 +95,8 @@ public class GlobalUserPreferences{
 	public static boolean fediScrobbleRequireVerified=false;
 	public static boolean fediScrobbleFollowingOnly=false;
 	public static String fediScrobbleUrl="";
+	// MAMMUT: automatic GitHub release update check
+	public static boolean autoCheckUpdates=true;
 
 	// MOSHIDON: we changed this to public, because otherwise we can't export the settings
 	public static SharedPreferences getPrefs(){
@@ -189,6 +191,7 @@ public class GlobalUserPreferences{
 		fediScrobbleRequireVerified=prefs.getBoolean("fediScrobbleRequireVerified", false);
 		fediScrobbleFollowingOnly=prefs.getBoolean("fediScrobbleFollowingOnly", false);
 		fediScrobbleUrl=prefs.getString("fediScrobbleUrl", "");
+		autoCheckUpdates=prefs.getBoolean("autoCheckUpdates", true);
 
 
 		if(!prefs.getBoolean("perAccountMigrationDone", false)){
@@ -284,6 +287,7 @@ public class GlobalUserPreferences{
 				.putBoolean("fediScrobbleRequireVerified", fediScrobbleRequireVerified)
 				.putBoolean("fediScrobbleFollowingOnly", fediScrobbleFollowingOnly)
 				.putString("fediScrobbleUrl", fediScrobbleUrl==null ? "" : fediScrobbleUrl)
+				.putBoolean("autoCheckUpdates", autoCheckUpdates)
 
 				.apply();
 	}

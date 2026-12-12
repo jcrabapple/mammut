@@ -15,10 +15,13 @@ import android.os.Bundle;
 import android.util.Log;
 import android.widget.Toast;
 
+import com.squareup.otto.Subscribe;
+
 import org.joinmastodon.android.api.ObjectValidationException;
 import org.joinmastodon.android.api.requests.search.GetSearchResults;
 import org.joinmastodon.android.api.session.AccountSession;
 import org.joinmastodon.android.api.session.AccountSessionManager;
+import org.joinmastodon.android.events.SelfUpdateStateChangedEvent;
 import org.joinmastodon.android.fragments.AssistContentProviderFragment;
 import org.joinmastodon.android.fragments.ComposeFragment;
 import org.joinmastodon.android.fragments.HomeFragment;
@@ -29,8 +32,10 @@ import org.joinmastodon.android.fragments.onboarding.AccountActivationFragment;
 import org.joinmastodon.android.fragments.onboarding.CustomWelcomeFragment;
 import org.joinmastodon.android.model.Notification;
 import org.joinmastodon.android.model.SearchResults;
+import org.joinmastodon.android.ui.UpdateDialogController;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.updater.GithubSelfUpdater;
+import org.joinmastodon.android.updater.UpdatePromptPolicy;
 import org.parceler.Parcels;
 
 import java.lang.reflect.InvocationTargetException;
@@ -43,6 +48,9 @@ import me.grishka.appkit.api.ErrorResponse;
 
 public class MainActivity extends FragmentStackActivity{
 	private static final String TAG="MainActivity";
+	private static final String EXTRA_SHOW_UPDATE_DIALOG="show_update_dialog";
+	private static String lastAutoPromptedVersion;
+	private boolean isResumedForUpdatePrompt;
 
 	@Override
 	protected void onCreate(@Nullable Bundle savedInstanceState){
@@ -62,14 +70,93 @@ public class MainActivity extends FragmentStackActivity{
 				Class.forName("org.joinmastodon.android.AppCenterWrapper").getMethod("init", Application.class).invoke(null, getApplication());
 			}catch(ClassNotFoundException|NoSuchMethodException|IllegalAccessException|InvocationTargetException ignore){}
 		}else if(GithubSelfUpdater.needSelfUpdating()){
-			GithubSelfUpdater.getInstance().maybeCheckForUpdates();
+			GithubSelfUpdater updater=GithubSelfUpdater.getInstance();
+			if(updater!=null)
+				updater.maybeCheckForUpdates();
 		}
+		handleUpdateDialogIntent(getIntent());
+		E.register(this);
+	}
+
+	@Override
+	protected void onDestroy(){
+		E.unregister(this);
+		super.onDestroy();
+	}
+
+	@Override
+	protected void onResume(){
+		super.onResume();
+		isResumedForUpdatePrompt=true;
+		if(GithubSelfUpdater.needSelfUpdating()){
+			GithubSelfUpdater updater=GithubSelfUpdater.getInstance();
+			if(updater!=null){
+				if(updater.isPendingInstallAfterPermission()){
+					if(Build.VERSION.SDK_INT<Build.VERSION_CODES.O || getPackageManager().canRequestPackageInstalls()){
+						updater.installUpdate(this);
+						return;
+					}else{
+						updater.setPendingInstallAfterPermission(false);
+					}
+				}
+				updater.maybeCheckForUpdates();
+				maybeShowUpdatePrompt();
+			}
+		}
+	}
+
+	@Override
+	protected void onPause(){
+		isResumedForUpdatePrompt=false;
+		super.onPause();
+	}
+
+	@Subscribe
+	public void onSelfUpdateStateChanged(SelfUpdateStateChangedEvent ev){
+		if(isResumedForUpdatePrompt && !isFinishing() && !isDestroyed()){
+			maybeShowUpdatePrompt();
+		}
+	}
+
+	private void maybeShowUpdatePrompt(){
+		if(!GithubSelfUpdater.needSelfUpdating())
+			return;
+		GithubSelfUpdater updater=GithubSelfUpdater.getInstance();
+		if(updater==null)
+			return;
+		GithubSelfUpdater.UpdateInfo info=updater.getUpdateInfo();
+		String version=info!=null ? info.version : null;
+		if(UpdatePromptPolicy.shouldAutoPrompt(updater.getState(), version, updater.getDismissedVersion(), lastAutoPromptedVersion)){
+			lastAutoPromptedVersion=version;
+			UpdateDialogController.show(this);
+		}
+	}
+
+	private boolean handleUpdateDialogIntent(@Nullable Intent intent){
+		if(intent==null || !intent.getBooleanExtra(EXTRA_SHOW_UPDATE_DIALOG, false))
+			return false;
+		intent.removeExtra(EXTRA_SHOW_UPDATE_DIALOG);
+		if(GithubSelfUpdater.needSelfUpdating()){
+			GithubSelfUpdater updater=GithubSelfUpdater.getInstance();
+			if(updater!=null && updater.getUpdateInfo()!=null){
+				UpdateDialogController.show(this);
+			}else if(updater!=null){
+				updater.checkForUpdatesNow((result, info, err)->{
+					if(result==GithubSelfUpdater.CheckResult.UPDATE_AVAILABLE && !isFinishing() && !isDestroyed())
+						UpdateDialogController.show(this);
+				});
+			}
+		}
+		return true;
 	}
 
 	@Override
 	protected void onNewIntent(Intent intent){
 		super.onNewIntent(intent);
 		setIntent(intent);
+		if(handleUpdateDialogIntent(intent)){
+			return;
+		}
 		if(handleNotificationHandoff(intent)){
 			return;
 		}

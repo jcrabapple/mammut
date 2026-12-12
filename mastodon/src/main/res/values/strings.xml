@@ -714,6 +714,32 @@
 	<string name="app_update_ready">App update ready</string>
 	<string name="app_update_version">Version %s</string>
 	<string name="downloading_update">Downloading (%d%%)</string>
+	<!-- MAMMUT: GitHub in-app auto-updater -->
+	<string name="update_available_title">Update available</string>
+	<string name="update_available_header">Mammut %s is available</string>
+	<string name="update_ready_header">Mammut %s is ready to install</string>
+	<string name="update_download_size">Download size: %s</string>
+	<string name="update_whats_new">What\'s new</string>
+	<string name="update_now">Update now</string>
+	<string name="update_later">Later</string>
+	<string name="update_view_on_github">View on GitHub</string>
+	<string name="update_verifying">Verifying update…</string>
+	<string name="update_check_for_updates">Check for updates</string>
+	<string name="update_checking">Checking for updates…</string>
+	<string name="update_up_to_date">You\'re on the latest version (%s)</string>
+	<string name="update_check_failed">Couldn\'t check for updates</string>
+	<string name="update_download_failed">Update download failed. Please try again.</string>
+	<string name="update_verify_failed">Downloaded update failed security verification.</string>
+	<string name="update_auto_check">Check for updates automatically</string>
+	<string name="update_auto_check_summary">Notify when a new Mammut release is published on GitHub</string>
+	<string name="update_install_permission_title">Allow app updates</string>
+	<string name="update_install_permission_message">To install updates inside Mammut, allow Mammut to install apps in Android settings. Once enabled, return here to finish installing.</string>
+	<string name="update_open_settings">Open settings</string>
+	<string name="update_notification_channel">App updates</string>
+	<string name="update_notification_title">Mammut %s is available</string>
+	<string name="update_notification_text">Tap to view release notes and update</string>
+	<string name="update_nav_badge">New</string>
+	<string name="update_view_details">Details</string>
 	<!-- Shown like a content warning, %s is the name of the filter -->
 	<string name="post_matches_filter_x">Matches filter “%s”</string>
 	<string name="search_mastodon">Search Mastodon</string>

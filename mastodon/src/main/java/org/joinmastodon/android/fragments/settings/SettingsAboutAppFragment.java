@@ -16,18 +16,26 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.squareup.otto.Subscribe;
+
 import org.joinmastodon.android.BuildConfig;
+import org.joinmastodon.android.E;
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.MastodonAPIController;
 import org.joinmastodon.android.api.session.AccountLocalPreferences;
 import org.joinmastodon.android.api.session.AccountSession;
 import org.joinmastodon.android.api.session.AccountSessionManager;
+import org.joinmastodon.android.events.SelfUpdateStateChangedEvent;
 import org.joinmastodon.android.model.ContentType;
+import org.joinmastodon.android.model.viewmodel.CheckableListItem;
 import org.joinmastodon.android.model.viewmodel.ListItem;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.Snackbar;
+import org.joinmastodon.android.ui.UpdateDialogController;
 import org.joinmastodon.android.ui.utils.UiUtils;
+import org.joinmastodon.android.updater.GithubSelfUpdater;
+import org.joinmastodon.android.updater.UpdatePromptPolicy;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -56,14 +64,90 @@ import me.grishka.appkit.utils.SingleViewRecyclerAdapter;
 import me.grishka.appkit.utils.V;
 
 public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
+	private ListItem<Void> checkUpdatesItem;
+	private CheckableListItem<Void> autoCheckUpdatesItem;
+
 	@Override
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
 		setTitle(getString(R.string.about_app, getString(R.string.app_name)));
-		onDataLoaded(List.of(
-				new ListItem<>(R.string.settings_contribute, 0, i->UiUtils.launchWebBrowser(getActivity(), getString(R.string.github_url))),
-				new ListItem<>(R.string.settings_privacy_policy, 0, i->UiUtils.launchWebBrowser(getActivity(), getString(R.string.privacy_policy_url)))
-		));
+		java.util.ArrayList<ListItem<Void>> listItems=new java.util.ArrayList<>();
+		if(GithubSelfUpdater.needSelfUpdating()){
+			checkUpdatesItem=new ListItem<>(getString(R.string.update_check_for_updates), getUpdateItemSubtitle(), R.drawable.ic_apk_install_24px, this::onCheckUpdatesClick, null);
+			autoCheckUpdatesItem=new CheckableListItem<>(R.string.update_auto_check, R.string.update_auto_check_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.autoCheckUpdates, i->{
+				autoCheckUpdatesItem.toggle();
+				GlobalUserPreferences.autoCheckUpdates=autoCheckUpdatesItem.checked;
+				GlobalUserPreferences.save();
+				rebindItem(autoCheckUpdatesItem);
+			});
+			listItems.add(checkUpdatesItem);
+			listItems.add(autoCheckUpdatesItem);
+			E.register(this);
+		}
+		listItems.add(new ListItem<>(R.string.settings_contribute, 0, i->UiUtils.launchWebBrowser(getActivity(), getString(R.string.mo_repo_url))));
+		listItems.add(new ListItem<>(R.string.settings_privacy_policy, 0, i->UiUtils.launchWebBrowser(getActivity(), getString(R.string.privacy_policy_url))));
+		onDataLoaded(listItems);
+	}
+
+	@Override
+	public void onDestroy(){
+		if(GithubSelfUpdater.needSelfUpdating()){
+			try{
+				E.unregister(this);
+			}catch(IllegalArgumentException ignored){
+			}
+		}
+		super.onDestroy();
+	}
+
+	@Subscribe
+	public void onSelfUpdateStateChanged(SelfUpdateStateChangedEvent ev){
+		if(checkUpdatesItem!=null && getActivity()!=null){
+			checkUpdatesItem.subtitle=getUpdateItemSubtitle();
+			rebindItem(checkUpdatesItem);
+		}
+	}
+
+	private String getUpdateItemSubtitle(){
+		GithubSelfUpdater updater=GithubSelfUpdater.getInstance();
+		if(updater==null)
+			return getString(R.string.app_update_version, BuildConfig.VERSION_NAME);
+		GithubSelfUpdater.UpdateState state=updater.getState();
+		GithubSelfUpdater.UpdateInfo info=updater.getUpdateInfo();
+		if(state==GithubSelfUpdater.UpdateState.CHECKING)
+			return getString(R.string.update_checking);
+		if(info!=null && state==GithubSelfUpdater.UpdateState.DOWNLOADED)
+			return getString(R.string.update_ready_header, info.version);
+		if(info!=null && UpdatePromptPolicy.hasActionableUpdate(state))
+			return getString(R.string.update_available_header, info.version);
+		return getString(R.string.app_update_version, BuildConfig.VERSION_NAME);
+	}
+
+	private void onCheckUpdatesClick(ListItem<?> item){
+		GithubSelfUpdater updater=GithubSelfUpdater.getInstance();
+		Activity activity=getActivity();
+		if(updater==null || activity==null)
+			return;
+		if(updater.getUpdateInfo()!=null && UpdatePromptPolicy.hasActionableUpdate(updater.getState())){
+			UpdateDialogController.show(activity);
+			return;
+		}
+		updater.checkForUpdatesNow((result, info, errorMessage)->{
+			Activity a=getActivity();
+			if(a==null || a.isFinishing() || a.isDestroyed())
+				return;
+			if(checkUpdatesItem!=null){
+				checkUpdatesItem.subtitle=getUpdateItemSubtitle();
+				rebindItem(checkUpdatesItem);
+			}
+			if(result==GithubSelfUpdater.CheckResult.UPDATE_AVAILABLE && info!=null){
+				UpdateDialogController.show(a);
+			}else if(result==GithubSelfUpdater.CheckResult.UP_TO_DATE){
+				Snackbar.showMessage(a, getString(R.string.update_up_to_date, BuildConfig.VERSION_NAME), Snackbar.DURATION_SHORT);
+			}else if(errorMessage!=null){
+				Snackbar.showMessage(a, errorMessage, Snackbar.DURATION_LONG);
+			}
+		});
 	}
 
 	@Override
@@ -277,6 +361,7 @@ public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
 			m.put("fediScrobbleRequireVerified", PrefRule.bool());
 			m.put("fediScrobbleFollowingOnly", PrefRule.bool());
 			m.put("fediScrobbleUrl", PrefRule.string());
+			m.put("autoCheckUpdates", PrefRule.bool());
 			// MAMMUT: Wave 2 S-M2 — libreTranslateApiKey, libreTranslateUrl, and translationService
 			// are intentionally excluded from export and import so API secrets never leak into
 			// shareable JSON files and imported files cannot silently redirect post translations.

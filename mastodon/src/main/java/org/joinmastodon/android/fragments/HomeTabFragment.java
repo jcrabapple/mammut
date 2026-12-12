@@ -634,7 +634,13 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 			getToolbar().post(() -> overflowPopup.show());
 			return true;
 		} else if (id == R.id.settings_action) {
-			Nav.go(getActivity(), SettingsMainFragment.class, args);
+			if (GithubSelfUpdater.needSelfUpdating()
+					&& GithubSelfUpdater.getInstance() != null
+					&& GithubSelfUpdater.getInstance().getUpdateInfo() != null) {
+				org.joinmastodon.android.ui.UpdateDialogController.show(getActivity());
+			} else {
+				Nav.go(getActivity(), SettingsMainFragment.class, args);
+			}
 		} else if (id == R.id.announcements || id == R.id.announcements_action) {
 			Nav.goForResult(getActivity(), AnnouncementsFragment.class, args, ANNOUNCEMENTS_RESULT, this);
 		} else if (id == R.id.edit_timelines) {
@@ -755,9 +761,9 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 	}
 
 	private void updateUpdateState(GithubSelfUpdater.UpdateState state){
-		if(state!=GithubSelfUpdater.UpdateState.NO_UPDATE && state!=GithubSelfUpdater.UpdateState.CHECKING) {
-			settingsBadged = true;
-			settingsAction.setVisible(true);
+		settingsBadged = org.joinmastodon.android.updater.UpdatePromptPolicy.hasActionableUpdate(state);
+		if(settingsAction != null) {
+			settingsAction.setVisible(settingsBadged);
 		}
 	}
 

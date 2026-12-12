@@ -44,9 +44,11 @@ public class SettingsMainFragment extends BaseSettingsFragment<Object>{
 	private Runnable updateDownloadProgressUpdater=new Runnable(){
 		@Override
 		public void run(){
-			GithubSelfUpdater.UpdateState state=GithubSelfUpdater.getInstance().getState();
-			if(state==GithubSelfUpdater.UpdateState.DOWNLOADING){
-				updateButton1.setText(getString(R.string.downloading_update, Math.round(GithubSelfUpdater.getInstance().getDownloadProgress()*100f)));
+			if(getActivity()==null || list==null)
+				return;
+			GithubSelfUpdater updater=GithubSelfUpdater.getInstance();
+			if(updater!=null && updater.getState()==GithubSelfUpdater.UpdateState.DOWNLOADING){
+				updateButton1.setText(getString(R.string.downloading_update, Math.round(updater.getDownloadProgress()*100f)));
 				list.postDelayed(this, 250);
 			}
 		}
@@ -212,24 +214,40 @@ public class SettingsMainFragment extends BaseSettingsFragment<Object>{
 	}
 
 	private void updateUpdateBanner(){
-		GithubSelfUpdater.UpdateState state=GithubSelfUpdater.getInstance().getState();
-		if(state==GithubSelfUpdater.UpdateState.NO_UPDATE || state==GithubSelfUpdater.UpdateState.CHECKING){
+		if(getActivity()==null || bannerAdapter==null)
+			return;
+		GithubSelfUpdater updater=GithubSelfUpdater.getInstance();
+		if(updater==null){
+			bannerAdapter.setVisible(false);
+			return;
+		}
+		GithubSelfUpdater.UpdateState state=updater.getState();
+		GithubSelfUpdater.UpdateInfo info=updater.getUpdateInfo();
+		if(info==null || !org.joinmastodon.android.updater.UpdatePromptPolicy.hasActionableUpdate(state)){
 			bannerAdapter.setVisible(false);
 		}else{
 			bannerAdapter.setVisible(true);
-			updateText.setText(getString(R.string.app_update_version, GithubSelfUpdater.getInstance().getUpdateInfo().version));
+			String err=updater.getLastError();
+			if(err!=null && !err.isEmpty() && state!=GithubSelfUpdater.UpdateState.DOWNLOADING){
+				updateText.setText(getString(R.string.app_update_version, info.version)+"\n"+err);
+			}else{
+				updateText.setText(getString(R.string.app_update_version, info.version));
+			}
 			if(state==GithubSelfUpdater.UpdateState.UPDATE_AVAILABLE){
-				updateButton2.setVisibility(View.GONE);
+				updateButton2.setVisibility(View.VISIBLE);
+				updateButton2.setText(R.string.update_view_details);
 				updateButton1.setEnabled(true);
-				updateButton1.setText(getString(R.string.download_update, UiUtils.formatFileSize(getActivity(), GithubSelfUpdater.getInstance().getUpdateInfo().size, true)));
+				updateButton1.setText(getString(R.string.download_update, UiUtils.formatFileSize(getActivity(), info.size, true)));
 			}else if(state==GithubSelfUpdater.UpdateState.DOWNLOADING){
 				updateButton2.setVisibility(View.VISIBLE);
 				updateButton2.setText(R.string.cancel);
 				updateButton1.setEnabled(false);
-				list.removeCallbacks(updateDownloadProgressUpdater);
+				if(list!=null)
+					list.removeCallbacks(updateDownloadProgressUpdater);
 				updateDownloadProgressUpdater.run();
 			}else if(state==GithubSelfUpdater.UpdateState.DOWNLOADED){
-				updateButton2.setVisibility(View.GONE);
+				updateButton2.setVisibility(View.VISIBLE);
+				updateButton2.setText(R.string.update_view_details);
 				updateButton1.setEnabled(true);
 				updateButton1.setText(R.string.install_update);
 			}
@@ -237,15 +255,22 @@ public class SettingsMainFragment extends BaseSettingsFragment<Object>{
 	}
 
 	private void onUpdateButtonClick(View v){
+		GithubSelfUpdater updater=GithubSelfUpdater.getInstance();
+		if(updater==null || getActivity()==null)
+			return;
+		GithubSelfUpdater.UpdateState state=updater.getState();
 		if(v.getId()==R.id.button){
-			GithubSelfUpdater.UpdateState state=GithubSelfUpdater.getInstance().getState();
 			if(state==GithubSelfUpdater.UpdateState.UPDATE_AVAILABLE){
-				GithubSelfUpdater.getInstance().downloadUpdate();
+				org.joinmastodon.android.ui.UpdateDialogController.show(getActivity());
 			}else if(state==GithubSelfUpdater.UpdateState.DOWNLOADED){
-				GithubSelfUpdater.getInstance().installUpdate(getActivity());
+				updater.installUpdate(getActivity());
 			}
 		}else if(v.getId()==R.id.button2){
-			GithubSelfUpdater.getInstance().cancelDownload();
+			if(state==GithubSelfUpdater.UpdateState.DOWNLOADING){
+				updater.cancelDownload();
+			}else{
+				org.joinmastodon.android.ui.UpdateDialogController.show(getActivity());
+			}
 		}
 	}
 }

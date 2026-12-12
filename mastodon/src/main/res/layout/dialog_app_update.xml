@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:tools="http://schemas.android.com/tools"
+	android:layout_width="match_parent"
+	android:layout_height="wrap_content"
+	android:orientation="vertical"
+	android:paddingHorizontal="24dp"
+	android:paddingTop="8dp"
+	android:paddingBottom="4dp">
+
+	<TextView
+		android:id="@+id/update_size"
+		android:layout_width="match_parent"
+		android:layout_height="wrap_content"
+		android:textAppearance="@style/m3_body_medium"
+		android:textColor="?colorM3OnSurfaceVariant"
+		tools:text="Download size: 17.2 MB"/>
+
+	<TextView
+		android:id="@+id/update_notes_label"
+		android:layout_width="match_parent"
+		android:layout_height="wrap_content"
+		android:layout_marginTop="14dp"
+		android:text="@string/update_whats_new"
+		android:textAppearance="@style/m3_label_large"
+		android:textColor="?colorM3OnSurface"/>
+
+	<ScrollView
+		android:id="@+id/update_notes_scroll"
+		android:layout_width="match_parent"
+		android:layout_height="wrap_content"
+		android:layout_marginTop="6dp"
+		android:fadeScrollbars="false">
+
+		<TextView
+			android:id="@+id/update_notes"
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content"
+			android:textAppearance="@style/m3_body_medium"
+			android:textColor="?colorM3OnSurfaceVariant"
+			android:lineSpacingExtra="2dp"
+			tools:text="• Fixed a bug\n• Added a feature"/>
+	</ScrollView>
+
+	<LinearLayout
+		android:id="@+id/update_progress_wrap"
+		android:layout_width="match_parent"
+		android:layout_height="wrap_content"
+		android:layout_marginTop="16dp"
+		android:orientation="vertical"
+		android:visibility="gone"
+		tools:visibility="visible">
+
+		<ProgressBar
+			android:id="@+id/update_progress_bar"
+			style="?android:attr/progressBarStyleHorizontal"
+			android:layout_width="match_parent"
+			android:layout_height="6dp"
+			android:max="100"
+			android:progressTint="?colorM3Primary"
+			android:progressBackgroundTint="?colorM3SurfaceVariant"/>
+
+		<TextView
+			android:id="@+id/update_progress_text"
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content"
+			android:layout_marginTop="6dp"
+			android:textAppearance="@style/m3_body_small"
+			android:textColor="?colorM3OnSurfaceVariant"
+			tools:text="Downloading (42%)"/>
+	</LinearLayout>
+
+	<TextView
+		android:id="@+id/update_error"
+		android:layout_width="match_parent"
+		android:layout_height="wrap_content"
+		android:layout_marginTop="12dp"
+		android:textAppearance="@style/m3_body_small"
+		android:textColor="?colorM3Error"
+		android:visibility="gone"
+		tools:text="Update download failed. Please try again."/>
+
+</LinearLayout>
