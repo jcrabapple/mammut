@@ -10,6 +10,10 @@
 			android:icon="@drawable/ic_fluent_book_clock_24_regular"
 			android:title="@string/catch_up" />
 		<item
+			android:id="@+id/top_links"
+			android:icon="@drawable/ic_fluent_news_24_regular"
+			android:title="@string/top_links" />
+		<item
 			android:id="@+id/timeline_view"
 			android:icon="@drawable/ic_fluent_filter_24_regular"
 			android:title="@string/timeline_view" />

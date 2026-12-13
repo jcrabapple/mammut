@@ -12,6 +12,8 @@ import org.joinmastodon.android.model.viewmodel.SectionHeaderListItem;
 
 import java.util.List;
 
+import me.grishka.appkit.Nav;
+
 /**
  * MAMMUT: App-wide timeline reading, post layout, live-update, and pronoun display settings.
  */
@@ -20,6 +22,7 @@ public class SettingsTimelineFragment extends BaseSettingsFragment<Void>{
 			likeIconItem, spectatorModeItem, interactionCountsItem, emojiInNamesItem;
 	private CheckableListItem<Void> loadNewPostsItem, seeNewPostsBtnItem;
 	private CheckableListItem<Void> pronounsTimelinesItem, pronounsThreadsItem, pronounsUserListingsItem;
+	private ListItem<Void> topLinksShortcutItem;
 
 	@Override
 	public void onCreate(Bundle savedInstanceState){
@@ -51,6 +54,9 @@ public class SettingsTimelineFragment extends BaseSettingsFragment<Void>{
 				loadNewPostsItem,
 				seeNewPostsBtnItem,
 
+				new SectionHeaderListItem(R.string.settings_timeline_section_reading),
+				topLinksShortcutItem=new ListItem<>(getString(R.string.settings_top_links_enable), formatTopLinksStatus(), R.drawable.ic_fluent_news_24_regular, this::onTopLinksShortcutClick),
+
 				new SectionHeaderListItem(R.string.settings_section_pronouns),
 				pronounsTimelinesItem=new CheckableListItem<>(R.string.sk_settings_display_pronouns_in_timelines, 0, CheckableListItem.Style.CHECKBOX, GlobalUserPreferences.displayPronounsInTimelines, 0, this::toggleCheckableItem),
 				pronounsThreadsItem=new CheckableListItem<>(R.string.sk_settings_display_pronouns_in_threads, 0, CheckableListItem.Style.CHECKBOX, GlobalUserPreferences.displayPronounsInThreads, 0, this::toggleCheckableItem),
@@ -66,6 +72,27 @@ public class SettingsTimelineFragment extends BaseSettingsFragment<Void>{
 		seeNewPostsBtnItem.checked=loadNewPostsItem.checked;
 		seeNewPostsBtnItem.isEnabled=loadNewPostsItem.checked;
 		rebindItem(seeNewPostsBtnItem);
+	}
+
+	private String formatTopLinksStatus(){
+		if(!GlobalUserPreferences.topLinksEnabled)
+			return getString(R.string.settings_top_links_status_off);
+		return getString(R.string.settings_top_links_status_on, GlobalUserPreferences.normalizeTopLinksWindowHours(GlobalUserPreferences.topLinksWindowHours));
+	}
+
+	private void onTopLinksShortcutClick(ListItem<?> item){
+		Bundle args=new Bundle();
+		args.putString("account", accountID);
+		Nav.go(getActivity(), SettingsLinksFragment.class, args);
+	}
+
+	@Override
+	protected void onShown(){
+		super.onShown();
+		if(topLinksShortcutItem!=null){
+			topLinksShortcutItem.subtitle=formatTopLinksStatus();
+			rebindItem(topLinksShortcutItem);
+		}
 	}
 
 	@Override

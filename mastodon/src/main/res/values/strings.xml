@@ -624,6 +624,95 @@
 	</plurals>
 	<string name="catch_up_change_filters">Change view filters</string>
 	<string name="catch_up_error_offline">Can’t reach %s.</string>
+	<!-- MAMMUT: Top Links in Home (client-side Nuzzel view) -->
+	<string name="top_links">Top links</string>
+	<string name="top_links_settings">Top links settings</string>
+	<string name="settings_links_section_opening">Opening links</string>
+	<string name="settings_links_section_top_links">Top links digest</string>
+	<string name="settings_timeline_section_reading">Reading digests</string>
+	<string name="settings_top_links_enable">Top links in Home</string>
+	<string name="settings_top_links_enable_summary">Add a Top links digest to the Home menu that groups articles people you follow are sharing, with everyone’s commentary stacked beneath each link</string>
+	<string name="settings_top_links_window">Time window</string>
+	<string name="settings_top_links_window_hours">Last %d hours</string>
+	<string name="settings_top_links_include_boosts">Include boosted links</string>
+	<string name="settings_top_links_include_boosts_summary">Count boosts from people you follow when grouping and ranking shared links</string>
+	<string name="settings_top_links_multi_only">Only links shared by 2+ people</string>
+	<string name="settings_top_links_multi_only_summary">Hide links shared by just one person</string>
+	<string name="settings_top_links_status_off">Off</string>
+	<string name="settings_top_links_status_on">On · Last %d hours</string>
+	<string name="top_links_scope_hours">Home · last %d hours</string>
+	<string name="top_links_scope_cap_hours">Most recent %1$d posts in the last %2$d hours</string>
+	<string name="top_links_scope_extended">Your home timeline</string>
+	<string name="top_links_fetching">Scanning links from Home…</string>
+	<string name="top_links_loading_older">Scanning older posts…</string>
+	<string name="top_links_load_older">Scan older posts</string>
+	<string name="top_links_summary_scanning_hours">Scanning the last %d hours of Home…</string>
+	<plurals name="top_links_summary_links">
+		<item quantity="one">%1$d link from %2$d posts</item>
+		<item quantity="other">%1$d links from %2$d posts</item>
+	</plurals>
+	<plurals name="top_links_summary_links_multi">
+		<item quantity="one">%1$d link from %2$d posts · %3$d shared by 2+ people</item>
+		<item quantity="other">%1$d links from %2$d posts · %3$d shared by 2+ people</item>
+	</plurals>
+	<plurals name="top_links_summary_multi_only">
+		<item quantity="one">%1$d link shared by 2+ people · %2$d posts</item>
+		<item quantity="other">%1$d links shared by 2+ people · %2$d posts</item>
+	</plurals>
+	<string name="top_links_summary_no_boosts_suffix">&#160;· boosts excluded</string>
+	<string name="top_links_section_multi">Shared by multiple people</string>
+	<string name="top_links_section_more">More links from Home</string>
+	<plurals name="top_links_count">
+		<item quantity="one">%d link</item>
+		<item quantity="other">%d links</item>
+	</plurals>
+	<plurals name="top_links_sharer_count">
+		<item quantity="one">%d person</item>
+		<item quantity="other">%d people</item>
+	</plurals>
+	<string name="top_links_shared_by_one">Shared by %s</string>
+	<string name="top_links_shared_by_two">Shared by %1$s and %2$s</string>
+	<string name="top_links_shared_by_many">Shared by %1$s, %2$s +%3$d</string>
+	<plurals name="top_links_show_more">
+		<item quantity="one">Show %d more post</item>
+		<item quantity="other">Show %d more posts</item>
+	</plurals>
+	<string name="top_links_show_fewer">Show fewer posts</string>
+	<string name="top_links_footer_title_done">End of links in this window.</string>
+	<string name="top_links_footer_title_cap">Reached the %d-post scan limit.</string>
+	<plurals name="top_links_footer_body_window_hours">
+		<item quantity="one">%1$d link shown from %2$d Home posts in the last %3$d hours.</item>
+		<item quantity="other">%1$d links shown from %2$d Home posts in the last %3$d hours.</item>
+	</plurals>
+	<plurals name="top_links_footer_body_cap">
+		<item quantity="one">%1$d link shown from the most recent %2$d posts.</item>
+		<item quantity="other">%1$d links shown from the most recent %2$d posts.</item>
+	</plurals>
+	<plurals name="top_links_footer_body_extended">
+		<item quantity="one">%1$d link shown across %2$d fetched posts.</item>
+		<item quantity="other">%1$d links shown across %2$d fetched posts.</item>
+	</plurals>
+	<string name="top_links_empty_window_hours">No posts in Home from the last %d hours.</string>
+	<string name="top_links_empty_posts">No external links in these posts.</string>
+	<plurals name="top_links_empty_posts_sub">
+		<item quantity="one">Scanned %d Home post; none contained an external link.</item>
+		<item quantity="other">Scanned %d Home posts; none contained an external link.</item>
+	</plurals>
+	<plurals name="top_links_empty_posts_no_boosts_sub">
+		<item quantity="one">Scanned %d Home post (boosts excluded); none contained an external link.</item>
+		<item quantity="other">Scanned %d Home posts (boosts excluded); none contained an external link.</item>
+	</plurals>
+	<string name="top_links_empty_multi_only_hours">No links shared by 2+ people in the last %d hours.</string>
+	<string name="top_links_empty_multi_only_extended">No links shared by 2+ people in these posts.</string>
+	<plurals name="top_links_empty_multi_only_sub">
+		<item quantity="one">Found %1$d link shared by one person across %2$d Home posts.</item>
+		<item quantity="other">Found %1$d links shared by one person across %2$d Home posts.</item>
+	</plurals>
+	<plurals name="top_links_show_all_single">
+		<item quantity="one">Show %d single-sharer link</item>
+		<item quantity="other">Show all %d links</item>
+	</plurals>
+	<string name="top_links_error_hint">Check your connection and try again.</string>
 	<!-- MAMMUT: Reading Room — Conversation + Unroll (docs/READING-ROOM-SPEC.md §3, §5) -->
 	<plurals name="thread_posts_count">
 		<item quantity="one">%d post</item>

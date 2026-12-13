@@ -483,8 +483,11 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 			// on; offering it on lists/hashtags/custom tabs would fetch data that
 			// is not that tab's (docs/CATCH-UP-SPEC.md §1).
 			MenuItem catchUp=m.findItem(R.id.catch_up);
+			MenuItem topLinks=m.findItem(R.id.top_links);
 			TimelineDefinition current=timelines[pager.getCurrentItem()];
-			catchUp.setVisible(current.getType()==TimelineDefinition.TimelineType.HOME);
+			boolean isHome=current.getType()==TimelineDefinition.TimelineType.HOME;
+			catchUp.setVisible(isHome);
+			topLinks.setVisible(isHome && GlobalUserPreferences.topLinksEnabled);
 			MenuItem timelineView=m.findItem(R.id.timeline_view);
 			timelineView.setVisible(current.supportsViewFilters());
 			if(current.hasActiveViewFilters()){
@@ -653,6 +656,9 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 			// MAMMUT: Catch up — bounded reading view for the currently visible tab
 			args.putInt(StatusListFragment.EXTRA_TIMELINE_DEF_INDEX, pager.getCurrentItem());
 			Nav.go(getActivity(), CatchUpFragment.class, args);
+		} else if (id == R.id.top_links) {
+			// MAMMUT: Top links — client-side Nuzzel view of links shared in Home
+			Nav.go(getActivity(), TopLinksFragment.class, args);
 		} else if ((list = listItems.get(id)) != null) {
 			args.putString("listID", list.id);
 			args.putString("listTitle", list.title);
@@ -805,6 +811,7 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 		super.onShown();
 		Object timelines = AccountSessionManager.get(accountID).getLocalPreferences().timelines;
 		if (timelines != null && timelinesList!= timelines) UiUtils.restartApp();
+		if (overflowPopup != null) updateOverflowMenu();
 	}
 
 	@Override

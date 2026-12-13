@@ -40,6 +40,7 @@ public class LinkCardHolder<T extends LinkCardHolder.LinkCardProvider> extends S
 	private final String accountID;
 	private Activity activity;
 	private boolean tryResolving=true;
+	private boolean elevatedInnerSurface=false;
 
 	public LinkCardHolder(Activity context, ViewGroup parent, boolean isLarge, String accountID){
 		super(context, isLarge ? R.layout.display_item_link_card : R.layout.display_item_link_card_compact, parent);
@@ -175,6 +176,14 @@ public class LinkCardHolder<T extends LinkCardHolder.LinkCardProvider> extends S
 
 	public void setTryResolving(boolean tryResolving){
 		this.tryResolving=tryResolving;
+	}
+
+	public void setElevatedInnerSurface(boolean elevated){
+		if(this.elevatedInnerSurface==elevated)
+			return;
+		this.elevatedInnerSurface=elevated;
+		inner.setBackgroundResource(elevated ? R.drawable.bg_top_link_article_card : 0);
+		inner.setForeground(itemView.getContext().getDrawable(elevated ? R.drawable.fg_top_link_article_card : R.drawable.fg_link_card));
 	}
 
 	private void onClick(View v){

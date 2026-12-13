@@ -62,6 +62,7 @@ public abstract class StatusDisplayItem{
 	public static final int FLAG_NO_EMOJI_REACTIONS=1 << 8;
 	public static final int FLAG_IS_FOR_QUOTE=1 << 9;
 	public static final int FLAG_NO_MEDIA_PREVIEW=1 << 10;
+	public static final int FLAG_NO_LINK_CARD=1 << 11;
 	public static final int FLAG_INSET=11;
 
 	// MOSHIDON: FIXME: this may not be needed anymore
@@ -131,6 +132,10 @@ public abstract class StatusDisplayItem{
 			case UNROLL_MARKER -> new UnrollBranchMarkerStatusDisplayItem.Holder(activity, parent);
 			case UNROLL_FOOTER -> new UnrollFooterStatusDisplayItem.Holder(activity, parent);
 			case FEDISCROBBLE_PILL -> new FediScrobblePillStatusDisplayItem.Holder(activity, parent);
+			case TOP_LINK_HEADER -> new TopLinkHeaderStatusDisplayItem.Holder(activity, parent);
+			case TOP_LINK_EXPAND -> new TopLinkExpandStatusDisplayItem.Holder(activity, parent);
+			case TOP_LINK_SECTION_HEADER -> new TopLinkSectionHeaderStatusDisplayItem.Holder(activity, parent);
+			case TOP_LINK_DIVIDER -> new TopLinkDividerStatusDisplayItem.Holder(activity, parent);
 			};
 	}
 
@@ -245,7 +250,7 @@ public abstract class StatusDisplayItem{
 		if(statusForContent.poll!=null){
 			buildPollItems(parentID, callbacks, context, statusForContent.poll, status, contentItems);
 		}
-		if(statusForContent.card!=null && statusForContent.mediaAttachments.isEmpty() && TextUtils.isEmpty(statusForContent.spoilerText)){
+		if((flags & FLAG_NO_LINK_CARD)==0 && statusForContent.card!=null && statusForContent.mediaAttachments.isEmpty() && TextUtils.isEmpty(statusForContent.spoilerText)){
 			contentItems.add(new LinkCardStatusDisplayItem(parentID, callbacks, context, statusForContent, accountID));
 		}
 		if(statusForContent.quote!=null){
@@ -362,7 +367,12 @@ public abstract class StatusDisplayItem{
 		UNROLL_MARKER,
 		UNROLL_FOOTER,
 		// MAMMUT: FediScrobble post-time listening pill
-		FEDISCROBBLE_PILL
+		FEDISCROBBLE_PILL,
+		// MAMMUT: Top Links in Home digest view
+		TOP_LINK_HEADER,
+		TOP_LINK_EXPAND,
+		TOP_LINK_SECTION_HEADER,
+		TOP_LINK_DIVIDER
 	}
 
 	public static abstract class Holder<T> extends BindableViewHolder<T> implements UsableRecyclerView.DisableableClickable{

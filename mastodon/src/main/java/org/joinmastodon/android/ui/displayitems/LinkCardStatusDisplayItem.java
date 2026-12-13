@@ -9,24 +9,36 @@ import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.model.viewmodel.CardViewModel;
 import org.joinmastodon.android.ui.viewholders.LinkCardHolder;
 
+import androidx.annotation.Nullable;
 import me.grishka.appkit.imageloader.requests.ImageLoaderRequest;
 import me.grishka.appkit.utils.V;
 
 public class LinkCardStatusDisplayItem extends StatusDisplayItem implements LinkCardHolder.LinkCardProvider{
 	/** MAMMUT: leading inset override for hosts without an avatar column (Catch up cards). */
 	public int leadingInsetPx=-1;
+	/** MAMMUT: render the link preview on a distinct inner surface when hosted inside a Top Links card. */
+	public boolean elevatedInnerSurface;
+	/** MAMMUT: bypass Mastodon ActivityPub search resolution for known external digest URLs. */
+	public boolean openDirectInBrowser;
+	private final Card card;
+	@Nullable
 	private final Status status;
 	private final CardViewModel cardViewModel;
 
 	public LinkCardStatusDisplayItem(String parentID, Callbacks callbacks, Context context, Status status, String accountID){
+		this(parentID, callbacks, context, status.card, status, accountID);
+	}
+
+	public LinkCardStatusDisplayItem(String parentID, Callbacks callbacks, Context context, Card card, @Nullable Status status, String accountID){
 		super(parentID, callbacks, context);
+		this.card=card;
 		this.status=status;
 		int size=shouldUseLargeCard() ? 1000 : 192;
-		cardViewModel=new CardViewModel(status.card, size, size, status, accountID);
+		cardViewModel=new CardViewModel(card, size, size, status, accountID);
 	}
 
 	private boolean shouldUseLargeCard(){
-		return status.card.type==Card.Type.VIDEO || (status.card.image!=null && status.card.width>status.card.height);
+		return card.type==Card.Type.VIDEO || (card.image!=null && card.width>card.height);
 	}
 
 	@Override
@@ -58,8 +70,10 @@ public class LinkCardStatusDisplayItem extends StatusDisplayItem implements Link
 		@Override
 		public void onBind(LinkCardStatusDisplayItem item){
 			super.onBind(item);
+			setTryResolving(!item.openDirectInBrowser);
+			setElevatedInnerSurface(item.elevatedInnerSurface);
 			int leading=item.leadingInsetPx>=0 ? item.leadingInsetPx : V.dp(item.fullWidth ? 16 : 64);
-			itemView.setPaddingRelative(leading, item.status.poll==null ? 0 : V.dp(12), itemView.getPaddingEnd(), itemView.getPaddingBottom());
+			itemView.setPaddingRelative(leading, (item.status!=null && item.status.poll!=null) ? V.dp(12) : 0, itemView.getPaddingEnd(), itemView.getPaddingBottom());
 		}
 	}
 }

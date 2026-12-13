@@ -97,6 +97,11 @@ public class GlobalUserPreferences{
 	public static String fediScrobbleUrl="";
 	// MAMMUT: automatic GitHub release update check
 	public static boolean autoCheckUpdates=true;
+	// MAMMUT: opt-in client-side Top Links in Home digest
+	public static boolean topLinksEnabled=false;
+	public static int topLinksWindowHours=24;
+	public static boolean topLinksIncludeBoosts=true;
+	public static boolean topLinksMultiSharerOnly=false;
 
 	// MOSHIDON: we changed this to public, because otherwise we can't export the settings
 	public static SharedPreferences getPrefs(){
@@ -192,6 +197,10 @@ public class GlobalUserPreferences{
 		fediScrobbleFollowingOnly=prefs.getBoolean("fediScrobbleFollowingOnly", false);
 		fediScrobbleUrl=prefs.getString("fediScrobbleUrl", "");
 		autoCheckUpdates=prefs.getBoolean("autoCheckUpdates", true);
+		topLinksEnabled=prefs.getBoolean("topLinksEnabled", false);
+		topLinksWindowHours=normalizeTopLinksWindowHours(intOr(prefs, "topLinksWindowHours", 24));
+		topLinksIncludeBoosts=prefs.getBoolean("topLinksIncludeBoosts", true);
+		topLinksMultiSharerOnly=prefs.getBoolean("topLinksMultiSharerOnly", false);
 
 
 		if(!prefs.getBoolean("perAccountMigrationDone", false)){
@@ -288,6 +297,10 @@ public class GlobalUserPreferences{
 				.putBoolean("fediScrobbleFollowingOnly", fediScrobbleFollowingOnly)
 				.putString("fediScrobbleUrl", fediScrobbleUrl==null ? "" : fediScrobbleUrl)
 				.putBoolean("autoCheckUpdates", autoCheckUpdates)
+				.putBoolean("topLinksEnabled", topLinksEnabled)
+				.putInt("topLinksWindowHours", normalizeTopLinksWindowHours(topLinksWindowHours))
+				.putBoolean("topLinksIncludeBoosts", topLinksIncludeBoosts)
+				.putBoolean("topLinksMultiSharerOnly", topLinksMultiSharerOnly)
 
 				.apply();
 	}
@@ -428,5 +441,9 @@ public class GlobalUserPreferences{
 		}catch(ClassCastException e){
 			return def;
 		}
+	}
+
+	public static int normalizeTopLinksWindowHours(int hours){
+		return (hours==12 || hours==24 || hours==48) ? hours : 24;
 	}
 }
