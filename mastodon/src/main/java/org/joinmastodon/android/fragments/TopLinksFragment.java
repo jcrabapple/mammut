@@ -61,7 +61,6 @@ import me.grishka.appkit.utils.V;
  * commentary beneath an elevated article card.
  */
 public class TopLinksFragment extends StatusListFragment{
-	private static final int MENU_SETTINGS_ID=1;
 	private static final int PAGE_SIZE=40;
 	private static final int INITIAL_COMMENTS_PER_CARD=2;
 
@@ -103,14 +102,12 @@ public class TopLinksFragment extends StatusListFragment{
 
 	@Override
 	public void onCreateOptionsMenu(Menu menu, MenuInflater inflater){
-		MenuItem settingsItem=menu.add(0, MENU_SETTINGS_ID, 0, R.string.top_links_settings);
-		settingsItem.setIcon(R.drawable.ic_fluent_options_24_regular);
-		settingsItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+		inflater.inflate(R.menu.top_links, menu);
 	}
 
 	@Override
 	public boolean onOptionsItemSelected(MenuItem item){
-		if(item.getItemId()==MENU_SETTINGS_ID){
+		if(item.getItemId()==R.id.top_links_settings){
 			Bundle args=new Bundle();
 			args.putString("account", accountID);
 			Nav.go(getActivity(), SettingsLinksFragment.class, args);

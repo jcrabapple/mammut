@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+	<item
+		android:id="@+id/top_links_settings"
+		android:icon="@drawable/ic_fluent_options_24_regular"
+		android:title="@string/top_links_settings"
+		android:showAsAction="always" />
+</menu>
