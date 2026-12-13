@@ -369,6 +369,8 @@ public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
 			// MAMMUT: Wave 2 S-M2 — libreTranslateApiKey, libreTranslateUrl, and translationService
 			// are intentionally excluded from export and import so API secrets never leak into
 			// shareable JSON files and imported files cannot silently redirect post translations.
+			// Read-Later credentials, passwords, tokens, and endpoints (readLater*) are also
+			// intentionally excluded for the same security reason.
 			m.put("perAccountMigrationDone", PrefRule.bool());
 			return java.util.Collections.unmodifiableMap(m);
 		}

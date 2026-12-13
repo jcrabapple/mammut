@@ -23,6 +23,7 @@ import android.widget.TextView;
 
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.R;
+import org.joinmastodon.android.api.ReadLaterClient;
 import org.joinmastodon.android.api.session.AccountSession;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.fragments.ComposeFragment;
@@ -34,6 +35,7 @@ import org.joinmastodon.android.model.QuoteApproval;
 import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.model.StatusPrivacy;
 import org.joinmastodon.android.model.viewmodel.ListItem;
+import org.joinmastodon.android.ui.ReadLaterActions;
 import org.joinmastodon.android.ui.sheets.ListItemsSheet;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.utils.UiUtils;
@@ -317,8 +319,43 @@ public class FooterStatusDisplayItem extends StatusDisplayItem{
 
 		private boolean onBookmarkLongClick(View v) {
 			if(item.status.preview) return false;
-			if (AccountSessionManager.getInstance().getLoggedInAccounts().size() < 2) return false;
-			UiUtils.pickInteractAs(v.getContext(),
+			boolean readLaterReady = ReadLaterClient.isConfigured();
+			boolean multiAccount = AccountSessionManager.getInstance().getLoggedInAccounts().size() >= 2;
+			if (!readLaterReady) {
+				if (!multiAccount) return false;
+				pickBookmarkAs(v.getContext());
+				return true;
+			}
+			if (!multiAccount) {
+				vibrateForAction(bookmarkBtn, true);
+				ReadLaterActions.saveFromStatus(v.getContext(), item.accountID, item.status, null);
+				return true;
+			}
+			Context ctx = itemView.getContext();
+			String serviceLabel = ReadLaterActions.serviceDisplayName(ctx, GlobalUserPreferences.readLaterService);
+			ListItemsSheet sheet = new ListItemsSheet(ctx);
+			sheet.add(new ListItem<>(
+					ctx.getString(R.string.read_later_send_to, serviceLabel),
+					ReadLaterActions.describeStatusTarget(ctx, item.status),
+					R.drawable.ic_fluent_reading_list_add_24_regular,
+					o -> {
+						sheet.dismiss();
+						ReadLaterActions.saveFromStatus(v.getContext(), item.accountID, item.status, null);
+					}));
+			sheet.add(new ListItem<>(
+					R.string.sk_bookmark_as,
+					0,
+					R.drawable.ic_fluent_bookmark_24_regular,
+					o -> {
+						sheet.dismiss();
+						pickBookmarkAs(v.getContext());
+					}));
+			sheet.show();
+			return true;
+		}
+
+		private void pickBookmarkAs(Context ctx) {
+			UiUtils.pickInteractAs(ctx,
 					item.accountID, item.status,
 					s -> s.bookmarked,
 					(ic, status, consumer) -> ic.setBookmarked(status, true /*, consumer */),
@@ -327,7 +364,6 @@ public class FooterStatusDisplayItem extends StatusDisplayItem{
 					R.string.sk_already_bookmarked,
 					R.drawable.ic_fluent_bookmark_28_regular
 			);
-			return true;
 		}
 
 

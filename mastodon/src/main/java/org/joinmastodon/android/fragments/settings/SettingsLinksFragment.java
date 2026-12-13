@@ -11,16 +11,21 @@ import android.widget.ArrayAdapter;
 import android.widget.TextView;
 
 import org.joinmastodon.android.GlobalUserPreferences;
+import org.joinmastodon.android.GlobalUserPreferences.ReadLaterService;
 import org.joinmastodon.android.R;
+import org.joinmastodon.android.api.ReadLaterClient;
 import org.joinmastodon.android.model.viewmodel.CheckableListItem;
 import org.joinmastodon.android.model.viewmodel.ListItem;
 import org.joinmastodon.android.model.viewmodel.SectionHeaderListItem;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
+import org.joinmastodon.android.ui.ReadLaterActions;
 
 import java.util.List;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import me.grishka.appkit.Nav;
+import okhttp3.HttpUrl;
 
 /**
  * MAMMUT: App-wide link handling settings (browser selection, tracking-parameter stripping,
@@ -35,6 +40,7 @@ public class SettingsLinksFragment extends BaseSettingsFragment<Void>{
 	private ListItem<Void> topLinksWindowItem;
 	private CheckableListItem<Void> topLinksIncludeBoostsItem;
 	private CheckableListItem<Void> topLinksMultiOnlyItem;
+	private ListItem<Void> readLaterItem;
 
 	@Override
 	public void onCreate(Bundle savedInstanceState){
@@ -70,6 +76,12 @@ public class SettingsLinksFragment extends BaseSettingsFragment<Void>{
 			persistToggles();
 		};
 
+		readLaterItem=new ListItem<>(
+				getString(R.string.settings_read_later_row),
+				formatReadLaterSubtitle(),
+				R.drawable.ic_fluent_reading_list_add_24_regular,
+				this::onReadLaterClick);
+
 		updateTopLinksChildrenEnabled();
 
 		onDataLoaded(List.of(
@@ -81,12 +93,47 @@ public class SettingsLinksFragment extends BaseSettingsFragment<Void>{
 				topLinksEnabledItem,
 				topLinksWindowItem,
 				topLinksIncludeBoostsItem,
-				topLinksMultiOnlyItem
+				topLinksMultiOnlyItem,
+
+				new SectionHeaderListItem(R.string.settings_links_section_read_later),
+				readLaterItem
 		));
 	}
 
 	@Override
 	protected void doLoadData(int offset, int count){}
+
+	@Override
+	protected void onShown(){
+		super.onShown();
+		if(readLaterItem!=null){
+			readLaterItem.subtitle=formatReadLaterSubtitle();
+			rebindItem(readLaterItem);
+		}
+	}
+
+	private String formatReadLaterSubtitle(){
+		ReadLaterService svc=GlobalUserPreferences.readLaterService==null
+				? ReadLaterService.OFF
+				: GlobalUserPreferences.readLaterService;
+		if(svc==ReadLaterService.OFF)
+			return getString(R.string.settings_read_later_service_off);
+		String name=ReadLaterActions.serviceDisplayName(getActivity(), svc);
+		if(!ReadLaterClient.isConfigured())
+			return getString(R.string.settings_read_later_summary_needs_setup, name);
+		if(svc!=ReadLaterService.RAINDROP && svc!=ReadLaterService.READWISE){
+			HttpUrl parsed=HttpUrl.parse(GlobalUserPreferences.readLaterServerUrl);
+			if(parsed!=null && !parsed.host().isEmpty())
+				return getString(R.string.settings_read_later_summary_host, name, parsed.host());
+		}
+		return name;
+	}
+
+	private void onReadLaterClick(ListItem<?> item){
+		Bundle args=new Bundle();
+		args.putString("account", accountID);
+		Nav.go(getActivity(), SettingsReadLaterFragment.class, args);
+	}
 
 	private String formatWindowSubtitle(int hours){
 		int normalized=GlobalUserPreferences.normalizeTopLinksWindowHours(hours);

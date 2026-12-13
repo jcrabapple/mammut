@@ -20,6 +20,9 @@ public class LinkCardStatusDisplayItem extends StatusDisplayItem implements Link
 	public boolean elevatedInnerSurface;
 	/** MAMMUT: bypass Mastodon ActivityPub search resolution for known external digest URLs. */
 	public boolean openDirectInBrowser;
+	/** MAMMUT: optional owning Status used by the quick-save read-later button when {@code status} itself is null. */
+	@Nullable
+	public Status readLaterStatus;
 	private final Card card;
 	@Nullable
 	private final Status status;
@@ -59,6 +62,11 @@ public class LinkCardStatusDisplayItem extends StatusDisplayItem implements Link
 	@Override
 	public CardViewModel getCard(){
 		return cardViewModel;
+	}
+
+	@Override
+	public Status getReadLaterStatus(){
+		return status!=null ? status : readLaterStatus;
 	}
 
 	public static class Holder extends LinkCardHolder<LinkCardStatusDisplayItem>{

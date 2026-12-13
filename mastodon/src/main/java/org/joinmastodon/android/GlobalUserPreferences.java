@@ -102,6 +102,17 @@ public class GlobalUserPreferences{
 	public static int topLinksWindowHours=24;
 	public static boolean topLinksIncludeBoosts=true;
 	public static boolean topLinksMultiSharerOnly=false;
+	// MAMMUT: opt-in one-tap Read-Later integration (excluded from settings export)
+	public static ReadLaterService readLaterService=ReadLaterService.OFF;
+	public static String readLaterServerUrl="";
+	public static String readLaterApiToken="";
+	public static String readLaterWallabagClientId="";
+	public static String readLaterWallabagClientSecret="";
+	public static String readLaterWallabagUsername="";
+	public static String readLaterWallabagPassword="";
+	public static String readLaterDefaultTags="";
+	public static boolean readLaterShowCardButton=true;
+	public static boolean readLaterAlsoBookmark=false;
 
 	// MOSHIDON: we changed this to public, because otherwise we can't export the settings
 	public static SharedPreferences getPrefs(){
@@ -201,6 +212,16 @@ public class GlobalUserPreferences{
 		topLinksWindowHours=normalizeTopLinksWindowHours(intOr(prefs, "topLinksWindowHours", 24));
 		topLinksIncludeBoosts=prefs.getBoolean("topLinksIncludeBoosts", true);
 		topLinksMultiSharerOnly=prefs.getBoolean("topLinksMultiSharerOnly", false);
+		readLaterService=enumOr(ReadLaterService.class, prefs.getString("readLaterService", null), ReadLaterService.OFF);
+		readLaterServerUrl=prefs.getString("readLaterServerUrl", "");
+		readLaterApiToken=prefs.getString("readLaterApiToken", "");
+		readLaterWallabagClientId=prefs.getString("readLaterWallabagClientId", "");
+		readLaterWallabagClientSecret=prefs.getString("readLaterWallabagClientSecret", "");
+		readLaterWallabagUsername=prefs.getString("readLaterWallabagUsername", "");
+		readLaterWallabagPassword=prefs.getString("readLaterWallabagPassword", "");
+		readLaterDefaultTags=prefs.getString("readLaterDefaultTags", "");
+		readLaterShowCardButton=prefs.getBoolean("readLaterShowCardButton", true);
+		readLaterAlsoBookmark=prefs.getBoolean("readLaterAlsoBookmark", false);
 
 
 		if(!prefs.getBoolean("perAccountMigrationDone", false)){
@@ -301,6 +322,16 @@ public class GlobalUserPreferences{
 				.putInt("topLinksWindowHours", normalizeTopLinksWindowHours(topLinksWindowHours))
 				.putBoolean("topLinksIncludeBoosts", topLinksIncludeBoosts)
 				.putBoolean("topLinksMultiSharerOnly", topLinksMultiSharerOnly)
+				.putString("readLaterService", (readLaterService==null ? ReadLaterService.OFF : readLaterService).name())
+				.putString("readLaterServerUrl", readLaterServerUrl==null ? "" : readLaterServerUrl)
+				.putString("readLaterApiToken", readLaterApiToken==null ? "" : readLaterApiToken)
+				.putString("readLaterWallabagClientId", readLaterWallabagClientId==null ? "" : readLaterWallabagClientId)
+				.putString("readLaterWallabagClientSecret", readLaterWallabagClientSecret==null ? "" : readLaterWallabagClientSecret)
+				.putString("readLaterWallabagUsername", readLaterWallabagUsername==null ? "" : readLaterWallabagUsername)
+				.putString("readLaterWallabagPassword", readLaterWallabagPassword==null ? "" : readLaterWallabagPassword)
+				.putString("readLaterDefaultTags", readLaterDefaultTags==null ? "" : readLaterDefaultTags)
+				.putBoolean("readLaterShowCardButton", readLaterShowCardButton)
+				.putBoolean("readLaterAlsoBookmark", readLaterAlsoBookmark)
 
 				.apply();
 	}
@@ -370,6 +401,18 @@ public class GlobalUserPreferences{
 		CONCISE,
 		DETAILED,
 		CUSTOM
+	}
+
+	// MAMMUT: opt-in read-later service integration
+	public enum ReadLaterService{
+		OFF,
+		LINKDING,
+		KARAKEEP,
+		LINKWARDEN,
+		WALLABAG,
+		RAINDROP,
+		READWISE,
+		WEBHOOK
 	}
 
 	public enum PreReplySheetType{

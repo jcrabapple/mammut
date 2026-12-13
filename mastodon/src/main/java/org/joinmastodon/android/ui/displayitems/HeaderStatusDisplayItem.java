@@ -24,6 +24,7 @@ import android.widget.Toast;
 import org.joinmastodon.android.E;
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.R;
+import org.joinmastodon.android.api.ReadLaterClient;
 import org.joinmastodon.android.api.requests.statuses.GetStatusSourceText;
 import org.joinmastodon.android.api.requests.statuses.RevokeStatusQuote;
 import org.joinmastodon.android.api.requests.statuses.SetStatusConversationMuted;
@@ -44,6 +45,7 @@ import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.model.StatusPrivacy;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.OutlineProviders;
+import org.joinmastodon.android.ui.ReadLaterActions;
 import org.joinmastodon.android.ui.Snackbar;
 import org.joinmastodon.android.ui.sheets.ComposerVisibilitySheet;
 import org.joinmastodon.android.ui.text.HtmlParser;
@@ -210,6 +212,8 @@ public class HeaderStatusDisplayItem extends StatusDisplayItem{
 					});
 				}else if(id==R.id.bookmark){
 					AccountSessionManager.getInstance().getAccount(item.accountID).getStatusInteractionController().setBookmarked(item.status, !item.status.bookmarked);
+				}else if(id==R.id.send_to_read_later){
+					ReadLaterActions.saveFromStatus(activity, item.accountID, item.status, null);
 				}else if(id==R.id.share){
 					UiUtils.openSystemShareSheet(activity, item.status);
 				}else if(id==R.id.share_as_image){
@@ -401,11 +405,19 @@ public class HeaderStatusDisplayItem extends StatusDisplayItem{
 			MenuItem report=menu.findItem(R.id.report);
 			MenuItem follow=menu.findItem(R.id.follow);
 			MenuItem bookmark=menu.findItem(R.id.bookmark);
+			MenuItem sendToReadLater=menu.findItem(R.id.send_to_read_later);
 			MenuItem pin=menu.findItem(R.id.pin);
 			MenuItem muteConversation=menu.findItem(R.id.mute_conversation);
 			MenuItem removeQuote=menu.findItem(R.id.remove_quote);
 			MenuItem shareAsImage=menu.findItem(R.id.share_as_image);
 			MenuItem saveImage=menu.findItem(R.id.save_image);
+			boolean canSendToReadLater=item.status!=null && !item.status.preview && ReadLaterClient.isConfigured();
+			sendToReadLater.setVisible(canSendToReadLater);
+			if(canSendToReadLater){
+				sendToReadLater.setTitle(item.context.getString(
+						R.string.read_later_send_to,
+						ReadLaterActions.serviceDisplayName(item.context, GlobalUserPreferences.readLaterService)));
+			}
 			if(item.status!=null){
 				Status contentStatus=item.status.getContentStatus();
 				boolean canShareAsImage=!TextUtils.isEmpty(contentStatus.content) || !contentStatus.mediaAttachments.isEmpty();

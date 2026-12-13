@@ -443,6 +443,7 @@ public class TopLinksFragment extends StatusListFragment{
 		heroCard.leadingInsetPx=V.dp(16);
 		heroCard.elevatedInnerSurface=true;
 		heroCard.openDirectInBrowser=true;
+		heroCard.readLaterStatus=g.posts.isEmpty() ? null : g.posts.get(0);
 		displayItems.add(heroCard);
 		cardOf.add(cardId);
 

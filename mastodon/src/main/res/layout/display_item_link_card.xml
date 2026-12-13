@@ -17,6 +17,7 @@
 		android:paddingHorizontal="1dp"
 		android:paddingTop="1dp"
 		android:paddingBottom="16dp"
+		android:clipChildren="false"
 		android:clipToPadding="false"
 		android:maxWidth="400dp">
 		<org.joinmastodon.android.ui.views.FixedAspectRatioImageView
@@ -28,33 +29,61 @@
 			app:aspectRatio="1.7777777778"
 			tools:src="#0f0"/>
 
-		<org.joinmastodon.android.ui.views.HeaderSubtitleLinearLayout
+		<LinearLayout
+			android:id="@+id/meta_row"
 			android:layout_width="match_parent"
-			android:layout_height="20dp"
+			android:layout_height="wrap_content"
 			android:layout_marginHorizontal="16dp"
 			android:layout_marginTop="16dp"
-			android:layout_marginBottom="2dp">
-			<TextView
-				android:id="@+id/domain"
-				android:layout_width="wrap_content"
+			android:layout_marginBottom="2dp"
+			android:orientation="horizontal"
+			android:gravity="center_vertical"
+			android:clipChildren="false"
+			android:clipToPadding="false"
+			android:baselineAligned="false">
+
+			<org.joinmastodon.android.ui.views.HeaderSubtitleLinearLayout
+				android:layout_width="0dp"
 				android:layout_height="20dp"
-				android:textAppearance="@style/m3_body_small"
-				android:textColor="?colorM3OnSurfaceVariant"
-				android:singleLine="true"
-				android:ellipsize="end"
-				android:gravity="center_vertical"
-				tools:text="example.com"/>
-			<TextView
-				android:id="@+id/timestamp"
-				android:layout_width="wrap_content"
-				android:layout_height="20dp"
-				android:textAppearance="@style/m3_body_small"
-				android:textColor="?colorM3OnSurfaceVariant"
-				android:singleLine="true"
-				android:ellipsize="end"
-				android:gravity="center_vertical"
-				tools:text="example.com"/>
-		</org.joinmastodon.android.ui.views.HeaderSubtitleLinearLayout>
+				android:layout_weight="1">
+				<TextView
+					android:id="@+id/domain"
+					android:layout_width="wrap_content"
+					android:layout_height="20dp"
+					android:textAppearance="@style/m3_body_small"
+					android:textColor="?colorM3OnSurfaceVariant"
+					android:singleLine="true"
+					android:ellipsize="end"
+					android:gravity="center_vertical"
+					tools:text="example.com"/>
+				<TextView
+					android:id="@+id/timestamp"
+					android:layout_width="wrap_content"
+					android:layout_height="20dp"
+					android:textAppearance="@style/m3_body_small"
+					android:textColor="?colorM3OnSurfaceVariant"
+					android:singleLine="true"
+					android:ellipsize="end"
+					android:gravity="center_vertical"
+					tools:text="example.com"/>
+			</org.joinmastodon.android.ui.views.HeaderSubtitleLinearLayout>
+
+			<ImageButton
+				android:id="@+id/read_later_btn"
+				android:layout_width="36dp"
+				android:layout_height="36dp"
+				android:layout_marginStart="4dp"
+				android:layout_marginEnd="-8dp"
+				android:layout_marginTop="-8dp"
+				android:layout_marginBottom="-8dp"
+				android:background="?android:selectableItemBackgroundBorderless"
+				android:scaleType="center"
+				android:src="@drawable/ic_fluent_reading_list_add_20_regular"
+				android:tint="?colorM3OnSurfaceVariant"
+				android:contentDescription="@string/read_later_send_generic"
+				android:visibility="gone"
+				tools:visibility="visible"/>
+		</LinearLayout>
 
 		<TextView
 			android:id="@+id/title"
