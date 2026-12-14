@@ -309,6 +309,10 @@
     <string name="sk_settings_hide_interaction">Hide interaction buttons</string>
     <string name="sk_follow_as">Follow from other account</string>
     <string name="sk_followed_as">Followed from %s</string>
+    <string name="sk_follow_requested_as">Follow requested from %s</string>
+    <string name="sk_already_following_as">Already following from %s</string>
+    <string name="sk_follow_already_requested_as">Follow request already sent from %s</string>
+    <string name="sk_cannot_follow_self">You can’t follow yourself</string>
     <string name="sk_settings_hide_fab">Auto-hide Compose button</string>
     <string name="sk_notification_action_replied">Sent reply to %s</string>
     <string name="sk_in_reply">In reply</string>

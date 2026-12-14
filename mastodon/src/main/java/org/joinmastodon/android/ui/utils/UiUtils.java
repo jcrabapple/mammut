@@ -80,6 +80,7 @@ import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.MastodonAPIRequest;
 import org.joinmastodon.android.api.MastodonErrorResponse;
 import org.joinmastodon.android.api.StatusInteractionController;
+import org.joinmastodon.android.api.requests.accounts.GetAccountRelationships;
 import org.joinmastodon.android.api.requests.accounts.RemoveFromFollowers;
 import org.joinmastodon.android.api.requests.accounts.SetAccountBlocked;
 import org.joinmastodon.android.api.requests.accounts.SetAccountFollowed;
@@ -140,6 +141,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -1774,6 +1776,113 @@ public class UiUtils{
 	}
 
 	// MOSHIDON:
+	public static boolean pickFollowAs(@Nullable Activity activity, String accountID, @Nullable Account targetAccount) {
+		if (activity == null || targetAccount == null || AccountSessionManager.getInstance().getLoggedInAccounts().size() <= 1) {
+			return false;
+		}
+		pickAccount(activity, accountID, R.string.sk_follow_as, R.drawable.ic_fluent_person_add_28_regular, session -> {
+			if (session == null || activity.isFinishing() || activity.isDestroyed()) return;
+			lookupAccount(activity, targetAccount, session.getID(), accountID, resolved -> {
+				if (resolved == null || activity.isFinishing() || activity.isDestroyed()) return;
+				if (AccountSessionManager.getInstance().isSelf(session.getID(), resolved)) {
+					Snackbar.showMessage(activity, R.string.sk_cannot_follow_self, Snackbar.DURATION_SHORT);
+					return;
+				}
+				new GetAccountRelationships(Collections.singletonList(resolved.id))
+						.setCallback(new Callback<>() {
+							@Override
+							public void onSuccess(List<Relationship> relationships) {
+								if (activity.isFinishing() || activity.isDestroyed()) return;
+								if (relationships != null && !relationships.isEmpty()) {
+									Relationship rel = relationships.get(0);
+									if (rel.following) {
+										Snackbar.showMessage(activity, activity.getString(R.string.sk_already_following_as, session.getFullUsername()), Snackbar.DURATION_SHORT);
+										return;
+									}
+									if (rel.requested) {
+										Snackbar.showMessage(activity, activity.getString(R.string.sk_follow_already_requested_as, session.getFullUsername()), Snackbar.DURATION_SHORT);
+										return;
+									}
+								}
+								followResolvedAccountAs(activity, session, resolved);
+							}
+
+							@Override
+							public void onError(ErrorResponse error) {
+								if (activity.isFinishing() || activity.isDestroyed()) return;
+								followResolvedAccountAs(activity, session, resolved);
+							}
+						})
+						.wrapProgress(activity, R.string.loading, true)
+						.exec(session.getID());
+			});
+		}, null);
+		return true;
+	}
+
+	private static void followResolvedAccountAs(Activity activity, AccountSession session, Account resolved) {
+		new SetAccountFollowed(resolved.id, true, true, false)
+				.setCallback(new Callback<>() {
+					@Override
+					public void onSuccess(Relationship result) {
+						if (activity.isFinishing() || activity.isDestroyed()) return;
+						if (result.following) {
+							Snackbar.showMessage(activity, activity.getString(R.string.sk_followed_as, session.getFullUsername()), Snackbar.DURATION_SHORT);
+						} else if (result.requested) {
+							Snackbar.showMessage(activity, activity.getString(R.string.sk_follow_requested_as, session.getFullUsername()), Snackbar.DURATION_SHORT);
+						}
+					}
+
+					@Override
+					public void onError(ErrorResponse error) {
+						if (activity.isFinishing() || activity.isDestroyed()) return;
+						error.showToast(activity);
+					}
+				})
+				.wrapProgress(activity, R.string.loading, true)
+				.exec(session.getID());
+	}
+
+	// MOSHIDON:
+	public static boolean pickOpenProfileInAccount(@Nullable Activity activity, String accountID, @Nullable Account targetAccount) {
+		if (activity == null || targetAccount == null || AccountSessionManager.getInstance().getLoggedInAccounts().size() <= 1) {
+			return false;
+		}
+		pickAccount(activity, accountID, R.string.sk_open_with_account, R.drawable.ic_fluent_person_swap_24_regular, session -> {
+			if (session == null || activity.isFinishing() || activity.isDestroyed()) return;
+			lookupAccount(activity, targetAccount, session.getID(), accountID, resolved -> {
+				if (resolved == null || activity.isFinishing() || activity.isDestroyed()) return;
+				Bundle args = new Bundle();
+				args.putString("account", session.getID());
+				args.putParcelable("profileAccount", Parcels.wrap(resolved));
+				Nav.go(activity, ProfileFragment.class, args);
+			});
+		}, null);
+		return true;
+	}
+
+	/** Pure multi-account instance matching policy, extracted for JVM tests without loading UiUtils.<clinit>. */
+	public static final class MultiAccountPolicy {
+		private MultiAccountPolicy() {}
+
+		public static boolean isSameInstanceAccount(@Nullable String sourceAccountID, @Nullable String targetAccountID) {
+			if (sourceAccountID == null || targetAccountID == null) {
+				return false;
+			}
+			int sourceSep = sourceAccountID.indexOf('_');
+			int targetSep = targetAccountID.indexOf('_');
+			if (sourceSep <= 0 || targetSep <= 0 || sourceSep != targetSep) {
+				return false;
+			}
+			return sourceAccountID.regionMatches(true, 0, targetAccountID, 0, sourceSep);
+		}
+	}
+
+	public static boolean isSameInstanceAccount(@Nullable String sourceAccountID, @Nullable String targetAccountID) {
+		return MultiAccountPolicy.isSameInstanceAccount(sourceAccountID, targetAccountID);
+	}
+
+	// MOSHIDON:
 	public static Optional<MastodonAPIRequest<SearchResults>> lookupStatus(Context context, Status queryStatus, String targetAccountID, @Nullable String sourceAccountID, Consumer<Status> resultConsumer) {
 		return lookup(context, queryStatus, targetAccountID, sourceAccountID, GetSearchResults.Type.STATUSES, resultConsumer, results ->
 				!results.statuses.isEmpty() ? Optional.of(results.statuses.get(0)) : Optional.empty()
@@ -1789,7 +1898,7 @@ public class UiUtils{
 
 	// MOSHIDON:
 	public static <T extends Searchable> Optional<MastodonAPIRequest<SearchResults>> lookup(Context context, T query, String targetAccountID, @Nullable String sourceAccountID, @Nullable GetSearchResults.Type type, Consumer<T> resultConsumer, Function<SearchResults, Optional<T>> extractResult) {
-		if (sourceAccountID != null && targetAccountID.startsWith(sourceAccountID.substring(0, sourceAccountID.indexOf('_')))) {
+		if (isSameInstanceAccount(sourceAccountID, targetAccountID)) {
 			resultConsumer.accept(query);
 			return Optional.empty();
 		}

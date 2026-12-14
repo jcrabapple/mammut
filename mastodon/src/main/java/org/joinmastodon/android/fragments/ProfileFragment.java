@@ -372,6 +372,7 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		});
 
 		actionButton.setOnClickListener(this::onActionButtonClick);
+		actionButton.setOnLongClickListener(this::onActionButtonLongClick);
 		avatar.setOnClickListener(this::onAvatarClick);
 		cover.setOnClickListener(this::onCoverClick);
 		refreshLayout.setOnRefreshListener(this);
@@ -956,6 +957,9 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 			return;
 		inflater.inflate(isOwnProfile ? R.menu.profile_own : R.menu.profile, menu);
 		menu.findItem(R.id.share).setTitle(R.string.share_user);
+		MenuItem openWithAccount=menu.findItem(R.id.open_with_account);
+		if(openWithAccount!=null)
+			openWithAccount.setVisible(AccountSessionManager.getInstance().getLoggedInAccounts().size()>1);
 		if(isOwnProfile)
 			return;
 
@@ -1004,6 +1008,8 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 			Nav.go(getActivity(), ReportReasonChoiceFragment.class, args);
 		}else if(id==R.id.open_in_browser){
 			UiUtils.launchWebBrowser(getActivity(), account.url);
+		}else if(id==R.id.open_with_account){
+			UiUtils.pickOpenProfileInAccount(getActivity(), accountID, account);
 		}else if(id==R.id.block_domain){
 			UiUtils.confirmToggleBlockDomain(getActivity(), accountID, account, relationship.domainBlocking, ()->{
 				relationship.domainBlocking=!relationship.domainBlocking;
@@ -1259,6 +1265,12 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		}else{
 			UiUtils.performAccountAction(getActivity(), account, accountID, relationship, actionButton, this::setActionProgressVisible, this::updateRelationship);
 		}
+	}
+
+	private boolean onActionButtonLongClick(View v){
+		if(isOwnProfile || isInEditMode || account==null)
+			return false;
+		return UiUtils.pickFollowAs(getActivity(), accountID, account);
 	}
 
 	private void setActionProgressVisible(boolean visible){

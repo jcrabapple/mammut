@@ -100,6 +100,7 @@ public class AccountViewHolder extends BindableViewHolder<AccountViewModel> impl
 		avatar.setClipToOutline(true);
 
 		button.setOnClickListener(this::onButtonClick);
+		button.setOnLongClickListener(this::onButtonLongClick);
 
 		contextMenu=new PopupMenu(fragment.getActivity(), menuAnchor);
 		contextMenu.inflate(R.menu.profile);
@@ -224,6 +225,14 @@ public class AccountViewHolder extends BindableViewHolder<AccountViewModel> impl
 		});
 	}
 
+	private boolean onButtonLongClick(View v){
+		if(accessoryType!=AccessoryType.BUTTON || relationships==null || item==null || item.account==null)
+			return false;
+		if(AccountSessionManager.getInstance().isSelf(accountID, item.account))
+			return false;
+		return UiUtils.pickFollowAs((Activity) v.getContext(), accountID, item.account);
+	}
+
 	public void setActionProgressVisible(boolean visible){
 		if(visible)
 			actionProgress.setIndeterminateTintList(button.getTextColors());
@@ -255,6 +264,8 @@ public class AccountViewHolder extends BindableViewHolder<AccountViewModel> impl
 			Nav.go(fragment.getActivity(), ReportReasonChoiceFragment.class, args);
 		}else if(id==R.id.open_in_browser){
 			UiUtils.launchWebBrowser(fragment.getActivity(), account.url);
+		}else if(id==R.id.open_with_account){
+			UiUtils.pickOpenProfileInAccount(fragment.getActivity(), accountID, account);
 		}else if(id==R.id.block_domain){
 			UiUtils.confirmToggleBlockDomain(fragment.getActivity(), accountID, account, relationship.domainBlocking, ()->{
 				relationship.domainBlocking=!relationship.domainBlocking;
@@ -352,6 +363,9 @@ public class AccountViewHolder extends BindableViewHolder<AccountViewModel> impl
 		Account account=item.account;
 
 		menu.findItem(R.id.share).setTitle(R.string.share_user);
+		MenuItem openWithAccount=menu.findItem(R.id.open_with_account);
+		if(openWithAccount!=null)
+			openWithAccount.setVisible(AccountSessionManager.getInstance().getLoggedInAccounts().size()>1);
 		menu.findItem(R.id.mute).setTitle(fragment.getString(relationship.muting ? R.string.unmute_user : R.string.mute_user, account.getDisplayUsername()));
 		menu.findItem(R.id.block).setTitle(fragment.getString(relationship.blocking ? R.string.unblock_user : R.string.block_user, account.getDisplayUsername()));
 		menu.findItem(R.id.report).setTitle(fragment.getString(R.string.report_user, account.getDisplayUsername()));
