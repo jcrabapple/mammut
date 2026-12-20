@@ -102,7 +102,10 @@ public class TextStatusDisplayItem extends StatusDisplayItem{
 			float textCollapsedHeight=activity.getResources().getDimension(R.dimen.text_collapsed_height);
 			collapseParams=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) textCollapsedHeight);
 			wrapParams=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-			readMore.setOnClickListener(v -> item.callbacks.onToggleExpanded(item.status, getItemID()));
+			readMore.setOnClickListener(v -> {
+				if(item!=null)
+					item.callbacks.onToggleExpanded(Holder.this);
+			});
 		}
 
 		@Override
@@ -124,31 +127,43 @@ public class TextStatusDisplayItem extends StatusDisplayItem{
 			updateTranslation(false);
 
 			// MAMMUT: phase 2 port from upstream master
-			readMore.setText(item.status.textExpanded ? R.string.sk_collapse : R.string.sk_expand);
-
 			if(!GlobalUserPreferences.collapseLongPosts){
 				textScrollView.setLayoutParams(wrapParams);
 				readMore.setVisibility(View.GONE);
+				return;
 			}
+
+			Status contentStatus=item.status.getContentStatus();
 
 			// incredibly ugly workaround for https://github.com/sk22/megalodon/issues/520
 			// attempts to use OnPreDrawListener, OnGlobalLayoutListener and .post have failed -
 			// the view didn't want to reliably update after calling .setVisibility etc :(
-			int width=parent.getWidth()!=0 ? parent.getWidth() : item.fullWidth ? 4096 : 3072;
-
-			text.measure(
-					View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-					View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-
-			if(GlobalUserPreferences.collapseLongPosts && !item.status.textExpandable){
+			if(!contentStatus.textExpandable){
+				int width=parent.getWidth()!=0 ? parent.getWidth() : item.fullWidth ? 4096 : 3072;
+				int measureWidth=Math.max(1, width-itemView.getPaddingLeft()-itemView.getPaddingRight());
+				text.measure(
+						View.MeasureSpec.makeMeasureSpec(measureWidth, View.MeasureSpec.EXACTLY),
+						View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
 				boolean tooBig=text.getMeasuredHeight()>textMaxHeight;
-				boolean expandable=tooBig && TextUtils.isEmpty(item.status.spoilerText);
+				boolean expandable=tooBig && TextUtils.isEmpty(contentStatus.spoilerText);
 				item.callbacks.onEnableExpandable(Holder.this, expandable);
 			}
 
-			boolean expandButtonShown=item.status.textExpandable && !item.status.textExpanded;
-			readMore.setVisibility(expandButtonShown ? View.VISIBLE : View.GONE);
-			textScrollView.setLayoutParams(item.status.textExpandable && !item.status.textExpanded ? collapseParams : wrapParams);
+			applyExpandedState(contentStatus);
+		}
+
+		public void applyExpandedState(){
+			if(item!=null && item.status!=null)
+				applyExpandedState(item.status.getContentStatus());
+		}
+
+		private void applyExpandedState(Status contentStatus){
+			readMore.setText(contentStatus.textExpanded ? R.string.sk_collapse : R.string.sk_expand);
+			boolean collapsed=GlobalUserPreferences.collapseLongPosts && contentStatus.textExpandable && !contentStatus.textExpanded;
+			readMore.setVisibility(collapsed ? View.VISIBLE : View.GONE);
+			textScrollView.setLayoutParams(collapsed ? collapseParams : wrapParams);
+			if(!collapsed)
+				textScrollView.scrollTo(0, 0);
 		}
 
 		@Override

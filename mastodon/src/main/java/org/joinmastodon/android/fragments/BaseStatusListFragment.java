@@ -198,10 +198,15 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	}
 
 
+	private static final Object EXPAND_TOGGLE_PAYLOAD=new Object();
+
 	// MAMMUT: phase 2 port from upstream master — collapsible long posts
 	@Override
 	public void onEnableExpandable(TextStatusDisplayItem.Holder holder, boolean expandable){
-		Status s=holder.getItem().status;
+		TextStatusDisplayItem item=holder.getItem();
+		if(item==null || item.status==null)
+			return;
+		Status s=item.status.getContentStatus();
 		if(s.textExpandable!=expandable && list!=null)
 			s.textExpandable=expandable;
 	}
@@ -209,8 +214,40 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	// MAMMUT: phase 2 port from upstream master
 	@Override
 	public void onToggleExpanded(Status status, String itemID){
-		status.textExpanded=!status.textExpanded;
-		notifyItemChangedWithinStatus(itemID, TextStatusDisplayItem.class);
+		if(status==null)
+			return;
+		Status contentStatus=status.getContentStatus();
+		contentStatus.textExpanded=!contentStatus.textExpanded;
+		if(itemID!=null)
+			notifyItemChangedWithinStatus(itemID, TextStatusDisplayItem.class);
+	}
+
+	@Override
+	public void onToggleExpanded(TextStatusDisplayItem.Holder holder){
+		TextStatusDisplayItem item=holder.getItem();
+		if(item==null || item.status==null)
+			return;
+		Status contentStatus=item.status.getContentStatus();
+		contentStatus.textExpanded=!contentStatus.textExpanded;
+		holder.applyExpandedState();
+		int index=findDisplayItemIndex(displayItems, item);
+		if(index>=0){
+			adapter.notifyItemChanged(index, EXPAND_TOGGLE_PAYLOAD);
+		}else if(item.parentID!=null){
+			notifyItemChangedWithinStatus(item.parentID, TextStatusDisplayItem.class);
+		}
+		if(list!=null)
+			list.invalidateItemDecorations();
+	}
+
+	static int findDisplayItemIndex(List<StatusDisplayItem> items, StatusDisplayItem target){
+		if(items==null || target==null)
+			return -1;
+		for(int i=0; i<items.size(); i++){
+			if(items.get(i)==target)
+				return i;
+		}
+		return -1;
 	}
 
 	// MAMMUT: phase 2 port from upstream master — notifies only items of the given type within one status' block

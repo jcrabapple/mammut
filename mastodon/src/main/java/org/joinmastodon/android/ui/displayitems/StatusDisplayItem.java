@@ -3,15 +3,20 @@ package org.joinmastodon.android.ui.displayitems;
 import android.app.Activity;
 import android.app.Fragment;
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.os.Bundle;
 import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
 
+import androidx.annotation.Nullable;
+
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.FediScrobbleClient;
 import org.joinmastodon.android.fragments.BaseStatusListFragment;
+import org.joinmastodon.android.fragments.ProfileFragment;
 import org.joinmastodon.android.fragments.ThreadFragment;
 import org.joinmastodon.android.model.Account;
 import org.joinmastodon.android.model.Attachment;
@@ -29,6 +34,7 @@ import org.joinmastodon.android.ui.text.HtmlParser;
 import org.joinmastodon.android.ui.utils.MediaAttachmentViewController;
 import org.joinmastodon.android.ui.viewholders.AccountViewHolder;
 import org.joinmastodon.android.utils.TypedObjectPool;
+import org.parceler.Parcels;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,6 +42,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
+import me.grishka.appkit.Nav;
 import me.grishka.appkit.imageloader.requests.ImageLoaderRequest;
 import me.grishka.appkit.utils.BindableViewHolder;
 import me.grishka.appkit.utils.V;
@@ -161,8 +168,9 @@ public abstract class StatusDisplayItem{
 		boolean hideCounts=!GlobalUserPreferences.showInteractionCounts;
 		if((flags & FLAG_NO_HEADER)==0){
 			if(status.reblog!=null){
+				View.OnClickListener boosterClick=buildAccountProfileClickListener(accountID, status.account, context);
 				// MOSHIDON: this is for the avatar icons in the reblog line
-				items.add(new ReblogOrReplyLineCustomStatusDisplayItem(parentID, callbacks, context, context.getString(R.string.user_boosted, status.account.getDisplayName()), status.account.emojis, R.drawable.ic_repeat_wght700_20px, null, null, context.getString(R.string.user_boosted, status.account.displayName), status.account));
+				items.add(new ReblogOrReplyLineCustomStatusDisplayItem(parentID, callbacks, context, context.getString(R.string.user_boosted, status.account.getDisplayName()), status.account.emojis, R.drawable.ic_repeat_wght700_20px, null, boosterClick, context.getString(R.string.user_boosted, status.account.displayName), status.account));
 			}else if(status.inReplyToAccountId!=null && knownAccounts.containsKey(status.inReplyToAccountId) && (flags & FLAG_NO_IN_REPLY_TO)==0){
 				Account account=Objects.requireNonNull(knownAccounts.get(status.inReplyToAccountId));
 				// MOSHIDON: this is for the avatar icons in the reply line
@@ -326,6 +334,36 @@ public abstract class StatusDisplayItem{
 		items.add(new PollFooterStatusDisplayItem(parentID, callbacks, context, poll, status));
 	}
 
+	@Nullable
+	static View.OnClickListener buildAccountProfileClickListener(String accountID, @Nullable Account account, @Nullable Context fallbackContext){
+		if(account==null)
+			return null;
+		return v->{
+			Activity activity=unwrapActivity(v!=null ? v.getContext() : null);
+			if(activity==null)
+				activity=unwrapActivity(fallbackContext);
+			if(activity==null)
+				return;
+			Bundle args=new Bundle();
+			args.putString("account", accountID);
+			args.putParcelable("profileAccount", Parcels.wrap(account));
+			Nav.go(activity, ProfileFragment.class, args);
+		};
+	}
+
+	@Nullable
+	static Activity unwrapActivity(@Nullable Context ctx){
+		while(ctx!=null){
+			if(ctx instanceof Activity activity)
+				return activity;
+			if(ctx instanceof ContextWrapper wrapper)
+				ctx=wrapper.getBaseContext();
+			else
+				return null;
+		}
+		return null;
+	}
+
 	public enum Type{
 		HEADER,
 		REBLOG_OR_REPLY_LINE,
@@ -431,6 +469,11 @@ public abstract class StatusDisplayItem{
 		// MAMMUT: phase 2 port from upstream master — collapsible long posts
 		default void onEnableExpandable(TextStatusDisplayItem.Holder holder, boolean expandable) {}
 		default void onToggleExpanded(Status status, String itemID) {}
+		default void onToggleExpanded(TextStatusDisplayItem.Holder holder) {
+			TextStatusDisplayItem item=holder.getItem();
+			if(item!=null)
+				onToggleExpanded(item.status, holder.getItemID());
+		}
 		void onItemClick(String parentID);
 		void onItemClick(String parentID, boolean quote);
 		boolean isItemEnabled(StatusDisplayItem item);
