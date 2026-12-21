@@ -63,7 +63,7 @@
 				android:layout_gravity="center"
 				android:scaleType="center"
 				android:importantForAccessibility="no"
-				android:tint="@color/mammut_on_brand_fab"
+				android:tint="?colorM3OnPrimary"
 				android:src="@drawable/ic_nav_lines_24"/>
 
 			<ImageView
@@ -74,7 +74,7 @@
 				android:scaleType="center"
 				android:importantForAccessibility="no"
 				android:alpha="0"
-				android:tint="@color/mammut_on_brand_fab"
+				android:tint="?colorM3OnPrimary"
 				android:src="@drawable/ic_nav_close_24"/>
 
 		</FrameLayout>
