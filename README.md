@@ -29,18 +29,28 @@ at all, and a donation matters more than a star on any fork:
 - **Catch up** is a bounded view of what you have not seen: posts since your last catch-up, capped at
   24 hours and 200 posts, grouped by author in readable cards, with an honest ending. No infinite
   scroll, no streaks, no claim that you saw everything.
+- **Top links** (opt-in, in **Links** or **Timeline & reading** settings) adds a digest to the Home
+  menu that groups external articles shared by people you follow over a configurable time window,
+  putting links shared by multiple people first with everyone's commentary stacked beneath each link,
+  with toggles for boosted links and 2+ sharers only.
 - **Reading Room** turns a conversation into something you can read: a factual count of posts and
   people, side-branch markers, and an **Unroll** mode that lays a self-thread out in order without
   pretending a conversation is one column.
 - **Inline image descriptions**, off by default, for timelines where alt text matters.
+- **Followed hashtag indicators** show which followed hashtag brought a post into your Home timeline.
+- **FediScrobble** (opt-in, in **Appearance → FediScrobble**) shows live *Listening now* / *Last
+  played* pills on profiles and *Listening to* pills on posts published while listening to music,
+  with privacy controls for followed accounts only, verified `rel="me"` links, cover artwork, and
+  custom FediScrobble instances.
 
 ### Translation
 
 - **Mammut Translate** makes post translation work on any server. When your instance has no
   translator of its own, or its translate call fails, Mammut falls back to a built-in open-source
   LibreTranslate service hosted by the maintainer, so no third-party cloud and no API key are
-  involved. Your server's own translator is still tried first. In Display settings you can point
-  Mammut at your own LibreTranslate instance or turn the fallback off.
+  involved, and runs a clean-prose language detection pre-pass for untagged or mistagged posts. Your
+  server's own translator is still tried first. In **Translation** settings you can point Mammut at
+  your own LibreTranslate instance or turn the fallback off.
 
 ### Writing
 
@@ -52,15 +62,23 @@ at all, and a donation matters more than a star on any fork:
 - **The Caption Track**: attaching a photo fills its description from the file's own metadata (EXIF,
   XMP, IPTC) and shows an editable field under each image, so alt text is part of writing instead of a
   modal chore.
+- **Optional AI alt text generation** (in **Media & captions** settings): connect any
+  OpenAI-compatible vision endpoint (OpenAI, OpenRouter, or a self-hosted HTTPS proxy) with model
+  discovery, prompt presets (Default, Concise, Detailed) or a custom prompt, and on-demand
+  generation in the composer. API keys stay on-device and are excluded from settings backups.
 - **Undo** for a few seconds after posting.
 
-### Sharing
+### Sharing and saving
 
 - **Share a post as an image**: one action in a post's menu renders it as a 1080 px card — text with
   its custom emoji, links and mentions, its media, a quoted post, poll results with percentages, and
   the post's own content warning — then hands the PNG to the system share sheet, or saves it to
   `Pictures/Mammut`. Media the author marked sensitive is blurred in the file itself, so sharing a
   post can never quietly reveal what the timeline was hiding.
+- **Send links to read-later** (opt-in, in **Links** settings): one-tap saving of links or posts to
+  Linkding, Karakeep, Linkwarden, Wallabag, Raindrop.io, Readwise Reader, or a custom HTTPS webhook
+  from a quick-save button on link preview cards, long-pressing Bookmark, or the post menu, with
+  optional default tags and connection testing.
 
 ### Finding
 
@@ -73,19 +91,25 @@ at all, and a donation matters more than a star on any fork:
 
 - **FAB navigation**: one floating button holding Home, Local, Federated, Notifications, Explore,
   Profile, Compose, Drafts and Settings, with the destination title in the app bar and a live unread
-  chip beside it.
+  chip beside it. Supports left-side placement in **Appearance** settings and follows the active
+  light/dark theme and color palette.
 - **Mammut palette** by default and first in the theme list, alongside the palettes Moshidon ships,
   including Tokyo Night.
-- **Full-width posts**, an optional layout in the display settings where post text, media and actions
-  start at the edge of the timeline instead of lining up after the avatar.
+- **Full-width posts**, an optional layout in **Timeline & reading** settings where post text, media
+  and actions start at the edge of the timeline instead of lining up after the avatar.
 - Custom post-action icons and a launcher icon of its own.
-- **Four bundled typefaces**, in Display settings: Inter, Source Sans 3, Literata and Atkinson
-  Hyperlegible, each shown in its own face. System stays the default. Code spans keep monospace;
-  Atkinson Hyperlegible covers Latin only, so other scripts fall back to the system face per glyph.
+- **Four bundled typefaces**, in **Appearance** settings: Inter, Source Sans 3, Literata and
+  Atkinson Hyperlegible, each shown in its own face. System stays the default. Code spans keep
+  monospace; Atkinson Hyperlegible covers Latin only, so other scripts fall back to the system face
+  per glyph.
 
 ### Under the hood
 
 - **UnifiedPush** support (for example through ntfy), so notifications do not depend on Google.
+- **In-app GitHub updates** (on GitHub releases): checks for new releases, notifies you with release
+  notes, and installs updates in one tap.
+- **Mastodon 5.0 compatibility**, including updated push VAPID handling, OAuth signup, default
+  content warnings, and server filters.
 - GPL-3.0, like upstream, with the complete source for every released build in this repository.
 
 Everything else Moshidon offers is still here: multiple accounts, crossposting, lists, filters, post
