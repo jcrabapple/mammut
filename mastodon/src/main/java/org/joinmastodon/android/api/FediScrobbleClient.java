@@ -39,6 +39,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -73,7 +74,7 @@ public class FediScrobbleClient{
 	private static final long HISTORICAL_AT_CACHE_TTL_MS=60L*60L*1000L;
 	private static final long ORIGIN_BACKOFF_MS=60_000L;
 	private static final long FOLLOWING_CACHE_TTL_MS=5L*60L*1000L;
-	private static final int MAX_CACHE_ENTRIES=2000;
+	static final int MAX_CACHE_ENTRIES=2000;
 
 	private static final MediaType JSON_MEDIA_TYPE=MediaType.parse("application/json; charset=utf-8");
 
@@ -97,6 +98,7 @@ public class FediScrobbleClient{
 			Pattern.CASE_INSENSITIVE
 	);
 	private static final Pattern HTML_TAG_RE=Pattern.compile("<[^>]+>");
+	private static final Pattern WHITESPACE_RE=Pattern.compile("\\s+");
 
 	private static volatile OkHttpClient shortTimeoutClient;
 	private static volatile Handler mainHandler;
@@ -114,6 +116,15 @@ public class FediScrobbleClient{
 			return size()>256;
 		}
 	};
+	private static final ProfileTarget NEGATIVE_DISCOVERY_SENTINEL=new ProfileTarget("", "", false, "");
+	private static final LinkedHashMap<DiscoveryCacheKey, ProfileTarget> DISCOVERY_CACHE=new LinkedHashMap<>(128, 0.75f, true){
+		@Override
+		protected boolean removeEldestEntry(Map.Entry<DiscoveryCacheKey, ProfileTarget> eldest){
+			return size()>MAX_CACHE_ENTRIES;
+		}
+	};
+	private static final AtomicLong DISCOVERY_COMPUTE_COUNT=new AtomicLong();
+	private static final AtomicLong JSOUP_PARSE_COUNT=new AtomicLong();
 	private static final ConcurrentHashMap<String, Long> ORIGIN_BACKOFF_UNTIL=new ConcurrentHashMap<>();
 
 	private static final Object BATCH_LOCK=new Object();
@@ -136,6 +147,52 @@ public class FediScrobbleClient{
 		CacheEntry(@Nullable T value, long expiresAtMs){
 			this.value=value;
 			this.expiresAtMs=expiresAtMs;
+		}
+	}
+
+	private static final class DiscoveryCacheKey{
+		@Nullable
+		final String accountId;
+		@Nullable
+		final String normalizedOrigin;
+		final boolean requireVerified;
+		final long contentHash1;
+		final long contentHash2;
+		final int contentLength;
+		final int hashCode;
+
+		DiscoveryCacheKey(@Nullable String accountId, @Nullable String normalizedOrigin, boolean requireVerified,
+						  long contentHash1, long contentHash2, int contentLength){
+			this.accountId=accountId;
+			this.normalizedOrigin=normalizedOrigin;
+			this.requireVerified=requireVerified;
+			this.contentHash1=contentHash1;
+			this.contentHash2=contentHash2;
+			this.contentLength=contentLength;
+			int h=Objects.hashCode(accountId);
+			h=31*h+Objects.hashCode(normalizedOrigin);
+			h=31*h+(requireVerified ? 1231 : 1237);
+			h=31*h+Long.hashCode(contentHash1);
+			h=31*h+Long.hashCode(contentHash2);
+			h=31*h+contentLength;
+			this.hashCode=h;
+		}
+
+		@Override
+		public boolean equals(Object o){
+			if(this==o) return true;
+			if(!(o instanceof DiscoveryCacheKey that)) return false;
+			return requireVerified==that.requireVerified
+					&& contentHash1==that.contentHash1
+					&& contentHash2==that.contentHash2
+					&& contentLength==that.contentLength
+					&& Objects.equals(accountId, that.accountId)
+					&& Objects.equals(normalizedOrigin, that.normalizedOrigin);
+		}
+
+		@Override
+		public int hashCode(){
+			return hashCode;
 		}
 	}
 
@@ -348,8 +405,28 @@ public class FediScrobbleClient{
 		synchronized(CACHE_LOCK){
 			AT_CACHE.clear();
 			NOW_PLAYING_CACHE.clear();
+			DISCOVERY_CACHE.clear();
 		}
 		ORIGIN_BACKOFF_UNTIL.clear();
+	}
+
+	static int getDiscoveryCacheSize(){
+		synchronized(CACHE_LOCK){
+			return DISCOVERY_CACHE.size();
+		}
+	}
+
+	static long getDiscoveryComputeCount(){
+		return DISCOVERY_COMPUTE_COUNT.get();
+	}
+
+	static long getJsoupParseCount(){
+		return JSOUP_PARSE_COUNT.get();
+	}
+
+	static void resetDiscoveryStatsForTest(){
+		DISCOVERY_COMPUTE_COUNT.set(0L);
+		JSOUP_PARSE_COUNT.set(0L);
 	}
 
 	private static boolean isOriginBackedOff(String origin){
@@ -436,8 +513,110 @@ public class FediScrobbleClient{
 	public static ProfileTarget discoverProfileTarget(@Nullable Account account, @Nullable String configuredOrigin, boolean requireVerified){
 		if(account==null)
 			return null;
-		String customHost=null;
 		String normConfigured=normalizeOrigin(configuredOrigin);
+		DiscoveryCacheKey cacheKey=buildDiscoveryCacheKey(account, normConfigured, requireVerified);
+		ProfileTarget cached;
+		synchronized(CACHE_LOCK){
+			cached=DISCOVERY_CACHE.get(cacheKey);
+		}
+		if(cached!=null)
+			return cached==NEGATIVE_DISCOVERY_SENTINEL ? null : cached;
+
+		DISCOVERY_COMPUTE_COUNT.incrementAndGet();
+		ProfileTarget computed=computeProfileTarget(account, normConfigured, requireVerified);
+		synchronized(CACHE_LOCK){
+			DISCOVERY_CACHE.put(cacheKey, computed!=null ? computed : NEGATIVE_DISCOVERY_SENTINEL);
+		}
+		return computed;
+	}
+
+	private static DiscoveryCacheKey buildDiscoveryCacheKey(Account account, @Nullable String normConfigured, boolean requireVerified){
+		String accountId=(account.id!=null && !account.id.isEmpty()) ? account.id : null;
+		long h1=0xcbf29ce484222325L; // FNV-1a 64-bit offset basis
+		long h2=0x9e3779b97f4a7c15L; // Golden ratio seed for independent second 64-bit lane
+		int totalLen=0;
+
+		if(account.note!=null){
+			int noteLen=account.note.length();
+			totalLen+=noteLen;
+			h1=mixLong(h1, noteLen, 0x100000001b3L);
+			h2=mixLong(h2, noteLen ^ 0x11L, 0xbf58476d1ce4e5b9L);
+			for(int i=0; i<noteLen; i++){
+				char c=account.note.charAt(i);
+				h1=(h1 ^ c)*0x100000001b3L;
+				h2=(h2*31L+c) ^ (h2 >>> 27);
+			}
+		}else{
+			h1=mixLong(h1, -1L, 0x100000001b3L);
+			h2=mixLong(h2, -1L, 0xbf58476d1ce4e5b9L);
+		}
+
+		int fieldCount=account.fields!=null ? account.fields.size() : 0;
+		h1=mixLong(h1, fieldCount, 0x100000001b3L);
+		h2=mixLong(h2, fieldCount ^ 0x22L, 0xbf58476d1ce4e5b9L);
+		if(fieldCount>0){
+			for(AccountField field:account.fields){
+				if(field==null){
+					h1=mixLong(h1, -2L, 0x100000001b3L);
+					h2=mixLong(h2, -2L, 0xbf58476d1ce4e5b9L);
+					continue;
+				}
+				if(field.name!=null){
+					int len=field.name.length();
+					totalLen+=len;
+					h1=mixLong(h1, len, 0x100000001b3L);
+					h2=mixLong(h2, len ^ 0x33L, 0xbf58476d1ce4e5b9L);
+					for(int i=0; i<len; i++){
+						char c=field.name.charAt(i);
+						h1=(h1 ^ c)*0x100000001b3L;
+						h2=(h2*31L+c) ^ (h2 >>> 27);
+					}
+				}else{
+					h1=mixLong(h1, -3L, 0x100000001b3L);
+					h2=mixLong(h2, -3L, 0xbf58476d1ce4e5b9L);
+				}
+
+				if(field.value!=null){
+					int len=field.value.length();
+					totalLen+=len;
+					h1=mixLong(h1, len, 0x100000001b3L);
+					h2=mixLong(h2, len ^ 0x44L, 0xbf58476d1ce4e5b9L);
+					for(int i=0; i<len; i++){
+						char c=field.value.charAt(i);
+						h1=(h1 ^ c)*0x100000001b3L;
+						h2=(h2*31L+c) ^ (h2 >>> 27);
+					}
+				}else{
+					h1=mixLong(h1, -4L, 0x100000001b3L);
+					h2=mixLong(h2, -4L, 0xbf58476d1ce4e5b9L);
+				}
+
+				if(field.verifiedAt!=null){
+					long sec=field.verifiedAt.getEpochSecond();
+					int nano=field.verifiedAt.getNano();
+					h1=mixLong(h1, 1L, 0x100000001b3L);
+					h1=mixLong(h1, sec, 0x100000001b3L);
+					h1=mixLong(h1, nano, 0x100000001b3L);
+					h2=mixLong(h2, sec ^ 0x55L, 0xbf58476d1ce4e5b9L);
+					h2=mixLong(h2, nano ^ 0x66L, 0xbf58476d1ce4e5b9L);
+				}else{
+					h1=mixLong(h1, 0L, 0x100000001b3L);
+					h2=mixLong(h2, -5L, 0xbf58476d1ce4e5b9L);
+				}
+			}
+		}
+
+		return new DiscoveryCacheKey(accountId, normConfigured, requireVerified, h1, h2, totalLen);
+	}
+
+	private static long mixLong(long state, long value, long prime){
+		state=(state ^ value)*prime;
+		return state ^ (state >>> 32);
+	}
+
+	@Nullable
+	private static ProfileTarget computeProfileTarget(Account account, @Nullable String normConfigured, boolean requireVerified){
+		String customHost=null;
 		if(normConfigured!=null){
 			HttpUrl parsed=HttpUrl.parse(normConfigured);
 			if(parsed!=null)
@@ -527,7 +706,8 @@ public class FediScrobbleClient{
 	private static String extractImmediatePrecedingClause(String htmlBeforeLink){
 		String[] parts=BIO_CLAUSE_BOUNDARY_RE.split(htmlBeforeLink, -1);
 		String tail=parts.length>0 ? parts[parts.length-1] : "";
-		String stripped=HTML_TAG_RE.matcher(tail).replaceAll(" ").replace("&nbsp;", " ").replaceAll("\\s+", " ").trim();
+		String withoutTags=HTML_TAG_RE.matcher(tail).replaceAll(" ").replace("&nbsp;", " ");
+		String stripped=WHITESPACE_RE.matcher(withoutTags).replaceAll(" ").trim();
 		if(stripped.length()>70)
 			stripped=stripped.substring(stripped.length()-70);
 		return stripped;
@@ -535,12 +715,15 @@ public class FediScrobbleClient{
 
 	@Nullable
 	static String extractFirstUrl(String htmlOrText){
-		Document doc=Jsoup.parseBodyFragment(htmlOrText);
-		Element link=doc.selectFirst("a[href]");
-		if(link!=null){
-			String href=link.attr("href").trim();
-			if(!href.isEmpty())
-				return href;
+		if(htmlOrText.indexOf('<')>=0){
+			JSOUP_PARSE_COUNT.incrementAndGet();
+			Document doc=Jsoup.parseBodyFragment(htmlOrText);
+			Element link=doc.selectFirst("a[href]");
+			if(link!=null){
+				String href=link.attr("href").trim();
+				if(!href.isEmpty())
+					return href;
+			}
 		}
 		Matcher m=BARE_HTTPS_URL.matcher(htmlOrText);
 		return m.find() ? m.group() : null;
