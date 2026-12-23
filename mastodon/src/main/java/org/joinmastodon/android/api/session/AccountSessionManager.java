@@ -47,6 +47,7 @@ import org.joinmastodon.android.api.requests.instance.GetCustomEmojis;
 import org.joinmastodon.android.api.requests.instance.GetInstanceV1;
 import org.joinmastodon.android.api.requests.instance.GetInstanceV2;
 import org.joinmastodon.android.api.requests.oauth.CreateOAuthApp;
+import org.joinmastodon.android.api.requests.oauth.OAuthAuthorizeUrl;
 import org.joinmastodon.android.events.AccountLoggedOutEvent;
 import org.joinmastodon.android.events.EmojiUpdatedEvent;
 import org.joinmastodon.android.model.Account;
@@ -99,6 +100,8 @@ public class AccountSessionManager{
 	private Instance authenticatingInstance;
 	private Application authenticatingApp;
 	private boolean authenticatingForSignup;
+	private String authenticatingState;
+	private String authenticatingCodeVerifier;
 	private String lastActiveAccountID;
 	private SharedPreferences prefs;
 	private boolean loadedInstances;
@@ -268,6 +271,7 @@ public class AccountSessionManager{
 	}
 
 	private void authenticateInternal(Activity activity, Instance instance, boolean isSignup, @Nullable String inviteCode){
+		clearAuthenticatingSession();
 		authenticatingInstance=instance;
 		authenticatingForSignup=isSignup;
 		new CreateOAuthApp()
@@ -279,6 +283,7 @@ public class AccountSessionManager{
 
 					@Override
 					public void onError(ErrorResponse error){
+						clearAuthenticatingSession();
 						error.showToast(activity);
 					}
 				})
@@ -291,11 +296,18 @@ public class AccountSessionManager{
 	}
 
 	public void authenticate(Activity activity, Instance instance, Application clientApp, boolean isSignup, @Nullable String inviteCode){
+		clearAuthenticatingSession();
+		String state=OAuthAuthorizeUrl.generateRandomToken();
+		String codeVerifier=OAuthAuthorizeUrl.generateRandomToken();
+		String codeChallenge=OAuthAuthorizeUrl.deriveCodeChallenge(codeVerifier);
+		Uri uri=Uri.parse(OAuthAuthorizeUrl.build(
+				instance.getDomain(), clientApp.clientId, REDIRECT_URI, SCOPE,
+				state, codeChallenge, isSignup, inviteCode));
 		authenticatingInstance=instance;
 		authenticatingApp=clientApp;
 		authenticatingForSignup=isSignup;
-		Uri uri=Uri.parse(org.joinmastodon.android.api.requests.oauth.OAuthAuthorizeUrl.build(
-				instance.getDomain(), clientApp.clientId, REDIRECT_URI, SCOPE, isSignup, inviteCode));
+		authenticatingState=state;
+		authenticatingCodeVerifier=codeVerifier;
 
 		try{
 			new CustomTabsIntent.Builder()
@@ -304,6 +316,7 @@ public class AccountSessionManager{
 					.build()
 					.launchUrl(activity, uri);
 		}catch(ActivityNotFoundException x){
+			clearAuthenticatingSession();
 			Toast.makeText(activity, R.string.no_app_to_handle_action, Toast.LENGTH_SHORT).show();
 		}
 	}
@@ -324,10 +337,22 @@ public class AccountSessionManager{
 		return authenticatingForSignup;
 	}
 
+	@Nullable
+	public String getAuthenticatingState(){
+		return authenticatingState;
+	}
+
+	@Nullable
+	public String getAuthenticatingCodeVerifier(){
+		return authenticatingCodeVerifier;
+	}
+
 	public void clearAuthenticatingSession(){
 		authenticatingInstance=null;
 		authenticatingApp=null;
 		authenticatingForSignup=false;
+		authenticatingState=null;
+		authenticatingCodeVerifier=null;
 	}
 
 	public void maybeUpdateLocalInfo(){

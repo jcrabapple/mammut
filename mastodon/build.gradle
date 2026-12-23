@@ -74,7 +74,8 @@ android {
 			initWith release
 			// MAMMUT: no suffix — a release should read as 1.0.0, not 1.0.0-github.
 			// MAMMUT: sign when CI provides the keystore (see signingConfigs.ci)
-			if (System.getenv("SIGNING_STORE_PASSWORD") != null) {
+			def ciStorePassword = System.getenv("SIGNING_STORE_PASSWORD")
+			if (ciStorePassword != null && !ciStorePassword.isEmpty() && signingConfigs.ci.storeFile.exists()) {
 				signingConfig signingConfigs.ci
 			}
 		}

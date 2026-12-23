@@ -10,6 +10,7 @@ import android.widget.Toast;
 
 import org.joinmastodon.android.api.requests.accounts.GetOwnAccount;
 import org.joinmastodon.android.api.requests.oauth.GetOauthToken;
+import org.joinmastodon.android.api.requests.oauth.OAuthAuthorizeUrl;
 import org.joinmastodon.android.api.session.AccountActivationInfo;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.model.Account;
@@ -32,8 +33,13 @@ public class OAuthActivity extends Activity{
 			finish();
 			return;
 		}
+		AccountSessionManager sessionManager=AccountSessionManager.getInstance();
+		if(!OAuthAuthorizeUrl.isStateValid(sessionManager.getAuthenticatingState(), uri.getQueryParameter("state"))){
+			finish();
+			return;
+		}
 		if(uri.getQueryParameter("error")!=null){
-			AccountSessionManager.getInstance().clearAuthenticatingSession();
+			sessionManager.clearAuthenticatingSession();
 			String error=uri.getQueryParameter("error_description");
 			if(TextUtils.isEmpty(error))
 				error=uri.getQueryParameter("error");
@@ -44,15 +50,16 @@ public class OAuthActivity extends Activity{
 		}
 		String code=uri.getQueryParameter("code");
 		if(TextUtils.isEmpty(code)){
-			AccountSessionManager.getInstance().clearAuthenticatingSession();
+			sessionManager.clearAuthenticatingSession();
 			finish();
 			return;
 		}
-		Instance instance=AccountSessionManager.getInstance().getAuthenticatingInstance();
-		Application app=AccountSessionManager.getInstance().getAuthenticatingApp();
-		boolean isSignup=AccountSessionManager.getInstance().isAuthenticatingForSignup();
-		AccountSessionManager.getInstance().clearAuthenticatingSession();
-		if(instance==null || app==null){
+		Instance instance=sessionManager.getAuthenticatingInstance();
+		Application app=sessionManager.getAuthenticatingApp();
+		boolean isSignup=sessionManager.isAuthenticatingForSignup();
+		String codeVerifier=sessionManager.getAuthenticatingCodeVerifier();
+		sessionManager.clearAuthenticatingSession();
+		if(instance==null || app==null || TextUtils.isEmpty(codeVerifier)){
 			finish();
 			return;
 		}
@@ -61,7 +68,7 @@ public class OAuthActivity extends Activity{
 		progress.setCancelable(false);
 		progress.show();
 		boolean allowNonfunctional=isSignup || instance.supportsOAuthSignup();
-		new GetOauthToken(app.clientId, app.clientSecret, code, GetOauthToken.GrantType.AUTHORIZATION_CODE)
+		new GetOauthToken(app.clientId, app.clientSecret, code, GetOauthToken.GrantType.AUTHORIZATION_CODE, codeVerifier)
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(Token token){
