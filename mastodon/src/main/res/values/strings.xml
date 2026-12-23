@@ -567,6 +567,10 @@
 	<!-- Shown once "Load older posts" has left the window: no time claim is made. -->
 	<string name="catch_up_scope_extended">Your home timeline</string>
 	<string name="catch_up_fetching">Fetching your posts…</string>
+	<plurals name="catch_up_fetching_progress">
+		<item quantity="one">Fetched %1$d post · page %2$d of up to %3$d</item>
+		<item quantity="other">Fetched %1$d posts · page %2$d of up to %3$d</item>
+	</plurals>
 	<string name="catch_up_empty_window_since">Nothing new since your last catch-up.</string>
 	<string name="catch_up_filter_replies_shown">Replies shown</string>
 	<string name="catch_up_filter_replies_hidden">Replies hidden</string>
@@ -644,6 +648,10 @@
 	<string name="top_links_scope_cap_hours">Most recent %1$d posts in the last %2$d hours</string>
 	<string name="top_links_scope_extended">Your home timeline</string>
 	<string name="top_links_fetching">Scanning links from Home…</string>
+	<plurals name="top_links_fetching_progress">
+		<item quantity="one">Scanned %1$d post · page %2$d of up to %3$d</item>
+		<item quantity="other">Scanned %1$d posts · page %2$d of up to %3$d</item>
+	</plurals>
 	<string name="top_links_loading_older">Scanning older posts…</string>
 	<string name="top_links_load_older">Scan older posts</string>
 	<string name="top_links_summary_scanning_hours">Scanning the last %d hours of Home…</string>

@@ -60,13 +60,31 @@
 				android:layout_height="50dp" />
 
 			<TextView
-				android:layout_width="wrap_content"
+				android:id="@+id/top_links_loading_status"
+				android:layout_width="match_parent"
 				android:layout_height="wrap_content"
 				android:layout_marginTop="16dp"
 				android:gravity="center"
 				android:text="@string/top_links_fetching"
 				android:textAppearance="@style/m3_body_large"
 				android:textColor="?colorM3OnSurfaceVariant" />
+
+			<ProgressBar
+				android:id="@+id/top_links_loading_progress"
+				style="?android:attr/progressBarStyleHorizontal"
+				android:layout_width="match_parent"
+				android:layout_height="6dp"
+				android:layout_marginStart="32dp"
+				android:layout_marginEnd="32dp"
+				android:layout_marginTop="12dp"
+				android:indeterminate="false"
+				android:max="10"
+				android:progress="0"
+				android:progressTint="?colorM3Primary"
+				android:progressBackgroundTint="?colorM3SurfaceVariant"
+				android:visibility="gone"
+				tools:progress="4"
+				tools:visibility="visible" />
 		</LinearLayout>
 
 		<ViewStub

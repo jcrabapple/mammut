@@ -10,6 +10,7 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import com.squareup.otto.Subscribe;
@@ -83,6 +84,8 @@ public class TopLinksFragment extends StatusListFragment{
 	private TopLinksGrouping.Result lastResult;
 
 	private TextView scopeLine, summaryLine;
+	private TextView loadingStatus;
+	private ProgressBar loadingProgress;
 	private TextView emptySubtitle;
 	private Button emptySecondaryButton;
 	private Runnable emptyPrimaryAction;
@@ -129,6 +132,8 @@ public class TopLinksFragment extends StatusListFragment{
 		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.P && scopeLine!=null)
 			scopeLine.setAccessibilityHeading(true);
 		summaryLine=view.findViewById(R.id.top_links_summary);
+		loadingStatus=view.findViewById(R.id.top_links_loading_status);
+		loadingProgress=view.findViewById(R.id.top_links_loading_progress);
 
 		if(emptyView!=null){
 			emptySubtitle=emptyView.findViewById(R.id.empty_subtitle);
@@ -173,6 +178,10 @@ public class TopLinksFragment extends StatusListFragment{
 			currentRequest.cancel();
 			currentRequest=null;
 		}
+		fillRunning=false;
+		extensionRunning=false;
+		loadingStatus=null;
+		loadingProgress=null;
 		super.onDestroyView();
 	}
 
@@ -208,6 +217,7 @@ public class TopLinksFragment extends StatusListFragment{
 		fillRunning=true;
 		loaded=false;
 		dataLoading=true;
+		updateFillProgress();
 		updateScopeAndSummary();
 		showProgress();
 		fetchPage(null, false);
@@ -268,7 +278,9 @@ public class TopLinksFragment extends StatusListFragment{
 			page=new ArrayList<>(page.subList(0, keep));
 		if(!page.isEmpty())
 			ingest(page);
+		updateFillProgress();
 		if(fill.end==CatchUpFragment.CatchUpFill.End.NONE){
+			updateScopeAndSummary();
 			fetchPage(fill.networkCursor, false);
 		}else{
 			if(fill.end==CatchUpFragment.CatchUpFill.End.CAP){
@@ -572,6 +584,35 @@ public class TopLinksFragment extends StatusListFragment{
 		return getResources().getQuantityString(R.plurals.top_links_footer_body_window_hours, shownLinkCount, shownLinkCount, postCount, activeWindowHours);
 	}
 
+	private void updateFillProgress(){
+		if(getActivity()==null)
+			return;
+		CatchUpFragment.CatchUpFill.FillProgress progress=CatchUpFragment.CatchUpFill.progress(fill, activeRequestCeiling);
+		if(loadingProgress!=null){
+			loadingProgress.setMax(progress.maxPages);
+			if(progress.determinate){
+				loadingProgress.setIndeterminate(false);
+				loadingProgress.setProgress(progress.pagesFetched);
+				loadingProgress.setVisibility(View.VISIBLE);
+			}else{
+				loadingProgress.setProgress(0);
+				loadingProgress.setVisibility(View.GONE);
+			}
+		}
+		if(loadingStatus!=null){
+			if(progress.determinate){
+				loadingStatus.setText(getResources().getQuantityString(
+						R.plurals.top_links_fetching_progress,
+						progress.postsScanned,
+						progress.postsScanned,
+						progress.pagesFetched,
+						progress.maxPages));
+			}else{
+				loadingStatus.setText(R.string.top_links_fetching);
+			}
+		}
+	}
+
 	private void updateScopeAndSummary(){
 		if(scopeLine==null || summaryLine==null)
 			return;
@@ -584,7 +625,17 @@ public class TopLinksFragment extends StatusListFragment{
 		}
 
 		if(fillRunning && lastResult==null){
-			summaryLine.setText(getString(R.string.top_links_summary_scanning_hours, activeWindowHours));
+			CatchUpFragment.CatchUpFill.FillProgress progress=CatchUpFragment.CatchUpFill.progress(fill, activeRequestCeiling);
+			if(progress.pagesFetched>0){
+				summaryLine.setText(getResources().getQuantityString(
+						R.plurals.top_links_fetching_progress,
+						progress.postsScanned,
+						progress.postsScanned,
+						progress.pagesFetched,
+						progress.maxPages));
+			}else{
+				summaryLine.setText(getString(R.string.top_links_summary_scanning_hours, activeWindowHours));
+			}
 		}else if(lastResult!=null){
 			int posts=data.size();
 			String base;

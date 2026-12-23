@@ -19,7 +19,7 @@
 		android:paddingStart="16dp"
 		android:paddingEnd="16dp"
 		android:paddingTop="12dp"
-		android:paddingBottom="4dp">
+		android:paddingBottom="8dp">
 
 		<TextView
 			android:id="@+id/catch_up_scope"
@@ -33,16 +33,17 @@
 			android:id="@+id/catch_up_filters"
 			android:layout_width="match_parent"
 			android:layout_height="wrap_content"
-			android:minHeight="48dp"
-			android:gravity="center_vertical|start"
+			android:layout_marginTop="2dp"
 			android:textAlignment="viewStart"
 			android:textAppearance="@style/m3_body_medium"
-			android:textColor="?colorM3Primary"
-			android:background="?android:selectableItemBackground"
-			android:clickable="true"
-			android:focusable="true"
-			tools:text="Replies shown · boosts shown · image descriptions off" />
+			android:textColor="?colorM3OnSurfaceVariant"
+			tools:text="Posts only · image descriptions on" />
 	</LinearLayout>
+
+	<View
+		android:layout_width="match_parent"
+		android:layout_height="0.5dp"
+		android:background="@color/top_link_hairline" />
 
 	<FrameLayout
 		android:id="@+id/appkit_loader_content"
@@ -63,13 +64,31 @@
 				android:layout_height="50dp" />
 
 			<TextView
-				android:layout_width="wrap_content"
+				android:id="@+id/catch_up_loading_status"
+				android:layout_width="match_parent"
 				android:layout_height="wrap_content"
 				android:layout_marginTop="16dp"
 				android:gravity="center"
 				android:text="@string/catch_up_fetching"
 				android:textAppearance="@style/m3_body_large"
 				android:textColor="?colorM3OnSurfaceVariant" />
+
+			<ProgressBar
+				android:id="@+id/catch_up_loading_progress"
+				style="?android:attr/progressBarStyleHorizontal"
+				android:layout_width="match_parent"
+				android:layout_height="6dp"
+				android:layout_marginStart="32dp"
+				android:layout_marginEnd="32dp"
+				android:layout_marginTop="12dp"
+				android:indeterminate="false"
+				android:max="5"
+				android:progress="0"
+				android:progressTint="?colorM3Primary"
+				android:progressBackgroundTint="?colorM3SurfaceVariant"
+				android:visibility="gone"
+				tools:progress="2"
+				tools:visibility="visible" />
 		</LinearLayout>
 
 		<ViewStub

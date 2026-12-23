@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import com.squareup.otto.Subscribe;
@@ -84,6 +85,8 @@ public class CatchUpFragment extends StatusListFragment{
 	private CatchUpFill.State fill=CatchUpFill.initialState();
 
 	private TextView scopeLine, filterSummary;
+	private TextView loadingStatus;
+	private ProgressBar loadingProgress;
 	private TextView emptySubtitle;
 	private Button emptySecondaryButton;
 	private Runnable emptyPrimaryAction;
@@ -120,12 +123,8 @@ public class CatchUpFragment extends StatusListFragment{
 		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.P)
 			scopeLine.setAccessibilityHeading(true); // spec §8: the screen's first heading
 		filterSummary=view.findViewById(R.id.catch_up_filters);
-		// R4 F14: the rule line states the view's scope; it names no action, so it
-		// must not present as one. The layout dresses it as a button (primary color,
-		// ripple background, clickable/focusable) with no click handler — an inert
-		// control. Disable the interaction here; the words stay, the fake button goes.
-		filterSummary.setClickable(false);
-		filterSummary.setFocusable(false);
+		loadingStatus=view.findViewById(R.id.catch_up_loading_status);
+		loadingProgress=view.findViewById(R.id.catch_up_loading_progress);
 		// Catch up has no view settings of its own: what it shows is the point of it.
 		// The custom empty view carries a supporting line and a secondary action on
 		// top of the appkit empty_text/empty_button pair (spec §7 filtered-to-empty).
@@ -146,6 +145,19 @@ public class CatchUpFragment extends StatusListFragment{
 		// the snapshot is refetched (spec §3: refetching is cheaper than retaining a
 		// cursor-sensitive snapshot). startFill() cancels anything still in flight.
 		startFill();
+	}
+
+	@Override
+	public void onDestroyView(){
+		if(currentRequest!=null){
+			currentRequest.cancel();
+			currentRequest=null;
+		}
+		fillRunning=false;
+		extensionRunning=false;
+		loadingStatus=null;
+		loadingProgress=null;
+		super.onDestroyView();
 	}
 
 // Fill (spec §2-§3)
@@ -176,6 +188,7 @@ public class CatchUpFragment extends StatusListFragment{
 		fillRunning=true;
 		loaded=false;
 		dataLoading=true;
+		updateFillProgress();
 		updateScopeAndSummary();
 		showProgress();
 		fetchPage(null, false);
@@ -251,6 +264,7 @@ public class CatchUpFragment extends StatusListFragment{
 			page=new ArrayList<>(page.subList(0, keep));
 		if(!page.isEmpty())
 			ingest(page);
+		updateFillProgress();
 		if(fill.end==CatchUpFill.End.NONE){
 			// R4 F4: the fill cursor is the RAW oldest of the last page, so a page
 			// that filtering emptied still advances — the same page can never repeat.
@@ -477,6 +491,35 @@ public class CatchUpFragment extends StatusListFragment{
 
 
 // Header, empty view and error copy (spec §4, §7)
+
+	private void updateFillProgress(){
+		if(getActivity()==null)
+			return;
+		CatchUpFill.FillProgress progress=CatchUpFill.progress(fill, REQUEST_CEILING);
+		if(loadingProgress!=null){
+			loadingProgress.setMax(progress.maxPages);
+			if(progress.determinate){
+				loadingProgress.setIndeterminate(false);
+				loadingProgress.setProgress(progress.pagesFetched);
+				loadingProgress.setVisibility(View.VISIBLE);
+			}else{
+				loadingProgress.setProgress(0);
+				loadingProgress.setVisibility(View.GONE);
+			}
+		}
+		if(loadingStatus!=null){
+			if(progress.determinate){
+				loadingStatus.setText(getResources().getQuantityString(
+						R.plurals.catch_up_fetching_progress,
+						progress.postsScanned,
+						progress.postsScanned,
+						progress.pagesFetched,
+						progress.maxPages));
+			}else{
+				loadingStatus.setText(R.string.catch_up_fetching);
+			}
+		}
+	}
 
 	private void updateScopeAndSummary(){
 		if(scopeLine==null)
@@ -754,6 +797,29 @@ public class CatchUpFragment extends StatusListFragment{
 			if(end==End.CAP)
 				return FooterBody.CAP;
 			return hasPreviousCatchUp ? FooterBody.SINCE : FooterBody.WINDOW;
+		}
+
+		static final class FillProgress{
+			final int pagesFetched;
+			final int maxPages;
+			final int postsScanned;
+			final boolean determinate;
+
+			FillProgress(int pagesFetched, int maxPages, int postsScanned, boolean determinate){
+				this.pagesFetched=pagesFetched;
+				this.maxPages=maxPages;
+				this.postsScanned=postsScanned;
+				this.determinate=determinate;
+			}
+		}
+
+		/** Computes bounded incremental loading progress for both Catch Up and Top Links fills. */
+		static FillProgress progress(State s, int requestCeiling){
+			int ceiling=Math.max(1, requestCeiling);
+			int pages=Math.max(0, Math.min(s.pages, ceiling));
+			int posts=Math.max(0, s.keptCount);
+			boolean determinate=pages>0 && s.end==End.NONE;
+			return new FillProgress(pages, ceiling, posts, determinate);
 		}
 
 		/** R4 F10: a filtered-to-empty "Load older posts" is offered only while the server may still have something older. */
