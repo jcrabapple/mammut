@@ -20,6 +20,7 @@ import android.widget.TextView;
 
 import com.squareup.otto.Subscribe;
 
+import org.joinmastodon.android.E;
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.events.EmojiUpdatedEvent;
@@ -51,6 +52,7 @@ public class CustomEmojiPopupKeyboard extends PopupKeyboard{
 	private String domain;
 	private int spanCount=6;
 	private Listener listener;
+	private boolean eventBusRegistered;
 
 	public CustomEmojiPopupKeyboard(Activity activity, List<EmojiCategory> emojis, String domain){
 		super(activity);
@@ -83,8 +85,10 @@ public class CustomEmojiPopupKeyboard extends PopupKeyboard{
 		list.setPadding(V.dp(16), 0, V.dp(16), 0);
 		imgLoader=new ListImageLoaderWrapper(activity, list, list, null);
 
-		for(EmojiCategory category:emojis)
-			adapter.addAdapter(new SingleCategoryAdapter(category));
+		if(emojis!=null){
+			for(EmojiCategory category:emojis)
+				adapter.addAdapter(new SingleCategoryAdapter(category));
+		}
 		list.setAdapter(adapter);
 		list.addItemDecoration(new RecyclerView.ItemDecoration(){
 			@Override
@@ -131,6 +135,33 @@ public class CustomEmojiPopupKeyboard extends PopupKeyboard{
 		backspace.setOnClickListener(v->listener.onBackspace());
 		bottomPanel.addView(backspace, new FrameLayout.LayoutParams(V.dp(36), V.dp(36), Gravity.RIGHT));
 
+		ll.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+			@Override
+			public void onViewAttachedToWindow(@NonNull View v){
+				if(!eventBusRegistered){
+					E.register(CustomEmojiPopupKeyboard.this);
+					eventBusRegistered=true;
+				}
+				AccountSessionManager asm=AccountSessionManager.getInstance();
+				asm.loadCustomEmojisAsync(domain);
+				List<EmojiCategory> latest=asm.getCustomEmojis(domain);
+				if(latest!=emojis){
+					emojis=latest;
+					rebuildCategoryAdapters();
+				}
+			}
+
+			@Override
+			public void onViewDetachedFromWindow(@NonNull View v){
+				if(eventBusRegistered){
+					try{
+						E.unregister(CustomEmojiPopupKeyboard.this);
+					}catch(IllegalArgumentException ignored){}
+					eventBusRegistered=false;
+				}
+			}
+		});
+
 		return ll;
 	}
 
@@ -139,11 +170,24 @@ public class CustomEmojiPopupKeyboard extends PopupKeyboard{
 	}
 
 	@SuppressLint("NotifyDataSetChanged")
+	private void rebuildCategoryAdapters(){
+		if(imgLoader==null)
+			return;
+		adapter.removeAllAdapters();
+		if(emojis!=null){
+			for(EmojiCategory category:emojis)
+				adapter.addAdapter(new SingleCategoryAdapter(category));
+		}
+		adapter.notifyDataSetChanged();
+		imgLoader.updateImages();
+	}
+
+	@SuppressLint("NotifyDataSetChanged")
 	@Subscribe
 	public void onEmojiUpdated(EmojiUpdatedEvent ev){
-		if(ev.instanceDomain.equals(domain)){
+		if(ev.instanceDomain!=null && ev.instanceDomain.equalsIgnoreCase(domain)){
 			emojis=AccountSessionManager.getInstance().getCustomEmojis(domain);
-			adapter.notifyDataSetChanged();
+			rebuildCategoryAdapters();
 		}
 	}
 

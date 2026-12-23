@@ -12,9 +12,14 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.squareup.otto.Subscribe;
+
+import org.joinmastodon.android.E;
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.requests.search.GetSearchResults;
+import org.joinmastodon.android.api.session.AccountSession;
 import org.joinmastodon.android.api.session.AccountSessionManager;
+import org.joinmastodon.android.events.EmojiUpdatedEvent;
 import org.joinmastodon.android.model.Emoji;
 import org.joinmastodon.android.model.Hashtag;
 import org.joinmastodon.android.model.SearchResults;
@@ -73,6 +78,7 @@ public class ComposeAutocompleteViewController{
 	private MergeRecyclerAdapter emojisMergeAdapter;
 
 	private AutocompleteListener completionSelectedListener;
+	private boolean eventBusRegistered;
 
 	public ComposeAutocompleteViewController(Activity activity, String accountID){
 		this.activity=activity;
@@ -123,6 +129,28 @@ public class ComposeAutocompleteViewController{
 		});
 
 		imgLoader=new ListImageLoaderWrapper(activity, list, list, null);
+		contentView.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+			@Override
+			public void onViewAttachedToWindow(@NonNull View v){
+				if(!eventBusRegistered){
+					E.register(ComposeAutocompleteViewController.this);
+					eventBusRegistered=true;
+				}
+				if(mode==Mode.EMOJIS && lastText!=null){
+					updateEmojiAutocomplete(lastText);
+				}
+			}
+
+			@Override
+			public void onViewDetachedFromWindow(@NonNull View v){
+				if(eventBusRegistered){
+					try{
+						E.unregister(ComposeAutocompleteViewController.this);
+					}catch(IllegalArgumentException ignored){}
+					eventBusRegistered=false;
+				}
+			}
+		});
 	}
 
 	public void setText(String text){
@@ -195,26 +223,46 @@ public class ComposeAutocompleteViewController{
 
 			list.postDelayed(hashtagsDebouncer, 300);
 		}else if(mode==Mode.EMOJIS){
-			String _text=text.substring(1); // remove ':'
-			List<WrappedEmoji> oldList=emojis;
-			List<Emoji> allEmojis = AccountSessionManager.getInstance()
-					.getCustomEmojis(AccountSessionManager.getInstance().getAccount(accountID).domain)
-					.stream()
-					.flatMap(ec->ec.emojis.stream())
-					.filter(e->e.visibleInPicker)
-					.collect(Collectors.toList());
-			List<Emoji> startsWithSearch = allEmojis.stream().filter(e -> e.shortcode.toLowerCase().startsWith(_text.toLowerCase())).collect(Collectors.toList());
-			emojis=Stream.concat(startsWithSearch.stream(), allEmojis.stream()
-					.filter(e -> !startsWithSearch.contains(e))
-					.filter(e -> e.shortcode.toLowerCase().contains(_text.toLowerCase())))
-					.map(WrappedEmoji::new)
-					.limit(50)
-					.collect(Collectors.toList());
-			emptyButtonAdapter.setVisible(emojis.isEmpty());
-			UiUtils.updateList(oldList, emojis, list, emojisAdapter, (e1, e2)->e1.emoji.shortcode.equals(e2.emoji.shortcode));
-			list.invalidateItemDecorations();
-			imgLoader.updateImages();
+			updateEmojiAutocomplete(text);
 		}
+	}
+
+	private void updateEmojiAutocomplete(String text){
+		AccountSessionManager asm=AccountSessionManager.getInstance();
+		AccountSession session=asm.tryGetAccount(accountID);
+		if(session==null)
+			return;
+		if(!asm.areCustomEmojisLoaded(session.domain)){
+			asm.loadCustomEmojisAsync(session.domain);
+		}
+		String _text=text.substring(1); // remove ':'
+		List<WrappedEmoji> oldList=emojis;
+		List<Emoji> allEmojis=asm.getCustomEmojis(session.domain)
+				.stream()
+				.flatMap(ec->ec.emojis.stream())
+				.filter(e->e.visibleInPicker)
+				.collect(Collectors.toList());
+		List<Emoji> startsWithSearch=allEmojis.stream().filter(e->e.shortcode.toLowerCase().startsWith(_text.toLowerCase())).collect(Collectors.toList());
+		emojis=Stream.concat(startsWithSearch.stream(), allEmojis.stream()
+				.filter(e->!startsWithSearch.contains(e))
+				.filter(e->e.shortcode.toLowerCase().contains(_text.toLowerCase())))
+				.map(WrappedEmoji::new)
+				.limit(50)
+				.collect(Collectors.toList());
+		emptyButtonAdapter.setVisible(emojis.isEmpty());
+		UiUtils.updateList(oldList, emojis, list, emojisAdapter, (e1, e2)->e1.emoji.shortcode.equals(e2.emoji.shortcode));
+		list.invalidateItemDecorations();
+		imgLoader.updateImages();
+	}
+
+	@Subscribe
+	public void onEmojiUpdated(EmojiUpdatedEvent ev){
+		if(mode!=Mode.EMOJIS || lastText==null || ev.instanceDomain==null)
+			return;
+		AccountSession session=AccountSessionManager.getInstance().tryGetAccount(accountID);
+		if(session==null || !ev.instanceDomain.equalsIgnoreCase(session.domain))
+			return;
+		updateEmojiAutocomplete(lastText);
 	}
 
 	public void setCompletionSelectedListener(AutocompleteListener completionSelectedListener){
@@ -227,6 +275,7 @@ public class ComposeAutocompleteViewController{
 
 	public void reset(){
 		mode=null;
+		lastText=null;
 
 		if(!users.isEmpty()){
 			int count=users.size();

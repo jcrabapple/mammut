@@ -22,6 +22,7 @@ import android.text.TextUtils;
 import android.util.Log;
 import android.widget.Toast;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -74,7 +75,10 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import androidx.annotation.NonNull;
@@ -90,12 +94,95 @@ public class AccountSessionManager{
 	public static final String REDIRECT_URI=getRedirectURI();
 	private static final int DB_VERSION=3;
 
+	public enum EmojiLoadState{
+		UNLOADED,
+		LOADING,
+		LOADED
+	}
+
+	/*package*/ static final class CustomEmojiLoader{
+		static final String READ_INSTANCE_INFO_SQL=
+				"SELECT domain, instance_obj, last_updated, version FROM instances WHERE `domain` = ?";
+
+		static String normalizeDomain(String domain){
+			return domain==null ? "" : domain.toLowerCase(Locale.US);
+		}
+
+		static Instance parseInstance(Gson gson, String instanceJson, int version){
+			return gson.fromJson(instanceJson, switch(version){
+				case 1 -> InstanceV1.class;
+				case 2 -> InstanceV2.class;
+				default -> throw new IllegalStateException("Unexpected value: "+version);
+			});
+		}
+
+		static boolean tryBeginEmojiLoad(String domain, ConcurrentHashMap<String, EmojiLoadState> states){
+			String key=normalizeDomain(domain);
+			if(key.isEmpty())
+				return false;
+			EmojiLoadState prev=states.putIfAbsent(key, EmojiLoadState.LOADING);
+			if(prev==null)
+				return true;
+			return prev==EmojiLoadState.UNLOADED && states.replace(key, EmojiLoadState.UNLOADED, EmojiLoadState.LOADING);
+		}
+
+		static boolean completeDiskEmojiLoad(
+				String domain,
+				@Nullable List<Emoji> parsedEmojis,
+				@Nullable Long lastUpdated,
+				ConcurrentHashMap<String, List<EmojiCategory>> customEmojisMap,
+				ConcurrentHashMap<String, EmojiLoadState> states,
+				ConcurrentHashMap<String, Long> lastUpdatedMap,
+				Consumer<String> mainThreadEventPoster){
+			String key=normalizeDomain(domain);
+			if(!states.replace(key, EmojiLoadState.LOADING, EmojiLoadState.LOADED))
+				return false;
+			if(parsedEmojis!=null){
+				customEmojisMap.put(key, groupCustomEmojis(parsedEmojis));
+				if(lastUpdated!=null && lastUpdated>0){
+					lastUpdatedMap.put(key, lastUpdated);
+				}
+			}else{
+				lastUpdatedMap.remove(key);
+			}
+			if(mainThreadEventPoster!=null){
+				mainThreadEventPoster.accept(key);
+			}
+			return true;
+		}
+
+		static void completeNetworkEmojiLoad(
+				String domain,
+				List<Emoji> emojis,
+				long lastUpdated,
+				ConcurrentHashMap<String, List<EmojiCategory>> customEmojisMap,
+				ConcurrentHashMap<String, EmojiLoadState> states,
+				ConcurrentHashMap<String, Long> lastUpdatedMap){
+			String key=normalizeDomain(domain);
+			customEmojisMap.put(key, groupCustomEmojis(emojis));
+			lastUpdatedMap.put(key, lastUpdated);
+			states.put(key, EmojiLoadState.LOADED);
+		}
+
+		static List<EmojiCategory> groupCustomEmojis(List<Emoji> emojis){
+			return emojis.stream()
+					.filter(e->e.visibleInPicker)
+					.collect(Collectors.groupingBy(e->e.category==null ? "" : e.category))
+					.entrySet()
+					.stream()
+					.map(e->new EmojiCategory(e.getKey(), e.getValue()))
+					.sorted(Comparator.comparing(c->c.title))
+					.collect(Collectors.toList());
+		}
+	}
+
 	private static final AccountSessionManager instance=new AccountSessionManager();
 
-	private final java.util.concurrent.ConcurrentHashMap<String, AccountSession> sessions=new java.util.concurrent.ConcurrentHashMap<>();
-	private final java.util.concurrent.ConcurrentHashMap<String, List<EmojiCategory>> customEmojis=new java.util.concurrent.ConcurrentHashMap<>();
-	private final java.util.concurrent.ConcurrentHashMap<String, Long> instancesLastUpdated=new java.util.concurrent.ConcurrentHashMap<>();
-	private final java.util.concurrent.ConcurrentHashMap<String, Instance> instances=new java.util.concurrent.ConcurrentHashMap<>();
+	private final ConcurrentHashMap<String, AccountSession> sessions=new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<String, List<EmojiCategory>> customEmojis=new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<String, EmojiLoadState> emojiLoadStates=new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<String, Long> instancesLastUpdated=new ConcurrentHashMap<>();
+	private final ConcurrentHashMap<String, Instance> instances=new ConcurrentHashMap<>();
 	private MastodonAPIController unauthenticatedApiController=new MastodonAPIController(null);
 	private Instance authenticatingInstance;
 	private Application authenticatingApp;
@@ -432,12 +519,13 @@ public class AccountSessionManager{
 	}
 
 	public void updateInstanceInfo(String domain){
-		loadInstanceInfo(domain, new Callback<>(){
+		String key=CustomEmojiLoader.normalizeDomain(domain);
+		loadInstanceInfo(key, new Callback<>(){
 					@Override
 					public void onSuccess(Instance instance){
-						instances.put(domain, instance);
-						runOnDbThread(db->insertInstanceIntoDatabase(db, domain, instance, null, 0));
-						updateInstanceEmojis(instance, domain);
+						instances.put(key, instance);
+						runOnDbThread(db->insertInstanceIntoDatabase(db, key, instance, null, 0));
+						updateInstanceEmojis(instance, key);
 					}
 
 					@Override
@@ -448,15 +536,15 @@ public class AccountSessionManager{
 	}
 
 	private void updateInstanceEmojis(Instance instance, String domain){
+		String key=CustomEmojiLoader.normalizeDomain(domain);
 		GetCustomEmojis getCustomEmojisRequest=(GetCustomEmojis)new GetCustomEmojis()
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(List<Emoji> result){
 						long lastUpdated=System.currentTimeMillis();
-						customEmojis.put(domain, groupCustomEmojis(result));
-						instancesLastUpdated.put(domain, lastUpdated);
-						runOnDbThread(db->insertInstanceIntoDatabase(db, domain, instance, result, lastUpdated));
-						E.post(new EmojiUpdatedEvent(domain));
+						CustomEmojiLoader.completeNetworkEmojiLoad(key, result, lastUpdated, customEmojis, emojiLoadStates, instancesLastUpdated);
+						runOnDbThread(db->insertInstanceIntoDatabase(db, key, instance, result, lastUpdated));
+						E.post(new EmojiUpdatedEvent(key));
 					}
 
 					@Override
@@ -465,48 +553,26 @@ public class AccountSessionManager{
 					}
 				});
 
-		sessions.values().stream().filter(session->session.domain.equals(domain)).findFirst().ifPresentOrElse(
-				(session)->getCustomEmojisRequest.exec(domain, session.token),
-				()->getCustomEmojisRequest.execNoAuth(domain)
+		sessions.values().stream().filter(session->session.domain.equalsIgnoreCase(key)).findFirst().ifPresentOrElse(
+				(session)->getCustomEmojisRequest.exec(key, session.token),
+				()->getCustomEmojisRequest.execNoAuth(key)
 		);
 	}
 
 	private void readInstanceInfo(SQLiteDatabase db, Set<String> domains){
-		for(String domain : domains){
-			final int maxEmojiLength=500000;
-			try(Cursor cursor=db.rawQuery("SELECT domain, instance_obj, substr(emojis,1,?) AS emojis, length(emojis) AS emoji_length, last_updated, version FROM instances WHERE `domain` = ?",
-					new String[]{String.valueOf(maxEmojiLength) , domain})) {
+		for(String rawDomain : domains){
+			String domain=CustomEmojiLoader.normalizeDomain(rawDomain);
+			try(Cursor cursor=db.rawQuery(CustomEmojiLoader.READ_INSTANCE_INFO_SQL, new String[]{domain})){
 				ContentValues values=new ContentValues();
 				while(cursor.moveToNext()){
 					DatabaseUtils.cursorRowToContentValues(cursor, values);
 					int version=values.getAsInteger("version");
-					Instance instance=MastodonAPIController.gson.fromJson(values.getAsString("instance_obj"), switch(version){
-						case 1 -> InstanceV1.class;
-						case 2 -> InstanceV2.class;
-						default -> throw new IllegalStateException("Unexpected value: "+version);
-					});
+					Instance instance=CustomEmojiLoader.parseInstance(MastodonAPIController.gson, values.getAsString("instance_obj"), version);
 					instances.put(domain, instance);
-					StringBuilder emojiSB=new StringBuilder();
-					String emojiPart=values.getAsString("emojis");
-					if(TextUtils.isEmpty(emojiPart)){
-						// not putting anything into instancesLastUpdated to force a reload
-						continue;
+					Long lastUpdated=values.getAsLong("last_updated");
+					if(lastUpdated!=null && lastUpdated>0){
+						instancesLastUpdated.put(domain, lastUpdated);
 					}
-					emojiSB.append(emojiPart);
-					//get emoji in chunks of 1MB if it didn't fit in the first query
-					int emojiStringLength=values.getAsInteger("emoji_length");
-					if(emojiStringLength>maxEmojiLength){
-						final int pagesize=1000000;
-						for(int start=maxEmojiLength + 1; start<=emojiStringLength; start+=pagesize){
-							try(Cursor emojiCursor=db.rawQuery("SELECT substr(emojis,?, ?) FROM instances WHERE `domain` = ?", new String[]{String.valueOf(start), String.valueOf(pagesize), domain})){
-								emojiCursor.moveToNext();
-								emojiSB.append(emojiCursor.getString(0));
-							}
-						}
-					}
-					List<Emoji> emojis=MastodonAPIController.gson.fromJson(emojiSB.toString(), new TypeToken<List<Emoji>>(){}.getType());
-					customEmojis.put(domain, groupCustomEmojis(emojis));
-					instancesLastUpdated.put(domain, values.getAsLong("last_updated"));
 				}
 			}catch(Exception ex){
 				Log.d(TAG, "readInstanceInfo failed", ex);
@@ -517,21 +583,78 @@ public class AccountSessionManager{
 			loadedInstances=true;
 			MastodonAPIController.runInBackground(()->maybeUpdateInstanceInfo(domains));
 		}
+		for(String domain : domains){
+			loadCustomEmojisAsync(domain);
+		}
 	}
 
-	private List<EmojiCategory> groupCustomEmojis(List<Emoji> emojis){
-		return emojis.stream()
-				.filter(e->e.visibleInPicker)
-				.collect(Collectors.groupingBy(e->e.category==null ? "" : e.category))
-				.entrySet()
-				.stream()
-				.map(e->new EmojiCategory(e.getKey(), e.getValue()))
-				.sorted(Comparator.comparing(c->c.title))
-				.collect(Collectors.toList());
+	public EmojiLoadState getCustomEmojiLoadState(String domain){
+		return emojiLoadStates.getOrDefault(CustomEmojiLoader.normalizeDomain(domain), EmojiLoadState.UNLOADED);
+	}
+
+	public boolean areCustomEmojisLoaded(String domain){
+		return getCustomEmojiLoadState(domain)==EmojiLoadState.LOADED;
+	}
+
+	public boolean loadCustomEmojisAsync(String domain){
+		String key=CustomEmojiLoader.normalizeDomain(domain);
+		if(!CustomEmojiLoader.tryBeginEmojiLoad(key, emojiLoadStates))
+			return false;
+		runOnDbThread(
+				db->readCustomEmojisFromDatabase(db, key),
+				()->CustomEmojiLoader.completeDiskEmojiLoad(key, null, null, customEmojis, emojiLoadStates, instancesLastUpdated,
+						d->UiUtils.runOnUiThread(()->E.post(new EmojiUpdatedEvent(d))))
+		);
+		return true;
+	}
+
+	private void readCustomEmojisFromDatabase(SQLiteDatabase db, String domain){
+		final int maxEmojiLength=500000;
+		List<Emoji> parsedEmojis=null;
+		Long lastUpdated=null;
+		try(Cursor cursor=db.rawQuery(
+				"SELECT substr(emojis,1,?) AS emojis, length(emojis) AS emoji_length, last_updated FROM instances WHERE `domain` = ?",
+				new String[]{String.valueOf(maxEmojiLength), domain})){
+			if(cursor.moveToFirst()){
+				String emojiPart=cursor.getString(0);
+				int emojiStringLength=cursor.getInt(1);
+				if(!cursor.isNull(2)){
+					lastUpdated=cursor.getLong(2);
+				}
+				if(!TextUtils.isEmpty(emojiPart)){
+					StringBuilder emojiSB=new StringBuilder(Math.max(emojiStringLength, emojiPart.length()));
+					emojiSB.append(emojiPart);
+					//get emoji in chunks of 1MB if it didn't fit in the first query
+					if(emojiStringLength>maxEmojiLength){
+						final int pagesize=1000000;
+						for(int start=maxEmojiLength+1; start<=emojiStringLength; start+=pagesize){
+							try(Cursor emojiCursor=db.rawQuery("SELECT substr(emojis,?, ?) FROM instances WHERE `domain` = ?", new String[]{String.valueOf(start), String.valueOf(pagesize), domain})){
+								if(emojiCursor.moveToNext()){
+									String chunk=emojiCursor.getString(0);
+									if(chunk!=null)
+										emojiSB.append(chunk);
+								}
+							}
+						}
+					}
+					parsedEmojis=MastodonAPIController.gson.fromJson(emojiSB.toString(), new TypeToken<List<Emoji>>(){}.getType());
+				}
+			}
+		}catch(Exception ex){
+			Log.d(TAG, "readCustomEmojisFromDatabase failed for "+domain, ex);
+		}
+		CustomEmojiLoader.completeDiskEmojiLoad(domain, parsedEmojis, lastUpdated, customEmojis, emojiLoadStates, instancesLastUpdated,
+				d->UiUtils.runOnUiThread(()->E.post(new EmojiUpdatedEvent(d))));
 	}
 
 	public List<EmojiCategory> getCustomEmojis(String domain){
-		List<EmojiCategory> r=customEmojis.get(domain.toLowerCase());
+		if(domain==null)
+			return Collections.emptyList();
+		String key=CustomEmojiLoader.normalizeDomain(domain);
+		if(getCustomEmojiLoadState(key)==EmojiLoadState.UNLOADED){
+			loadCustomEmojisAsync(key);
+		}
+		List<EmojiCategory> r=customEmojis.get(key);
 		return r==null ? Collections.emptyList() : r;
 	}
 
@@ -660,6 +783,10 @@ public class AccountSessionManager{
 	}
 
 	private void runOnDbThread(DatabaseRunnable r){
+		runOnDbThread(r, null);
+	}
+
+	private void runOnDbThread(DatabaseRunnable r, @Nullable Runnable onError){
 		CacheController.databaseThread.postRunnable(()->{
 			synchronized(databaseLock){
 				cancelDelayedClose();
@@ -668,6 +795,8 @@ public class AccountSessionManager{
 					r.run(db);
 				}catch(SQLiteException|IOException x){
 					Log.w(TAG, x);
+					if(onError!=null)
+						onError.run();
 				}finally{
 					closeDelayed();
 				}
@@ -713,6 +842,9 @@ public class AccountSessionManager{
 	}
 
 	public void clearInstanceInfo(){
+		customEmojis.clear();
+		instancesLastUpdated.clear();
+		emojiLoadStates.clear();
 		runOnDbThread(db->db.delete("instances", null, null));
 	}
 

@@ -53,6 +53,7 @@ import android.widget.TextView;
 import android.widget.TimePicker;
 import android.widget.Toast;
 
+import com.squareup.otto.Subscribe;
 import com.twitter.twittertext.TwitterTextEmojiRegex;
 
 import org.joinmastodon.android.E;
@@ -70,6 +71,7 @@ import org.joinmastodon.android.drafts.ComposeDraft;
 import org.joinmastodon.android.drafts.DraftAttachment;
 import org.joinmastodon.android.drafts.DraftStore;
 import org.joinmastodon.android.drafts.Segment;
+import org.joinmastodon.android.events.EmojiUpdatedEvent;
 import org.joinmastodon.android.events.StatusCountersUpdatedEvent;
 import org.joinmastodon.android.events.StatusCreatedEvent;
 import org.joinmastodon.android.events.StatusUpdatedEvent;
@@ -302,6 +304,8 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	 * block the next chance to persist.
 	 */
 	private volatile boolean tailDraftSaved;
+	private boolean eventBusRegistered;
+	private boolean requestedEmojiRefresh;
 
 	public ComposeFragment(){
 		super(R.layout.toolbar_fragment_with_progressbar);
@@ -316,8 +320,10 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		AccountSession session=AccountSessionManager.getInstance().getAccount(accountID);
 		self=session.self;
 		instanceDomain=session.domain;
-		customEmojis=AccountSessionManager.getInstance().getCustomEmojis(instanceDomain);
-		instance=AccountSessionManager.getInstance().getInstanceInfo(instanceDomain);
+		AccountSessionManager asm=AccountSessionManager.getInstance();
+		asm.loadCustomEmojisAsync(instanceDomain);
+		customEmojis=asm.getCustomEmojis(instanceDomain);
+		instance=asm.getInstanceInfo(instanceDomain);
 		if(getArguments().containsKey("editStatus")){
 			editingStatus=Parcels.unwrap(getArguments().getParcelable("editStatus"));
 		}
@@ -325,6 +331,8 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			Nav.finish(this);
 			return;
 		}
+		E.register(this);
+		eventBusRegistered=true;
 		draftStore=new DraftStore(MastodonApp.context, accountID);
 		if(savedInstanceState!=null){
 			draftId=savedInstanceState.getString("draftId");
@@ -360,8 +368,9 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 				restoredQuotedStatusId=draftToRestore.quotedStatusId;
 			}
 		}
-		if(customEmojis.isEmpty()){
-			AccountSessionManager.getInstance().updateInstanceInfo(instanceDomain);
+		if(shouldRefreshInstanceForEmptyEmojis(customEmojis, asm.getCustomEmojiLoadState(instanceDomain), requestedEmojiRefresh)){
+			requestedEmojiRefresh=true;
+			asm.updateInstanceInfo(instanceDomain);
 		}
 
 		if(instance.maxTootChars>0)
@@ -381,6 +390,12 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 
 	@Override
 	public void onDestroy(){
+		if(eventBusRegistered){
+			try{
+				E.unregister(this);
+			}catch(IllegalArgumentException ignored){}
+			eventBusRegistered=false;
+		}
 		super.onDestroy();
 		mediaViewController.cancelAllUploads();
 		for(ThreadSegment ts:extraSegments)
@@ -389,6 +404,27 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		removeBackCallback(emojiKeyboardHider);
 		removeBackCallback(sendingBackButtonBlocker);
 		removeBackCallback(discardConfirmationCallback);
+	}
+
+	@Subscribe
+	public void onEmojiUpdated(EmojiUpdatedEvent ev){
+		if(ev.instanceDomain==null || !ev.instanceDomain.equalsIgnoreCase(instanceDomain))
+			return;
+		AccountSessionManager asm=AccountSessionManager.getInstance();
+		customEmojis=asm.getCustomEmojis(instanceDomain);
+		if(shouldRefreshInstanceForEmptyEmojis(customEmojis, asm.getCustomEmojiLoadState(instanceDomain), requestedEmojiRefresh)){
+			requestedEmojiRefresh=true;
+			asm.updateInstanceInfo(instanceDomain);
+		}
+	}
+
+	/*package*/ static boolean shouldRefreshInstanceForEmptyEmojis(
+			List<EmojiCategory> emojis,
+			AccountSessionManager.EmojiLoadState loadState,
+			boolean alreadyRequested){
+		return !alreadyRequested
+				&& loadState==AccountSessionManager.EmojiLoadState.LOADED
+				&& (emojis==null || emojis.isEmpty());
 	}
 
 	@Override
