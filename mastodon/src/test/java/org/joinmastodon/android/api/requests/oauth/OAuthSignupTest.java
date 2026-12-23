@@ -38,7 +38,8 @@ public class OAuthSignupTest{
 	@Test
 	public void buildsStandardLoginAuthorizeUrlWithoutPromptCreate(){
 		String url=OAuthAuthorizeUrl.build(
-				"mastodon.social", "cid123", "mammut-android-auth://callback", "read write follow push", false, null);
+				"mastodon.social", "cid123", "mammut-android-auth://callback", "read write follow push",
+				"state-nonce-1", "challenge-value-1", false, null);
 		HttpUrl parsed=HttpUrl.parse(url);
 		assertNotNull(parsed);
 		assertEquals("https", parsed.scheme());
@@ -48,6 +49,9 @@ public class OAuthSignupTest{
 		assertEquals("cid123", parsed.queryParameter("client_id"));
 		assertEquals("mammut-android-auth://callback", parsed.queryParameter("redirect_uri"));
 		assertEquals("read write follow push", parsed.queryParameter("scope"));
+		assertEquals("state-nonce-1", parsed.queryParameter("state"));
+		assertEquals("challenge-value-1", parsed.queryParameter("code_challenge"));
+		assertEquals("S256", parsed.queryParameter("code_challenge_method"));
 		assertNull(parsed.queryParameter("prompt"));
 		assertNull(parsed.queryParameter("invite_code"));
 	}
@@ -55,18 +59,97 @@ public class OAuthSignupTest{
 	@Test
 	public void buildsMastodon5SignupAuthorizeUrlWithPromptCreateAndInviteCode(){
 		String url=OAuthAuthorizeUrl.build(
-				"mastodon.social", "cid123", "mammut-android-auth://callback", "read write follow push", true, " INV-42 ");
+				"mastodon.social", "cid123", "mammut-android-auth://callback", "read write follow push",
+				"state-nonce-2", "challenge-value-2", true, " INV-42 ");
 		HttpUrl parsed=HttpUrl.parse(url);
 		assertNotNull(parsed);
+		assertEquals("state-nonce-2", parsed.queryParameter("state"));
+		assertEquals("challenge-value-2", parsed.queryParameter("code_challenge"));
+		assertEquals("S256", parsed.queryParameter("code_challenge_method"));
 		assertEquals("create", parsed.queryParameter("prompt"));
 		assertEquals("INV-42", parsed.queryParameter("invite_code"));
 
 		String noInvite=OAuthAuthorizeUrl.build(
-				"mastodon.social", "cid123", "mammut-android-auth://callback", "read write follow push", true, "   ");
+				"mastodon.social", "cid123", "mammut-android-auth://callback", "read write follow push",
+				"state-nonce-3", "challenge-value-3", true, "   ");
 		HttpUrl parsedNoInvite=HttpUrl.parse(noInvite);
 		assertNotNull(parsedNoInvite);
+		assertEquals("state-nonce-3", parsedNoInvite.queryParameter("state"));
+		assertEquals("challenge-value-3", parsedNoInvite.queryParameter("code_challenge"));
+		assertEquals("S256", parsedNoInvite.queryParameter("code_challenge_method"));
 		assertEquals("create", parsedNoInvite.queryParameter("prompt"));
 		assertNull(parsedNoInvite.queryParameter("invite_code"));
+	}
+
+	@Test
+	public void rejectsMissingStateOrCodeChallengeWhenBuildingAuthorizeUrl(){
+		try{
+			OAuthAuthorizeUrl.build(
+					"mastodon.social", "cid123", "mammut-android-auth://callback", "read",
+					"", "challenge", false, null);
+			throw new AssertionError("Expected IllegalArgumentException for empty state");
+		}catch(IllegalArgumentException expected){
+			// expected
+		}
+
+		try{
+			OAuthAuthorizeUrl.build(
+					"mastodon.social", "cid123", "mammut-android-auth://callback", "read",
+					"state", "", false, null);
+			throw new AssertionError("Expected IllegalArgumentException for empty code_challenge");
+		}catch(IllegalArgumentException expected){
+			// expected
+		}
+	}
+
+	@Test
+	public void derivesPkceS256CodeChallengePerRfc7636(){
+		// RFC 7636 Appendix B test vector
+		String verifier="dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+		String expectedChallenge="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+		assertEquals(expectedChallenge, OAuthAuthorizeUrl.deriveCodeChallenge(verifier));
+	}
+
+	@Test
+	public void generatesUrlSafeUnpaddedRandomTokens(){
+		String first=OAuthAuthorizeUrl.generateRandomToken();
+		String second=OAuthAuthorizeUrl.generateRandomToken();
+		assertEquals(43, first.length());
+		assertEquals(43, second.length());
+		assertTrue(first.matches("^[A-Za-z0-9_-]{43}$"));
+		assertTrue(second.matches("^[A-Za-z0-9_-]{43}$"));
+		assertFalse(first.equals(second));
+	}
+
+	@Test
+	public void validatesOAuthStateCallbackInConstantTime(){
+		String expected="expected-state-token-123";
+		assertTrue(OAuthAuthorizeUrl.isStateValid(expected, "expected-state-token-123"));
+		assertFalse(OAuthAuthorizeUrl.isStateValid(expected, null));
+		assertFalse(OAuthAuthorizeUrl.isStateValid(expected, ""));
+		assertFalse(OAuthAuthorizeUrl.isStateValid(expected, "wrong-state-token-123"));
+		assertFalse(OAuthAuthorizeUrl.isStateValid(expected, "expected-state-token-12"));
+		assertFalse(OAuthAuthorizeUrl.isStateValid(expected, "expected-state-token-1234"));
+		assertFalse(OAuthAuthorizeUrl.isStateValid(null, expected));
+		assertFalse(OAuthAuthorizeUrl.isStateValid("", expected));
+		assertFalse(OAuthAuthorizeUrl.isStateValid(null, null));
+	}
+
+	@Test
+	public void serializesCodeVerifierInGetOauthTokenRequest(){
+		GetOauthToken.Request authCodeReq=new GetOauthToken.Request(
+				"cid123", "secret456", "authcode789", GetOauthToken.GrantType.AUTHORIZATION_CODE,
+				null, "mammut-android-auth://callback", "verifier-abc");
+		String authCodeJson=GSON.toJson(authCodeReq);
+		assertTrue(authCodeJson.contains("\"code_verifier\":\"verifier-abc\""));
+		assertTrue(authCodeJson.contains("\"grant_type\":\"authorization_code\""));
+
+		GetOauthToken.Request clientCredsReq=new GetOauthToken.Request(
+				"cid123", "secret456", null, GetOauthToken.GrantType.CLIENT_CREDENTIALS,
+				"read write follow push", null, null);
+		String clientCredsJson=GSON.toJson(clientCredsReq);
+		assertFalse(clientCredsJson.contains("code_verifier"));
+		assertTrue(clientCredsJson.contains("\"grant_type\":\"client_credentials\""));
 	}
 
 	@Test

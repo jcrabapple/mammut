@@ -99,6 +99,8 @@ public class AccountSessionManager{
 	private Instance authenticatingInstance;
 	private Application authenticatingApp;
 	private boolean authenticatingForSignup;
+	private String authenticatingState;
+	private String authenticatingCodeVerifier;
 	private String lastActiveAccountID;
 	private SharedPreferences prefs;
 	private boolean loadedInstances;
@@ -270,6 +272,8 @@ public class AccountSessionManager{
 	private void authenticateInternal(Activity activity, Instance instance, boolean isSignup, @Nullable String inviteCode){
 		authenticatingInstance=instance;
 		authenticatingForSignup=isSignup;
+		authenticatingState=null;
+		authenticatingCodeVerifier=null;
 		new CreateOAuthApp()
 				.setCallback(new Callback<>(){
 					@Override
@@ -294,8 +298,12 @@ public class AccountSessionManager{
 		authenticatingInstance=instance;
 		authenticatingApp=clientApp;
 		authenticatingForSignup=isSignup;
+		authenticatingState=org.joinmastodon.android.api.requests.oauth.OAuthAuthorizeUrl.generateRandomToken();
+		authenticatingCodeVerifier=org.joinmastodon.android.api.requests.oauth.OAuthAuthorizeUrl.generateRandomToken();
+		String codeChallenge=org.joinmastodon.android.api.requests.oauth.OAuthAuthorizeUrl.deriveCodeChallenge(authenticatingCodeVerifier);
 		Uri uri=Uri.parse(org.joinmastodon.android.api.requests.oauth.OAuthAuthorizeUrl.build(
-				instance.getDomain(), clientApp.clientId, REDIRECT_URI, SCOPE, isSignup, inviteCode));
+				instance.getDomain(), clientApp.clientId, REDIRECT_URI, SCOPE,
+				authenticatingState, codeChallenge, isSignup, inviteCode));
 
 		try{
 			new CustomTabsIntent.Builder()
@@ -304,6 +312,7 @@ public class AccountSessionManager{
 					.build()
 					.launchUrl(activity, uri);
 		}catch(ActivityNotFoundException x){
+			clearAuthenticatingSession();
 			Toast.makeText(activity, R.string.no_app_to_handle_action, Toast.LENGTH_SHORT).show();
 		}
 	}
@@ -324,10 +333,22 @@ public class AccountSessionManager{
 		return authenticatingForSignup;
 	}
 
+	@Nullable
+	public String getAuthenticatingState(){
+		return authenticatingState;
+	}
+
+	@Nullable
+	public String getAuthenticatingCodeVerifier(){
+		return authenticatingCodeVerifier;
+	}
+
 	public void clearAuthenticatingSession(){
 		authenticatingInstance=null;
 		authenticatingApp=null;
 		authenticatingForSignup=false;
+		authenticatingState=null;
+		authenticatingCodeVerifier=null;
 	}
 
 	public void maybeUpdateLocalInfo(){
