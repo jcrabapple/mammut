@@ -228,6 +228,8 @@ public class ComposeAutocompleteViewController{
 	}
 
 	private void updateEmojiAutocomplete(String text){
+		if(text==null || text.isEmpty() || text.charAt(0)!=':')
+			return;
 		AccountSessionManager asm=AccountSessionManager.getInstance();
 		AccountSession session=asm.tryGetAccount(accountID);
 		if(session==null)

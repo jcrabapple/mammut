@@ -4,8 +4,6 @@ import android.content.Context;
 import android.view.View;
 import android.widget.FrameLayout;
 
-import java.util.Objects;
-
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -40,23 +38,40 @@ public class StickyHeadersOverlay{
 		parent.addOnScrollListener(new RecyclerView.OnScrollListener(){
 			@Override
 			public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy){
-				if(currentHeaderHolder==null){
-					currentHeaderHolder=parent.getAdapter().createViewHolder(parent, headerViewType);
-					headerWrapper.addView(currentHeaderHolder.itemView);
+				RecyclerView.Adapter<RecyclerView.ViewHolder> adapter=parent.getAdapter();
+				if(adapter==null || adapter.getItemCount()==0 || parent.getChildCount()==0){
+					if(currentHeaderHolder!=null)
+						currentHeaderHolder.itemView.setVisibility(View.GONE);
+					return;
 				}
-				int firstVisiblePos=parent.getChildAdapterPosition(parent.getChildAt(0));
-				RecyclerView.Adapter<RecyclerView.ViewHolder> adapter=Objects.requireNonNull(parent.getAdapter());
-				// Go backwards from the first visible position to find the previous header
+				View firstChild=parent.getChildAt(0);
+				int firstVisiblePos=parent.getChildAdapterPosition(firstChild);
+				if(firstVisiblePos==RecyclerView.NO_POSITION)
+					return;
+				// Go backwards from the first visible position to find the previous header.
+				// Query getItemViewType before createViewHolder so MergeRecyclerAdapter populates its viewTypeMapping.
+				int headerPos=-1;
 				for(int i=firstVisiblePos;i>=0;i--){
 					if(adapter.getItemViewType(i)==headerViewType){
-						if(currentHeaderHolder.getAbsoluteAdapterPosition()!=i){
-							adapter.bindViewHolder(currentHeaderHolder, i);
-						}
+						headerPos=i;
 						break;
 					}
 				}
+				if(headerPos==-1){
+					if(currentHeaderHolder!=null)
+						currentHeaderHolder.itemView.setVisibility(View.GONE);
+					return;
+				}
+				if(currentHeaderHolder==null){
+					currentHeaderHolder=adapter.createViewHolder(parent, headerViewType);
+					headerWrapper.addView(currentHeaderHolder.itemView);
+				}
+				currentHeaderHolder.itemView.setVisibility(View.VISIBLE);
+				if(currentHeaderHolder.getAbsoluteAdapterPosition()!=headerPos){
+					adapter.bindViewHolder(currentHeaderHolder, headerPos);
+				}
 				if(currentHeaderHolder instanceof HeaderViewHolder hvh){
-					hvh.setStickyFactor(firstVisiblePos==0 && parent.getChildAt(0).getTop()==0 ? 0 : 1);
+					hvh.setStickyFactor(firstVisiblePos==0 && firstChild.getTop()==0 ? 0 : 1);
 				}
 				// Now go forward and find the next header view to possibly offset the current one
 				for(int i=firstVisiblePos+1;i<adapter.getItemCount();i++){

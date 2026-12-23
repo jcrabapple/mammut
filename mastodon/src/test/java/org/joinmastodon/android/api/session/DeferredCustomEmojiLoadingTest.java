@@ -213,6 +213,149 @@ public class DeferredCustomEmojiLoadingTest{
 	}
 
 	@Test
+	public void loadedStateIsNeverVisibleBeforeCustomEmojisArePopulated() throws Exception{
+		for(int iter=0; iter<50; iter++){
+			ConcurrentHashMap<String, List<EmojiCategory>> customEmojis=new ConcurrentHashMap<>();
+			ConcurrentHashMap<String, EmojiLoadState> states=new ConcurrentHashMap<>();
+			ConcurrentHashMap<String, Long> lastUpdatedMap=new ConcurrentHashMap<>();
+			String domain="vis"+iter+".social";
+			List<Emoji> batch=new ArrayList<>(200);
+			for(int i=0; i<200; i++){
+				batch.add(makeEmoji("e_"+i, "Cat "+(i%10), true));
+			}
+
+			assertTrue(CustomEmojiLoader.tryBeginEmojiLoad(domain, states));
+
+			CountDownLatch start=new CountDownLatch(1);
+			CountDownLatch done=new CountDownLatch(2);
+			AtomicInteger violations=new AtomicInteger();
+
+			Thread writer=new Thread(()->{
+				try{
+					start.await(5, TimeUnit.SECONDS);
+					CustomEmojiLoader.completeDiskEmojiLoad(domain, batch, 1_700_000_000_000L,
+							customEmojis, states, lastUpdatedMap, null);
+				}catch(InterruptedException ignored){
+				}finally{
+					done.countDown();
+				}
+			});
+			Thread reader=new Thread(()->{
+				try{
+					start.await(5, TimeUnit.SECONDS);
+					while(true){
+						EmojiLoadState state=states.get(domain);
+						if(state==EmojiLoadState.LOADED){
+							List<EmojiCategory> categories=customEmojis.get(domain);
+							if(categories==null || categories.isEmpty()){
+								violations.incrementAndGet();
+							}
+							break;
+						}
+					}
+				}catch(InterruptedException ignored){
+				}finally{
+					done.countDown();
+				}
+			});
+
+			writer.start();
+			reader.start();
+			start.countDown();
+			assertTrue(done.await(5, TimeUnit.SECONDS));
+			assertEquals("Reader must never observe LOADED before customEmojis is populated", 0, violations.get());
+		}
+	}
+
+	@Test
+	public void concurrentDiskAndNetworkCompletionNeverLeavesStaleDiskDataOverNetwork() throws Exception{
+		for(int iter=0; iter<50; iter++){
+			ConcurrentHashMap<String, List<EmojiCategory>> customEmojis=new ConcurrentHashMap<>();
+			ConcurrentHashMap<String, EmojiLoadState> states=new ConcurrentHashMap<>();
+			ConcurrentHashMap<String, Long> lastUpdatedMap=new ConcurrentHashMap<>();
+			String domain="concurrent"+iter+".social";
+			long networkTs=2_000_000_000_000L;
+
+			assertTrue(CustomEmojiLoader.tryBeginEmojiLoad(domain, states));
+
+			CountDownLatch start=new CountDownLatch(1);
+			CountDownLatch done=new CountDownLatch(2);
+			List<Emoji> diskEmojis=(iter%2==0) ? List.of(makeEmoji("stale", "Old", true)) : null;
+			List<Emoji> networkEmojis=List.of(makeEmoji("fresh", "New", true));
+
+			Thread diskThread=new Thread(()->{
+				try{
+					start.await(5, TimeUnit.SECONDS);
+					CustomEmojiLoader.completeDiskEmojiLoad(domain, diskEmojis,
+							1_000_000_000_000L, customEmojis, states, lastUpdatedMap, null);
+				}catch(InterruptedException ignored){
+				}finally{
+					done.countDown();
+				}
+			});
+			Thread networkThread=new Thread(()->{
+				try{
+					start.await(5, TimeUnit.SECONDS);
+					CustomEmojiLoader.completeNetworkEmojiLoad(domain, networkEmojis, networkTs,
+							customEmojis, states, lastUpdatedMap);
+				}catch(InterruptedException ignored){
+				}finally{
+					done.countDown();
+				}
+			});
+
+			diskThread.start();
+			networkThread.start();
+			start.countDown();
+			assertTrue(done.await(5, TimeUnit.SECONDS));
+
+			assertEquals(EmojiLoadState.LOADED, states.get(domain));
+			assertEquals("Network timestamp must never be overwritten or removed by disk load",
+					Long.valueOf(networkTs), lastUpdatedMap.get(domain));
+			List<EmojiCategory> categories=customEmojis.get(domain);
+			assertNotNull(categories);
+			assertEquals(1, categories.size());
+			assertEquals("fresh", categories.get(0).emojis.get(0).shortcode);
+		}
+	}
+
+	@Test
+	public void removeDomainAndClearResetStateForSubsequentReload(){
+		ConcurrentHashMap<String, List<EmojiCategory>> customEmojis=new ConcurrentHashMap<>();
+		ConcurrentHashMap<String, EmojiLoadState> states=new ConcurrentHashMap<>();
+		ConcurrentHashMap<String, Long> lastUpdatedMap=new ConcurrentHashMap<>();
+
+		CustomEmojiLoader.completeNetworkEmojiLoad("a.social", List.of(makeEmoji("a", "Cat", true)), 100L,
+				customEmojis, states, lastUpdatedMap);
+		CustomEmojiLoader.completeNetworkEmojiLoad("b.social", List.of(makeEmoji("b", "Cat", true)), 200L,
+				customEmojis, states, lastUpdatedMap);
+
+		CustomEmojiLoader.removeDomain("A.SOCIAL", customEmojis, states, lastUpdatedMap);
+		assertNull(customEmojis.get("a.social"));
+		assertNull(states.get("a.social"));
+		assertNull(lastUpdatedMap.get("a.social"));
+		assertEquals(EmojiLoadState.LOADED, states.get("b.social"));
+		assertTrue(CustomEmojiLoader.tryBeginEmojiLoad("a.social", states));
+
+		CustomEmojiLoader.clear(customEmojis, states, lastUpdatedMap);
+		assertTrue(customEmojis.isEmpty());
+		assertTrue(states.isEmpty());
+		assertTrue(lastUpdatedMap.isEmpty());
+		assertTrue(CustomEmojiLoader.tryBeginEmojiLoad("b.social", states));
+	}
+
+	@Test
+	public void groupCustomEmojisHandlesNullListAndNullElements(){
+		assertTrue(CustomEmojiLoader.groupCustomEmojis(null).isEmpty());
+		List<Emoji> withNull=new ArrayList<>();
+		withNull.add(null);
+		withNull.add(makeEmoji("ok", "Cat", true));
+		List<EmojiCategory> grouped=CustomEmojiLoader.groupCustomEmojis(withNull);
+		assertEquals(1, grouped.size());
+		assertEquals("ok", grouped.get(0).emojis.get(0).shortcode);
+	}
+
+	@Test
 	public void startupMetadataParseIsSignificantlyFasterThanEagerMultiMegabyteEmojiParse(){
 		// Build a realistic large-instance emoji catalog (~5,000 custom emojis, >1 MB JSON).
 		List<Emoji> catalog=new ArrayList<>(5000);

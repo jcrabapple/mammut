@@ -321,8 +321,6 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		self=session.self;
 		instanceDomain=session.domain;
 		AccountSessionManager asm=AccountSessionManager.getInstance();
-		asm.loadCustomEmojisAsync(instanceDomain);
-		customEmojis=asm.getCustomEmojis(instanceDomain);
 		instance=asm.getInstanceInfo(instanceDomain);
 		if(getArguments().containsKey("editStatus")){
 			editingStatus=Parcels.unwrap(getArguments().getParcelable("editStatus"));
@@ -333,6 +331,9 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		}
 		E.register(this);
 		eventBusRegistered=true;
+		asm.loadCustomEmojisAsync(instanceDomain);
+		AccountSessionManager.EmojiLoadState emojiLoadState=asm.getCustomEmojiLoadState(instanceDomain);
+		customEmojis=asm.getCustomEmojis(instanceDomain);
 		draftStore=new DraftStore(MastodonApp.context, accountID);
 		if(savedInstanceState!=null){
 			draftId=savedInstanceState.getString("draftId");
@@ -368,7 +369,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 				restoredQuotedStatusId=draftToRestore.quotedStatusId;
 			}
 		}
-		if(shouldRefreshInstanceForEmptyEmojis(customEmojis, asm.getCustomEmojiLoadState(instanceDomain), requestedEmojiRefresh)){
+		if(shouldRefreshInstanceForEmptyEmojis(customEmojis, emojiLoadState, requestedEmojiRefresh)){
 			requestedEmojiRefresh=true;
 			asm.updateInstanceInfo(instanceDomain);
 		}
@@ -411,8 +412,9 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		if(ev.instanceDomain==null || !ev.instanceDomain.equalsIgnoreCase(instanceDomain))
 			return;
 		AccountSessionManager asm=AccountSessionManager.getInstance();
+		AccountSessionManager.EmojiLoadState loadState=asm.getCustomEmojiLoadState(instanceDomain);
 		customEmojis=asm.getCustomEmojis(instanceDomain);
-		if(shouldRefreshInstanceForEmptyEmojis(customEmojis, asm.getCustomEmojiLoadState(instanceDomain), requestedEmojiRefresh)){
+		if(shouldRefreshInstanceForEmptyEmojis(customEmojis, loadState, requestedEmojiRefresh)){
 			requestedEmojiRefresh=true;
 			asm.updateInstanceInfo(instanceDomain);
 		}
