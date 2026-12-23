@@ -5,20 +5,32 @@ import org.joinmastodon.android.model.AccountField;
 import org.joinmastodon.android.model.Quote;
 import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.model.StatusPrivacy;
+import org.junit.Before;
 import org.junit.Test;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class FediScrobbleClientTest{
+	@Before
+	public void setUp(){
+		FediScrobbleClient.clearCaches();
+		FediScrobbleClient.resetDiscoveryStatsForTest();
+	}
 	private static Account accountWithFields(AccountField... fields){
 		Account acc=new Account();
 		acc.fields=List.of(fields);
@@ -229,5 +241,310 @@ public class FediScrobbleClientTest{
 		assertTrue(sanitized.live);
 		assertNull(sanitized.coverUrl);
 		assertEquals("https://fediscrobble.app/users/jcrabapple", sanitized.url);
+	}
+
+	@Test
+	public void cachesPositiveAndNegativeDiscoveryResultsPerAccount(){
+		Account matching=accountWithFields(
+				field("Website", "<a href=\"https://example.org\" rel=\"me\">site</a>", true),
+				field("Music", "<a href=\"https://fediscrobble.app/users/jason\" rel=\"me\">fediscrobble</a>", true)
+		);
+		matching.id="acct-matching";
+		matching.note="<p>Just listening to records</p>";
+
+		FediScrobbleClient.ProfileTarget first=FediScrobbleClient.discoverProfileTarget(matching, null, false);
+		assertNotNull(first);
+		assertEquals("jason", first.handle);
+		assertEquals(1L, FediScrobbleClient.getDiscoveryComputeCount());
+		long jsoupAfterFirst=FediScrobbleClient.getJsoupParseCount();
+		assertEquals(2L, jsoupAfterFirst);
+
+		// Second call must hit the cache with zero recomputation and zero Jsoup parses.
+		FediScrobbleClient.ProfileTarget second=FediScrobbleClient.discoverProfileTarget(matching, null, false);
+		assertSame(first, second);
+		assertEquals(1L, FediScrobbleClient.getDiscoveryComputeCount());
+		assertEquals(jsoupAfterFirst, FediScrobbleClient.getJsoupParseCount());
+
+		// Non-matching account must also be cached as an explicit negative result.
+		Account nonMatching=accountWithFields(
+				field("Website", "<a href=\"https://jcrabapple.com\" rel=\"me\">blog</a>", true),
+				field("GitHub", "<a href=\"https://github.com/jcrabapple\">github</a>", false)
+		);
+		nonMatching.id="acct-none";
+		nonMatching.note="<p>Follow me: <a href=\"https://mastodon.example.org/@alice\">@alice</a></p>";
+
+		assertNull(FediScrobbleClient.discoverProfileTarget(nonMatching, null, false));
+		assertEquals(2L, FediScrobbleClient.getDiscoveryComputeCount());
+		long jsoupAfterNegative=FediScrobbleClient.getJsoupParseCount();
+		assertEquals(4L, jsoupAfterNegative);
+
+		assertNull(FediScrobbleClient.discoverProfileTarget(nonMatching, null, false));
+		assertEquals(2L, FediScrobbleClient.getDiscoveryComputeCount());
+		assertEquals(jsoupAfterNegative, FediScrobbleClient.getJsoupParseCount());
+	}
+
+	@Test
+	public void invalidatesDiscoveryCacheWhenAccountMetadataOrSettingsChange(){
+		Account acc=new Account();
+		acc.id="acct-mutable";
+		AccountField f=field("Website", "<a href=\"https://scrobble.snakepit.us/users/jason\">link</a>", false);
+		acc.fields=new ArrayList<>(List.of(f));
+		acc.note="<p>Hello world</p>";
+
+		// Initial miss: Website + non-default host without configuredOrigin -> null
+		assertNull(FediScrobbleClient.discoverProfileTarget(acc, null, false));
+		assertEquals(1L, FediScrobbleClient.getDiscoveryComputeCount());
+
+		// Changing configuredOrigin produces a cache miss and matches custom host
+		FediScrobbleClient.ProfileTarget withOrigin=FediScrobbleClient.discoverProfileTarget(acc, "https://scrobble.snakepit.us", false);
+		assertNotNull(withOrigin);
+		assertEquals("jason", withOrigin.handle);
+		assertEquals(2L, FediScrobbleClient.getDiscoveryComputeCount());
+
+		// Equivalent unnormalized origin (trailing slash) hits the same cache entry
+		FediScrobbleClient.ProfileTarget withTrailingSlash=FediScrobbleClient.discoverProfileTarget(acc, "https://scrobble.snakepit.us/", false);
+		assertSame(withOrigin, withTrailingSlash);
+		assertEquals(2L, FediScrobbleClient.getDiscoveryComputeCount());
+
+		// Changing requireVerified produces a cache miss and rejects unverified field
+		assertNull(FediScrobbleClient.discoverProfileTarget(acc, "https://scrobble.snakepit.us", true));
+		assertEquals(3L, FediScrobbleClient.getDiscoveryComputeCount());
+
+		// Modifying field.verifiedAt produces a cache miss and now passes requireVerified=true
+		f.verifiedAt=Instant.parse("2026-12-08T18:30:00Z");
+		FediScrobbleClient.ProfileTarget verifiedTarget=FediScrobbleClient.discoverProfileTarget(acc, "https://scrobble.snakepit.us", true);
+		assertNotNull(verifiedTarget);
+		assertTrue(verifiedTarget.verified);
+		assertEquals(4L, FediScrobbleClient.getDiscoveryComputeCount());
+
+		// Modifying field.verifiedAt timestamp itself also misses the cache
+		f.verifiedAt=Instant.parse("2026-12-09T18:30:00Z");
+		assertNotNull(FediScrobbleClient.discoverProfileTarget(acc, "https://scrobble.snakepit.us", true));
+		assertEquals(5L, FediScrobbleClient.getDiscoveryComputeCount());
+
+		// Modifying field.name to a label hint allows matching even without configuredOrigin
+		f.name="Music";
+		FediScrobbleClient.ProfileTarget byLabelHint=FediScrobbleClient.discoverProfileTarget(acc, null, true);
+		assertNotNull(byLabelHint);
+		assertEquals("jason", byLabelHint.handle);
+		assertEquals(6L, FediScrobbleClient.getDiscoveryComputeCount());
+
+		// Modifying field.value updates the discovered handle
+		f.value="<a href=\"https://scrobble.snakepit.us/users/alice\">link</a>";
+		FediScrobbleClient.ProfileTarget updatedValue=FediScrobbleClient.discoverProfileTarget(acc, null, true);
+		assertNotNull(updatedValue);
+		assertEquals("alice", updatedValue.handle);
+		assertEquals(7L, FediScrobbleClient.getDiscoveryComputeCount());
+
+		// Clearing fields and modifying account.note falls back to bio discovery
+		acc.fields.clear();
+		acc.note="<p>FediScrobble:<br><a href=\"https://fediscrobble.app/@biohandle\">bio</a></p>";
+		FediScrobbleClient.ProfileTarget fromBio=FediScrobbleClient.discoverProfileTarget(acc, null, false);
+		assertNotNull(fromBio);
+		assertEquals("biohandle", fromBio.handle);
+		assertEquals("bio", fromBio.source);
+		assertEquals(8L, FediScrobbleClient.getDiscoveryComputeCount());
+
+		// Updating account.note again misses the cache and returns the new bio handle
+		acc.note="<p>FediScrobble:<br><a href=\"https://fediscrobble.app/@updatedbio\">bio</a></p>";
+		FediScrobbleClient.ProfileTarget updatedBio=FediScrobbleClient.discoverProfileTarget(acc, null, false);
+		assertNotNull(updatedBio);
+		assertEquals("updatedbio", updatedBio.handle);
+		assertEquals(9L, FediScrobbleClient.getDiscoveryComputeCount());
+	}
+
+	@Test
+	public void cachesAccountsWithNullIdUsingContentFingerprint(){
+		Account a1=accountWithFields(field("Music", "https://fediscrobble.app/@alice", false));
+		Account a2=accountWithFields(field("Music", "https://fediscrobble.app/@alice", false));
+		Account a3=accountWithFields(field("Music", "https://fediscrobble.app/@bob", false));
+
+		FediScrobbleClient.ProfileTarget t1=FediScrobbleClient.discoverProfileTarget(a1, null, false);
+		FediScrobbleClient.ProfileTarget t2=FediScrobbleClient.discoverProfileTarget(a2, null, false);
+		FediScrobbleClient.ProfileTarget t3=FediScrobbleClient.discoverProfileTarget(a3, null, false);
+
+		assertNotNull(t1);
+		assertSame(t1, t2);
+		assertEquals("alice", t1.handle);
+		assertNotNull(t3);
+		assertEquals("bob", t3.handle);
+		assertEquals(2L, FediScrobbleClient.getDiscoveryComputeCount());
+	}
+
+	@Test
+	public void clearCachesEmptiesDiscoveryCache(){
+		Account acc=accountWithFields(field("FediScrobble", "<a href=\"https://fediscrobble.app/@jason\">me</a>", true));
+		acc.id="acct-clear";
+
+		assertNotNull(FediScrobbleClient.discoverProfileTarget(acc, null, false));
+		assertEquals(1, FediScrobbleClient.getDiscoveryCacheSize());
+		assertEquals(1L, FediScrobbleClient.getDiscoveryComputeCount());
+
+		FediScrobbleClient.clearCaches();
+		assertEquals(0, FediScrobbleClient.getDiscoveryCacheSize());
+
+		assertNotNull(FediScrobbleClient.discoverProfileTarget(acc, null, false));
+		assertEquals(1, FediScrobbleClient.getDiscoveryCacheSize());
+		assertEquals(2L, FediScrobbleClient.getDiscoveryComputeCount());
+	}
+
+	@Test
+	public void discoveryCacheIsBoundedAtMaxCacheEntries(){
+		int total=FediScrobbleClient.MAX_CACHE_ENTRIES+50;
+		for(int i=0; i<total; i++){
+			Account acc=new Account();
+			acc.id="acct-"+i;
+			acc.note="<p>Bio "+i+"</p>";
+			acc.fields=Collections.emptyList();
+			assertNull(FediScrobbleClient.discoverProfileTarget(acc, null, false));
+		}
+		assertEquals(FediScrobbleClient.MAX_CACHE_ENTRIES, FediScrobbleClient.getDiscoveryCacheSize());
+	}
+
+	@Test
+	public void extractFirstUrlSkipsJsoupForPlainTextValues(){
+		assertEquals("https://fediscrobble.app/@alice", FediScrobbleClient.extractFirstUrl("https://fediscrobble.app/@alice"));
+		assertEquals("https://fediscrobble.app/users/bob", FediScrobbleClient.extractFirstUrl("Listen at https://fediscrobble.app/users/bob right now"));
+		assertNull(FediScrobbleClient.extractFirstUrl("Just plain text without any url"));
+		assertEquals(0L, FediScrobbleClient.getJsoupParseCount());
+
+		assertEquals(
+				"https://fediscrobble.app/users/jason",
+				FediScrobbleClient.extractFirstUrl("<a href=\"https://fediscrobble.app/users/jason\" rel=\"me\">jason</a>")
+		);
+		assertEquals(1L, FediScrobbleClient.getJsoupParseCount());
+	}
+
+	@Test
+	public void discoveryCacheIsThreadSafeUnderConcurrentAccess() throws Exception{
+		List<Account> accounts=new ArrayList<>();
+		for(int i=0; i<16; i++){
+			Account acc=accountWithFields(
+					field("Website", "<a href=\"https://example.org/"+i+"\" rel=\"me\">site</a>", true),
+					field("FediScrobble", "<a href=\"https://fediscrobble.app/users/user"+i+"\" rel=\"me\">fs</a>", true)
+			);
+			acc.id="concurrent-"+i;
+			accounts.add(acc);
+		}
+
+		ExecutorService pool=Executors.newFixedThreadPool(4);
+		try{
+			List<Callable<Void>> tasks=new ArrayList<>();
+			for(int t=0; t<4; t++){
+				final int worker=t;
+				tasks.add(()->{
+					for(int iter=0; iter<200; iter++){
+						Account acc=accounts.get((iter+worker)%accounts.size());
+						FediScrobbleClient.ProfileTarget target=FediScrobbleClient.discoverProfileTarget(acc, null, false);
+						assertNotNull(target);
+						assertEquals("user"+((iter+worker)%accounts.size()), target.handle);
+						if(worker==0 && iter%50==0)
+							FediScrobbleClient.clearCaches();
+					}
+					return null;
+				});
+			}
+			for(Future<Void> f:pool.invokeAll(tasks)){
+				f.get();
+			}
+		}finally{
+			pool.shutdownNow();
+		}
+	}
+
+	@Test
+	public void benchmarkTimelineDiscoveryCacheReducesRuntimeAndJsoupParses(){
+		// 40-status timeline across 8 recurring authors (5 statuses per author),
+		// mixing verified HTML fields, bio-only matches, and non-matching accounts.
+		List<Account> authors=new ArrayList<>();
+		for(int i=0; i<8; i++){
+			Account acc=new Account();
+			acc.id="bench-author-"+i;
+			if(i%3==0){
+				acc.fields=List.of(
+						field("Blog", "<a href=\"https://blog.example.org/u"+i+"\" rel=\"me\">blog</a>", true),
+						field("GitHub", "<a href=\"https://github.com/u"+i+"\">github</a>", false),
+						field("FediScrobble", "<a href=\"https://fediscrobble.app/users/user"+i+"\" rel=\"me\">fs</a>", true)
+				);
+				acc.note="<p>Music fan #"+i+"</p>";
+			}else if(i%3==1){
+				acc.fields=List.of(
+						field("Website", "<a href=\"https://site.example.org/u"+i+"\" rel=\"me\">site</a>", true),
+						field("Location", "Earth", false)
+				);
+				acc.note="<p>Bio paragraph one with <a href=\"https://example.org/a\">a link</a></p>"
+						+"<p>FediScrobble:   <br>  <a href=\"https://fediscrobble.app/@biouser"+i+"\">https://fediscrobble.app/@biouser"+i+"</a></p>";
+			}else{
+				acc.fields=List.of(
+						field("Website", "<a href=\"https://personal.example.org/u"+i+"\" rel=\"me\">site</a>", true),
+						field("Mastodon", "<a href=\"https://mastodon.social/@u"+i+"\">@u"+i+"</a>", false),
+						field("Pronouns", "they/them", false)
+				);
+				acc.note="<p>Just posting updates and photos <a href=\"https://photos.example.org/u"+i+"\">gallery</a></p>";
+			}
+			authors.add(acc);
+		}
+
+		List<Account> timeline40=new ArrayList<>(40);
+		for(int i=0; i<40; i++){
+			timeline40.add(authors.get(i%authors.size()));
+		}
+
+		// Warm up JIT
+		for(int w=0; w<20; w++){
+			FediScrobbleClient.clearCaches();
+			for(Account a:timeline40)
+				FediScrobbleClient.discoverProfileTarget(a, null, false);
+		}
+
+		// Verify Jsoup parse count on a single 40-status page:
+		// Without caching (clearing before each status) vs with caching.
+		FediScrobbleClient.clearCaches();
+		FediScrobbleClient.resetDiscoveryStatsForTest();
+		for(Account a:timeline40){
+			FediScrobbleClient.clearCaches();
+			FediScrobbleClient.discoverProfileTarget(a, null, false);
+		}
+		long uncachedJsoupPerPage=FediScrobbleClient.getJsoupParseCount();
+
+		FediScrobbleClient.clearCaches();
+		FediScrobbleClient.resetDiscoveryStatsForTest();
+		for(Account a:timeline40){
+			FediScrobbleClient.discoverProfileTarget(a, null, false);
+		}
+		long cachedJsoupFirstPage=FediScrobbleClient.getJsoupParseCount();
+		assertTrue("Cached page should invoke far fewer Jsoup parses ("+cachedJsoupFirstPage+" vs "+uncachedJsoupPerPage+")",
+				cachedJsoupFirstPage<uncachedJsoupPerPage);
+		assertEquals(authors.size(), FediScrobbleClient.getDiscoveryComputeCount());
+
+		// A second 40-status pass over the same authors triggers zero Jsoup parses and zero recomputations.
+		for(Account a:timeline40){
+			FediScrobbleClient.discoverProfileTarget(a, null, false);
+		}
+		assertEquals(cachedJsoupFirstPage, FediScrobbleClient.getJsoupParseCount());
+		assertEquals(authors.size(), FediScrobbleClient.getDiscoveryComputeCount());
+
+		// Measure runtime over 100 pages of 40 statuses each.
+		int pages=100;
+		long uncachedStart=System.nanoTime();
+		for(int p=0; p<pages; p++){
+			for(Account a:timeline40){
+				FediScrobbleClient.clearCaches();
+				FediScrobbleClient.discoverProfileTarget(a, null, false);
+			}
+		}
+		long uncachedNanos=System.nanoTime()-uncachedStart;
+
+		FediScrobbleClient.clearCaches();
+		long cachedStart=System.nanoTime();
+		for(int p=0; p<pages; p++){
+			for(Account a:timeline40){
+				FediScrobbleClient.discoverProfileTarget(a, null, false);
+			}
+		}
+		long cachedNanos=System.nanoTime()-cachedStart;
+
+		assertTrue("Cached discovery ("+cachedNanos+" ns) should be faster than uncached ("+uncachedNanos+" ns)",
+				cachedNanos<uncachedNanos);
 	}
 }
