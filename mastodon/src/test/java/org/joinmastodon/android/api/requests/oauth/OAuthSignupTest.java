@@ -83,22 +83,35 @@ public class OAuthSignupTest{
 
 	@Test
 	public void rejectsMissingStateOrCodeChallengeWhenBuildingAuthorizeUrl(){
-		try{
-			OAuthAuthorizeUrl.build(
-					"mastodon.social", "cid123", "mammut-android-auth://callback", "read",
-					"", "challenge", false, null);
-			throw new AssertionError("Expected IllegalArgumentException for empty state");
-		}catch(IllegalArgumentException expected){
-			// expected
+		for(String badState : new String[]{null, ""}){
+			try{
+				OAuthAuthorizeUrl.build(
+						"mastodon.social", "cid123", "mammut-android-auth://callback", "read",
+						badState, "challenge", false, null);
+				throw new AssertionError("Expected IllegalArgumentException for missing state");
+			}catch(IllegalArgumentException expected){
+				// expected
+			}
 		}
 
-		try{
-			OAuthAuthorizeUrl.build(
-					"mastodon.social", "cid123", "mammut-android-auth://callback", "read",
-					"state", "", false, null);
-			throw new AssertionError("Expected IllegalArgumentException for empty code_challenge");
-		}catch(IllegalArgumentException expected){
-			// expected
+		for(String badChallenge : new String[]{null, ""}){
+			try{
+				OAuthAuthorizeUrl.build(
+						"mastodon.social", "cid123", "mammut-android-auth://callback", "read",
+						"state", badChallenge, false, null);
+				throw new AssertionError("Expected IllegalArgumentException for missing code_challenge");
+			}catch(IllegalArgumentException expected){
+				// expected
+			}
+		}
+
+		for(String badVerifier : new String[]{null, ""}){
+			try{
+				OAuthAuthorizeUrl.deriveCodeChallenge(badVerifier);
+				throw new AssertionError("Expected IllegalArgumentException for missing code_verifier");
+			}catch(IllegalArgumentException expected){
+				// expected
+			}
 		}
 	}
 

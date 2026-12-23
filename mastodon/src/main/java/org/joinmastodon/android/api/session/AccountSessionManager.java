@@ -47,6 +47,7 @@ import org.joinmastodon.android.api.requests.instance.GetCustomEmojis;
 import org.joinmastodon.android.api.requests.instance.GetInstanceV1;
 import org.joinmastodon.android.api.requests.instance.GetInstanceV2;
 import org.joinmastodon.android.api.requests.oauth.CreateOAuthApp;
+import org.joinmastodon.android.api.requests.oauth.OAuthAuthorizeUrl;
 import org.joinmastodon.android.events.AccountLoggedOutEvent;
 import org.joinmastodon.android.events.EmojiUpdatedEvent;
 import org.joinmastodon.android.model.Account;
@@ -270,10 +271,9 @@ public class AccountSessionManager{
 	}
 
 	private void authenticateInternal(Activity activity, Instance instance, boolean isSignup, @Nullable String inviteCode){
+		clearAuthenticatingSession();
 		authenticatingInstance=instance;
 		authenticatingForSignup=isSignup;
-		authenticatingState=null;
-		authenticatingCodeVerifier=null;
 		new CreateOAuthApp()
 				.setCallback(new Callback<>(){
 					@Override
@@ -283,6 +283,7 @@ public class AccountSessionManager{
 
 					@Override
 					public void onError(ErrorResponse error){
+						clearAuthenticatingSession();
 						error.showToast(activity);
 					}
 				})
@@ -295,15 +296,18 @@ public class AccountSessionManager{
 	}
 
 	public void authenticate(Activity activity, Instance instance, Application clientApp, boolean isSignup, @Nullable String inviteCode){
+		clearAuthenticatingSession();
+		String state=OAuthAuthorizeUrl.generateRandomToken();
+		String codeVerifier=OAuthAuthorizeUrl.generateRandomToken();
+		String codeChallenge=OAuthAuthorizeUrl.deriveCodeChallenge(codeVerifier);
+		Uri uri=Uri.parse(OAuthAuthorizeUrl.build(
+				instance.getDomain(), clientApp.clientId, REDIRECT_URI, SCOPE,
+				state, codeChallenge, isSignup, inviteCode));
 		authenticatingInstance=instance;
 		authenticatingApp=clientApp;
 		authenticatingForSignup=isSignup;
-		authenticatingState=org.joinmastodon.android.api.requests.oauth.OAuthAuthorizeUrl.generateRandomToken();
-		authenticatingCodeVerifier=org.joinmastodon.android.api.requests.oauth.OAuthAuthorizeUrl.generateRandomToken();
-		String codeChallenge=org.joinmastodon.android.api.requests.oauth.OAuthAuthorizeUrl.deriveCodeChallenge(authenticatingCodeVerifier);
-		Uri uri=Uri.parse(org.joinmastodon.android.api.requests.oauth.OAuthAuthorizeUrl.build(
-				instance.getDomain(), clientApp.clientId, REDIRECT_URI, SCOPE,
-				authenticatingState, codeChallenge, isSignup, inviteCode));
+		authenticatingState=state;
+		authenticatingCodeVerifier=codeVerifier;
 
 		try{
 			new CustomTabsIntent.Builder()
