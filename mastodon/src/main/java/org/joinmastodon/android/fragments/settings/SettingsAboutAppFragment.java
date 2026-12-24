@@ -223,6 +223,10 @@ public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
 			else
 				editor.putString(key, (String) value);
 		}
+		// Migrate older backups that only exported legacy showDividers without postDividerStyle
+		if(values.containsKey("showDividers") && !values.containsKey("postDividerStyle") && values.get("showDividers") instanceof Boolean legacyShow){
+			editor.putString("postDividerStyle", GlobalUserPreferences.resolvePostDividerStyle(null, legacyShow).name());
+		}
 		//explicitly immediately since the app will restarted soon after
 		// and it may not have the time to write the values in the background
 		return editor.commit();
@@ -345,6 +349,9 @@ public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
 			m.put("hapticFeedback", PrefRule.bool());
 			m.put("mentionRebloggerAutomatically", PrefRule.bool());
 			m.put("showDividers", PrefRule.bool());
+			m.put("postDividerStyle", PrefRule.enumValue(GlobalUserPreferences.PostDividerStyle.class));
+			m.put("postSpacing", PrefRule.enumValue(GlobalUserPreferences.PostSpacing.class));
+			m.put("alternatingPostBackgrounds", PrefRule.bool());
 			m.put("fullWidthPosts", PrefRule.bool());
 			m.put("relocatePublishButton", PrefRule.bool());
 			m.put("showPostsWithoutAlt", PrefRule.bool());

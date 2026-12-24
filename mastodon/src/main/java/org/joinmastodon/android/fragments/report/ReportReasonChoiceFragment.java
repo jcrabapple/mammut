@@ -235,6 +235,11 @@ public class ReportReasonChoiceFragment extends StatusListFragment{
 	}
 
 	@Override
+	protected boolean supportsPostSeparation(){
+		return false;
+	}
+
+	@Override
 	protected boolean wantsOverlaySystemNavigation(){
 		return false;
 	}

@@ -15,6 +15,7 @@ import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.AltTextGeneratorClient;
 import org.joinmastodon.android.api.MastodonErrorResponse;
 import org.joinmastodon.android.api.ReadLaterClient;
+import org.joinmastodon.android.api.ReadLaterTlsHelper;
 import org.joinmastodon.android.events.StatusDisplaySettingsChangedEvent;
 import org.joinmastodon.android.model.viewmodel.CheckableListItem;
 import org.joinmastodon.android.model.viewmodel.ListItem;
@@ -58,12 +59,16 @@ public class SettingsReadLaterFragment extends BaseSettingsFragment<Void>{
 	private ListItem<Void> wallabagUsernameItem;
 	private ListItem<Void> wallabagPasswordItem;
 	private ListItem<Void> testConnectionItem;
+	private CheckableListItem<Void> trustUserCertsItem;
+	private ListItem<Void> pinnedCertItem;
 	private ListItem<Void> defaultTagsItem;
 	private CheckableListItem<Void> showCardButtonItem;
 	private CheckableListItem<Void> alsoBookmarkItem;
 
 	private ReadLaterClient.Handle testHandle;
 	private boolean testingConnection;
+	private boolean inspectingCert;
+	private int inspectGeneration;
 	private String lastTestStatus;
 
 	@Override
@@ -87,6 +92,7 @@ public class SettingsReadLaterFragment extends BaseSettingsFragment<Void>{
 	public void onDestroy(){
 		super.onDestroy();
 		cancelTest();
+		cancelInspect();
 	}
 
 	private List<ListItem<Void>> buildItems(){
@@ -223,6 +229,31 @@ public class SettingsReadLaterFragment extends BaseSettingsFragment<Void>{
 				this::onTestConnectionClick);
 		items.add(testConnectionItem);
 
+		if(usesServerUrl(svc)){
+			items.add(new SectionHeaderListItem(R.string.settings_read_later_section_security));
+			trustUserCertsItem=new CheckableListItem<>(
+					R.string.settings_read_later_trust_user_certs,
+					R.string.settings_read_later_trust_user_certs_summary,
+					CheckableListItem.Style.SWITCH,
+					GlobalUserPreferences.readLaterTrustUserCerts,
+					R.drawable.ic_fluent_shield_24_regular,
+					this::onTrustUserCertsClick);
+			trustUserCertsItem.checkedChangeListener=checked->{
+				trustUserCertsItem.checked=checked;
+				onTrustUserCertsChanged();
+			};
+			pinnedCertItem=new ListItem<>(
+					getString(R.string.settings_read_later_pinned_cert),
+					getPinnedCertSubtitle(),
+					R.drawable.ic_fluent_certificate_24_regular,
+					this::onPinnedCertClick);
+			items.add(trustUserCertsItem);
+			items.add(pinnedCertItem);
+		}else{
+			trustUserCertsItem=null;
+			pinnedCertItem=null;
+		}
+
 		items.add(new SectionHeaderListItem(R.string.settings_read_later_section_triggers));
 
 		defaultTagsItem=new ListItem<>(
@@ -261,6 +292,7 @@ public class SettingsReadLaterFragment extends BaseSettingsFragment<Void>{
 
 	private void rebuildItems(){
 		cancelTest();
+		cancelInspect();
 		lastTestStatus=null;
 		data.clear();
 		data.addAll(buildItems());
@@ -308,6 +340,28 @@ public class SettingsReadLaterFragment extends BaseSettingsFragment<Void>{
 		return getString(svc==ReadLaterService.WEBHOOK
 				? R.string.settings_read_later_test_webhook_summary
 				: R.string.settings_read_later_test_summary);
+	}
+
+	private String getPinnedCertSubtitle(){
+		if(inspectingCert)
+			return getString(R.string.settings_read_later_cert_inspecting);
+		String pinnedHost=GlobalUserPreferences.readLaterTrustedCertHost;
+		String pinnedFp=ReadLaterTlsHelper.normalizeFingerprint(GlobalUserPreferences.readLaterTrustedCertSha256);
+		if(TextUtils.isEmpty(pinnedHost) || TextUtils.isEmpty(pinnedFp))
+			return getString(R.string.settings_read_later_pinned_cert_none);
+		String currentHostPort=ReadLaterTlsHelper.hostPortKey(GlobalUserPreferences.readLaterServerUrl);
+		if(!TextUtils.isEmpty(currentHostPort) && pinnedHost.equalsIgnoreCase(currentHostPort)){
+			return getString(R.string.settings_read_later_pinned_cert_active,
+					pinnedHost, ReadLaterTlsHelper.shortFingerprint(pinnedFp));
+		}
+		return getString(R.string.settings_read_later_pinned_cert_mismatch, pinnedHost);
+	}
+
+	private void refreshPinnedCertItem(){
+		if(pinnedCertItem!=null){
+			pinnedCertItem.subtitle=getPinnedCertSubtitle();
+			rebindItem(pinnedCertItem);
+		}
 	}
 
 	private void onServiceClick(ListItem<?> item_){
@@ -367,6 +421,7 @@ public class SettingsReadLaterFragment extends BaseSettingsFragment<Void>{
 						serverUrlItem.subtitle=getServerUrlSubtitle();
 						rebindItem(serverUrlItem);
 					}
+					refreshPinnedCertItem();
 					resetTestStatus();
 				});
 	}
@@ -533,9 +588,156 @@ public class SettingsReadLaterFragment extends BaseSettingsFragment<Void>{
 					testConnectionItem.subtitle=lastTestStatus;
 					rebindItem(testConnectionItem);
 				}
+				if(usesServerUrl(cfg.service)
+						&& !TextUtils.isEmpty(cfg.serverUrl)
+						&& ReadLaterClient.isCertificateError(error)){
+					inspectAndPromptCertificate(cfg.serverUrl, true);
+					return;
+				}
 				new M3AlertDialogBuilder(activity)
 						.setTitle(R.string.settings_read_later_test_failed_title)
 						.setMessage(msg)
+						.setPositiveButton(R.string.ok, null)
+						.show();
+			}
+		});
+	}
+
+	private void onTrustUserCertsClick(ListItem<?> item){
+		toggleCheckableItem(item);
+		onTrustUserCertsChanged();
+	}
+
+	private void onTrustUserCertsChanged(){
+		if(trustUserCertsItem!=null)
+			GlobalUserPreferences.readLaterTrustUserCerts=trustUserCertsItem.checked;
+		saveAndClearRuntimeCaches();
+		resetTestStatus();
+	}
+
+	private void onPinnedCertClick(ListItem<?> item_){
+		Context ctx=getActivity();
+		if(ctx==null || inspectingCert)
+			return;
+		String pinnedHost=GlobalUserPreferences.readLaterTrustedCertHost;
+		String pinnedFp=ReadLaterTlsHelper.normalizeFingerprint(GlobalUserPreferences.readLaterTrustedCertSha256);
+		if(!TextUtils.isEmpty(pinnedHost) && !TextUtils.isEmpty(pinnedFp)){
+			String message=pinnedHost+"\n\nSHA-256:\n"+pinnedFp;
+			M3AlertDialogBuilder builder=new M3AlertDialogBuilder(ctx);
+			builder.setTitle(R.string.settings_read_later_cert_manage_title)
+					.setMessage(message)
+					.setPositiveButton(R.string.settings_read_later_cert_forget, (d, w)->{
+						GlobalUserPreferences.readLaterTrustedCertHost="";
+						GlobalUserPreferences.readLaterTrustedCertSha256="";
+						saveAndClearRuntimeCaches();
+						refreshPinnedCertItem();
+						resetTestStatus();
+						Context activity=getActivity();
+						if(activity!=null){
+							Snackbar.showMessage(activity,
+									activity.getString(R.string.settings_read_later_cert_removed_toast),
+									Snackbar.DURATION_SHORT);
+						}
+					})
+					.setNegativeButton(R.string.cancel, null);
+			String currentUrl=GlobalUserPreferences.readLaterServerUrl;
+			if(!TextUtils.isEmpty(currentUrl) && !ReadLaterTlsHelper.hostPortKey(currentUrl).isEmpty()){
+				builder.setNeutralButton(R.string.retry, (d, w)->inspectAndPromptCertificate(currentUrl, false));
+			}
+			builder.show();
+			return;
+		}
+		String currentUrl=GlobalUserPreferences.readLaterServerUrl;
+		if(TextUtils.isEmpty(currentUrl) || ReadLaterTlsHelper.hostPortKey(currentUrl).isEmpty()){
+			int invalidRes=GlobalUserPreferences.readLaterService==ReadLaterService.WEBHOOK
+					? R.string.settings_read_later_webhook_url_invalid
+					: R.string.settings_read_later_server_url_invalid;
+			Snackbar.showMessage(ctx, ctx.getString(invalidRes), Snackbar.DURATION_SHORT);
+			return;
+		}
+		inspectAndPromptCertificate(currentUrl, false);
+	}
+
+	private void inspectAndPromptCertificate(String serverUrl, boolean retestAfterTrust){
+		Context ctx=getActivity();
+		if(ctx==null || inspectingCert)
+			return;
+		inspectingCert=true;
+		final int gen=++inspectGeneration;
+		refreshPinnedCertItem();
+		Snackbar.showMessage(ctx, ctx.getString(R.string.settings_read_later_cert_inspecting), Snackbar.DURATION_SHORT);
+
+		ReadLaterClient.inspectCertificate(serverUrl, GlobalUserPreferences.readLaterTrustUserCerts, new Callback<>(){
+			@Override
+			public void onSuccess(ReadLaterTlsHelper.ServerCertInfo info){
+				if(gen!=inspectGeneration)
+					return;
+				inspectingCert=false;
+				refreshPinnedCertItem();
+				Context activity=getActivity();
+				if(activity==null)
+					return;
+				if(info.trustedBySystem && info.hostnameMatches && !info.expiredOrNotYetValid){
+					Snackbar.showMessage(activity,
+							activity.getString(R.string.settings_read_later_cert_already_trusted),
+							Snackbar.DURATION_SHORT);
+					return;
+				}
+				StringBuilder body=new StringBuilder();
+				body.append(activity.getString(R.string.settings_read_later_cert_dialog_intro));
+				if(!info.hostnameMatches){
+					body.append("\n\n").append(activity.getString(R.string.settings_read_later_cert_warning_hostname, info.host));
+				}
+				if(info.expiredOrNotYetValid){
+					body.append("\n\n").append(activity.getString(R.string.settings_read_later_cert_warning_expired));
+				}
+				body.append("\n\n").append(activity.getString(
+						R.string.settings_read_later_cert_details,
+						info.hostPort,
+						info.subject,
+						info.issuer,
+						info.validFrom,
+						info.validUntil,
+						info.sha256Fingerprint));
+
+				new M3AlertDialogBuilder(activity)
+						.setTitle(R.string.settings_read_later_cert_dialog_title)
+						.setMessage(body.toString())
+						.setPositiveButton(R.string.settings_read_later_cert_trust, (d, w)->{
+							GlobalUserPreferences.readLaterTrustedCertHost=info.hostPort;
+							GlobalUserPreferences.readLaterTrustedCertSha256=info.sha256Fingerprint;
+							saveAndClearRuntimeCaches();
+							refreshPinnedCertItem();
+							resetTestStatus();
+							Context act=getActivity();
+							if(act!=null){
+								Snackbar.showMessage(act,
+										act.getString(R.string.settings_read_later_cert_trusted_toast, info.hostPort),
+										Snackbar.DURATION_SHORT);
+							}
+							if(retestAfterTrust && testConnectionItem!=null){
+								onTestConnectionClick(testConnectionItem);
+							}
+						})
+						.setNegativeButton(R.string.cancel, null)
+						.show();
+			}
+
+			@Override
+			public void onError(ErrorResponse error){
+				if(gen!=inspectGeneration)
+					return;
+				inspectingCert=false;
+				refreshPinnedCertItem();
+				Context activity=getActivity();
+				if(activity==null)
+					return;
+				String reason=(error instanceof MastodonErrorResponse mer && !TextUtils.isEmpty(mer.error))
+						? mer.error
+						: "Unknown error";
+				new M3AlertDialogBuilder(activity)
+						.setTitle(R.string.settings_read_later_cert_dialog_title)
+						.setMessage(activity.getString(R.string.settings_read_later_cert_inspect_failed, reason))
 						.setPositiveButton(R.string.ok, null)
 						.show();
 			}
@@ -548,6 +750,8 @@ public class SettingsReadLaterFragment extends BaseSettingsFragment<Void>{
 	}
 
 	private void persistToggles(){
+		if(trustUserCertsItem!=null)
+			GlobalUserPreferences.readLaterTrustUserCerts=trustUserCertsItem.checked;
 		if(showCardButtonItem!=null)
 			GlobalUserPreferences.readLaterShowCardButton=showCardButtonItem.checked;
 		if(alsoBookmarkItem!=null)
@@ -575,5 +779,10 @@ public class SettingsReadLaterFragment extends BaseSettingsFragment<Void>{
 			testHandle.cancel();
 			testHandle=null;
 		}
+	}
+
+	private void cancelInspect(){
+		inspectingCert=false;
+		inspectGeneration++;
 	}
 }

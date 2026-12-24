@@ -778,6 +778,12 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 		updateUpdateState(ev.state);
 	}
 
+	@Subscribe
+	public void onStatusDisplaySettingsChanged(org.joinmastodon.android.events.StatusDisplaySettingsChangedEvent ev){
+		if(pager!=null)
+			pager.setUserInputEnabled(!GlobalUserPreferences.disableSwipe);
+	}
+
 //	@Override
 //	public boolean onBackPressed(){
 //		if(pager.getCurrentItem() > 0){
@@ -811,6 +817,7 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 		super.onShown();
 		Object timelines = AccountSessionManager.get(accountID).getLocalPreferences().timelines;
 		if (timelines != null && timelinesList!= timelines) UiUtils.restartApp();
+		if (pager != null) pager.setUserInputEnabled(!GlobalUserPreferences.disableSwipe);
 		if (overflowPopup != null) updateOverflowMenu();
 	}
 

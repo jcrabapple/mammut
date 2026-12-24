@@ -935,6 +935,20 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 	}
 
 	@Override
+	protected boolean shouldSeparatePosts(StatusDisplayItem current, StatusDisplayItem next){
+		if(!super.shouldSeparatePosts(current, next))
+			return false;
+		if(unrollMode && (current instanceof UnrollBranchMarkerStatusDisplayItem || next instanceof UnrollBranchMarkerStatusDisplayItem))
+			return false;
+		Status nextStatus=next.parentID!=null ? getStatusByID(next.parentID) : null;
+		if(nextStatus==null)
+			return false;
+		if(Objects.equals(current.parentID, nextStatus.inReplyToId) && nextStatus!=mainStatus && !Objects.equals(current.parentID, mainStatus.id))
+			return false;
+		return true;
+	}
+
+	@Override
 	protected void drawDivider(View child, View bottomSibling, RecyclerView.ViewHolder holder, RecyclerView.ViewHolder siblingHolder, RecyclerView parent, Canvas c, Paint paint){
 		if(unrollMode && (holder instanceof UnrollBranchMarkerStatusDisplayItem.Holder || siblingHolder instanceof UnrollBranchMarkerStatusDisplayItem.Holder))
 			return; // the marker belongs to the post above it; no divider between them

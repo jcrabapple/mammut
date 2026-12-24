@@ -189,6 +189,11 @@ public class ProfileFeaturedFragment extends BaseStatusListFragment<SearchResult
 	}
 
 	@Override
+	protected boolean isSeparablePostItem(StatusDisplayItem item){
+		return super.isSeparablePostItem(item) && item.parentID!=null && item.parentID.startsWith("post_");
+	}
+
+	@Override
 	protected void drawDivider(View child, View bottomSibling, RecyclerView.ViewHolder holder, RecyclerView.ViewHolder siblingHolder, RecyclerView parent, Canvas c, Paint paint){
 		if(holder instanceof FooterStatusDisplayItem.Holder && siblingHolder instanceof StatusDisplayItem.Holder<?> sdi && sdi.getItemID().startsWith("post_")){
 			super.drawDivider(child, bottomSibling, holder, siblingHolder, parent, c, paint);

@@ -74,6 +74,7 @@ public class SettingsMainFragment extends BaseSettingsFragment<Object>{
 				new SectionHeaderListItem(R.string.settings_app_settings),
 				new ListItem<>(R.string.settings_cat_appearance, 0, R.drawable.ic_style_24px, this::onAppearanceClick),
 				new ListItem<>(R.string.settings_cat_timeline, 0, R.drawable.ic_fluent_timeline_24_regular, this::onTimelineClick),
+				new ListItem<>(R.string.settings_cat_accessibility, 0, R.drawable.ic_fluent_accessibility_24_regular, this::onAccessibilityClick),
 				new ListItem<>(R.string.settings_cat_media, 0, R.drawable.ic_fluent_image_24_regular, this::onMediaClick),
 				new ListItem<>(R.string.settings_cat_posting, 0, R.drawable.ic_edit_square_24px, this::onPostingClick),
 				new ListItem<>(R.string.settings_cat_translation, 0, R.drawable.ic_fluent_translate_24_regular, this::onTranslationClick),
@@ -159,6 +160,10 @@ public class SettingsMainFragment extends BaseSettingsFragment<Object>{
 
 	private void onTimelineClick(ListItem<?> item_){
 		Nav.go(getActivity(), SettingsTimelineFragment.class, makeFragmentArgs());
+	}
+
+	private void onAccessibilityClick(ListItem<?> item_){
+		Nav.go(getActivity(), SettingsAccessibilityFragment.class, makeFragmentArgs());
 	}
 
 	private void onMediaClick(ListItem<?> item_){

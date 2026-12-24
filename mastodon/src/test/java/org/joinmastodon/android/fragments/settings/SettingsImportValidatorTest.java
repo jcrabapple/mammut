@@ -263,4 +263,51 @@ public class SettingsImportValidatorTest{
 		}catch(SettingsImportException expected){
 		}
 	}
+
+	@Test
+	public void postSeparationPreferencesValidateAndRoundTrip() throws Exception{
+		Map<String, Object> in=mapOf(
+				"postDividerStyle", "HIGH_CONTRAST",
+				"postSpacing", "SPACIOUS",
+				"alternatingPostBackgrounds", true
+		);
+		LinkedHashMap<String, Object> out=SettingsImportValidator.validate(in, SettingsSchema.GLOBAL);
+		assertEquals("HIGH_CONTRAST", out.get("postDividerStyle"));
+		assertEquals("SPACIOUS", out.get("postSpacing"));
+		assertEquals(Boolean.TRUE, out.get("alternatingPostBackgrounds"));
+
+		LinkedHashMap<String, Object> bandOut=SettingsImportValidator.validate(
+				mapOf("postDividerStyle", "BAND", "postSpacing", "COMFORTABLE", "alternatingPostBackgrounds", false),
+				SettingsSchema.GLOBAL);
+		assertEquals("BAND", bandOut.get("postDividerStyle"));
+		assertEquals("COMFORTABLE", bandOut.get("postSpacing"));
+		assertEquals(Boolean.FALSE, bandOut.get("alternatingPostBackgrounds"));
+	}
+
+	@Test
+	public void postDividerStyleRejectsUnknownEnumValue(){
+		try{
+			SettingsImportValidator.validate(mapOf("postDividerStyle", "THICK_NEON"), SettingsSchema.GLOBAL);
+			fail("expected rejection");
+		}catch(SettingsImportException expected){
+		}
+	}
+
+	@Test
+	public void postSpacingRejectsUnknownEnumValue(){
+		try{
+			SettingsImportValidator.validate(mapOf("postSpacing", "EXTRA_HUGE"), SettingsSchema.GLOBAL);
+			fail("expected rejection");
+		}catch(SettingsImportException expected){
+		}
+	}
+
+	@Test
+	public void alternatingPostBackgroundsRejectsWrongType(){
+		try{
+			SettingsImportValidator.validate(mapOf("alternatingPostBackgrounds", "yes"), SettingsSchema.GLOBAL);
+			fail("expected rejection");
+		}catch(SettingsImportException expected){
+		}
+	}
 }

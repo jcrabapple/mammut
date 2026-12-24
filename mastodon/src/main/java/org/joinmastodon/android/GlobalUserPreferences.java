@@ -55,6 +55,10 @@ public class GlobalUserPreferences{
 	public static AccountLocalPreferences.ColorPreference color;
 	public static boolean likeIcon;
 	public static boolean showDividers;
+	// MAMMUT: accessibility post separation controls (postDividerStyle supersedes showDividers)
+	public static PostDividerStyle postDividerStyle=PostDividerStyle.NONE;
+	public static PostSpacing postSpacing=PostSpacing.DEFAULT;
+	public static boolean alternatingPostBackgrounds;
 	/** MAMMUT: post content spans the timeline's full width instead of starting after the avatar column. */
 	public static boolean fullWidthPosts;
 	public static boolean relocatePublishButton;
@@ -113,6 +117,9 @@ public class GlobalUserPreferences{
 	public static String readLaterDefaultTags="";
 	public static boolean readLaterShowCardButton=true;
 	public static boolean readLaterAlsoBookmark=false;
+	public static boolean readLaterTrustUserCerts=false;
+	public static String readLaterTrustedCertHost="";
+	public static String readLaterTrustedCertSha256="";
 
 	// MOSHIDON: we changed this to public, because otherwise we can't export the settings
 	public static SharedPreferences getPrefs(){
@@ -172,6 +179,10 @@ public class GlobalUserPreferences{
 		likeIcon=prefs.getBoolean("likeIcon", false);
 		uniformNotificationIcon=prefs.getBoolean("uniformNotificationIcon", false);
 		showDividers =prefs.getBoolean("showDividers", false);
+		postDividerStyle=resolvePostDividerStyle(prefs.getString("postDividerStyle", null), showDividers);
+		showDividers=postDividerStyle!=PostDividerStyle.NONE;
+		postSpacing=enumOr(PostSpacing.class, prefs.getString("postSpacing", null), PostSpacing.DEFAULT);
+		alternatingPostBackgrounds=prefs.getBoolean("alternatingPostBackgrounds", false);
 		fullWidthPosts=prefs.getBoolean("fullWidthPosts", false);
 		relocatePublishButton=prefs.getBoolean("relocatePublishButton", true);
 		defaultToUnlistedReplies=prefs.getBoolean("defaultToUnlistedReplies", false);
@@ -222,6 +233,9 @@ public class GlobalUserPreferences{
 		readLaterDefaultTags=prefs.getString("readLaterDefaultTags", "");
 		readLaterShowCardButton=prefs.getBoolean("readLaterShowCardButton", true);
 		readLaterAlsoBookmark=prefs.getBoolean("readLaterAlsoBookmark", false);
+		readLaterTrustUserCerts=prefs.getBoolean("readLaterTrustUserCerts", false);
+		readLaterTrustedCertHost=prefs.getString("readLaterTrustedCertHost", "");
+		readLaterTrustedCertSha256=prefs.getString("readLaterTrustedCertSha256", "");
 
 
 		if(!prefs.getBoolean("perAccountMigrationDone", false)){
@@ -291,7 +305,10 @@ public class GlobalUserPreferences{
 				.putBoolean("swapBookmarkWithBoostAction", swapBookmarkWithBoostAction)
 				.putBoolean("hapticFeedback", hapticFeedback)
 				.putBoolean("mentionRebloggerAutomatically", mentionRebloggerAutomatically)
-				.putBoolean("showDividers", showDividers)
+				.putBoolean("showDividers", (postDividerStyle==null ? PostDividerStyle.NONE : postDividerStyle)!=PostDividerStyle.NONE)
+				.putString("postDividerStyle", (postDividerStyle==null ? PostDividerStyle.NONE : postDividerStyle).name())
+				.putString("postSpacing", (postSpacing==null ? PostSpacing.DEFAULT : postSpacing).name())
+				.putBoolean("alternatingPostBackgrounds", alternatingPostBackgrounds)
 				.putBoolean("fullWidthPosts", fullWidthPosts)
 				.putBoolean("relocatePublishButton", relocatePublishButton)
 				.putBoolean("enableDeleteNotifications", enableDeleteNotifications)
@@ -332,6 +349,9 @@ public class GlobalUserPreferences{
 				.putString("readLaterDefaultTags", readLaterDefaultTags==null ? "" : readLaterDefaultTags)
 				.putBoolean("readLaterShowCardButton", readLaterShowCardButton)
 				.putBoolean("readLaterAlsoBookmark", readLaterAlsoBookmark)
+				.putBoolean("readLaterTrustUserCerts", readLaterTrustUserCerts)
+				.putString("readLaterTrustedCertHost", readLaterTrustedCertHost==null ? "" : readLaterTrustedCertHost)
+				.putString("readLaterTrustedCertSha256", readLaterTrustedCertSha256==null ? "" : readLaterTrustedCertSha256)
 
 				.apply();
 	}
@@ -413,6 +433,30 @@ public class GlobalUserPreferences{
 		RAINDROP,
 		READWISE,
 		WEBHOOK
+	}
+
+	// MAMMUT: accessibility post separation styles
+	public enum PostDividerStyle{
+		NONE,
+		SUBTLE,
+		HIGH_CONTRAST,
+		BAND
+	}
+
+	// MAMMUT: extra vertical breathing room between timeline posts
+	public enum PostSpacing{
+		DEFAULT,
+		COMFORTABLE,
+		SPACIOUS
+	}
+
+	public static PostDividerStyle resolvePostDividerStyle(String storedName, boolean legacyShowDividers){
+		if(storedName!=null && !storedName.isEmpty()){
+			PostDividerStyle parsed=enumValue(PostDividerStyle.class, storedName);
+			if(parsed!=null)
+				return parsed;
+		}
+		return legacyShowDividers ? PostDividerStyle.SUBTLE : PostDividerStyle.NONE;
 	}
 
 	public enum PreReplySheetType{

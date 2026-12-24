@@ -49,10 +49,9 @@ import me.grishka.appkit.FragmentStackActivity;
 import me.grishka.appkit.utils.V;
 
 public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
-	private ImageView themeTransitionWindowView;
-	private ListItem<Void> themeItem, colorItem, typefaceItem, fediScrobbleItem;
+	private ListItem<Void> themeItem, colorItem, typefaceItem, postSeparationItem, fediScrobbleItem;
 	private CheckableListItem<Void> trueBlackModeItem, enhanceTextSizeItem;
-	private CheckableListItem<Void> fabLeftItem, hideFabItem, marqueeItem, showDividersItem;
+	private CheckableListItem<Void> fabLeftItem, hideFabItem, marqueeItem;
 	private AccountLocalPreferences lp;
 
 	@Override
@@ -70,13 +69,14 @@ public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 		items.add(trueBlackModeItem=new CheckableListItem<>(R.string.sk_settings_true_black, R.string.mo_setting_true_black_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.trueBlackTheme, R.drawable.ic_fluent_dark_theme_24_regular, i->onTrueBlackModeClick()));
 		items.add(typefaceItem=new ListItem<>(R.string.settings_typeface, 0, R.drawable.ic_fluent_text_font_24_regular, this::onTypefaceClick));
 		typefaceItem.subtitle=getTypefaceValue();
-		items.add(enhanceTextSizeItem=new CheckableListItem<>(R.string.mo_settings_enhance_text_size, R.string.mo_settings_enhance_text_size_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.enhanceTextSize, R.drawable.ic_fluent_text_more_24_regular, i->onEnhanceTextSizeClick()));
+		items.add(enhanceTextSizeItem=new CheckableListItem<>(R.string.mo_settings_enhance_text_size, R.string.mo_settings_enhance_text_size_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.enhanceTextSize, R.drawable.ic_fluent_text_more_24_regular, i->onEnhanceTextSizeToggled(!enhanceTextSizeItem.checked)));
+		enhanceTextSizeItem.checkedChangeListener=this::onEnhanceTextSizeToggled;
 
 		items.add(new SectionHeaderListItem(R.string.settings_section_navigation));
 		items.add(fabLeftItem=new CheckableListItem<>(R.string.mo_fab_on_left, R.string.mo_fab_on_left_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.fabOnLeft, R.drawable.ic_fluent_arrow_bidirectional_left_right_24_regular, this::toggleCheckableItem));
 		items.add(hideFabItem=new CheckableListItem<>(R.string.sk_settings_hide_fab, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.autoHideFab, R.drawable.ic_fluent_edit_24_regular, this::toggleCheckableItem));
 		items.add(marqueeItem=new CheckableListItem<>(R.string.sk_settings_enable_marquee, R.string.mo_setting_marquee_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.toolbarMarquee, R.drawable.ic_fluent_text_more_24_regular, this::toggleCheckableItem));
-		items.add(showDividersItem=new CheckableListItem<>(R.string.mo_enable_dividers, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.showDividers, R.drawable.ic_fluent_timeline_24_regular, this::toggleCheckableItem));
+		items.add(postSeparationItem=new ListItem<>(getString(R.string.settings_post_separation_row), SettingsAccessibilityFragment.formatSeparationSummary(getActivity()), R.drawable.ic_fluent_timeline_24_regular, this::onPostSeparationClick));
 		items.add(fediScrobbleItem=new ListItem<>(getString(R.string.mo_settings_cat_fediscrobble), getFediScrobbleSummary(), R.drawable.ic_fluent_music_note_2_24_regular, this::onFediScrobbleClick));
 		onDataLoaded(items);
 	}
@@ -84,10 +84,24 @@ public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 	@Override
 	public void onShown(){
 		super.onShown();
+		if(postSeparationItem!=null && getActivity()!=null){
+			postSeparationItem.subtitle=SettingsAccessibilityFragment.formatSeparationSummary(getActivity());
+			rebindItem(postSeparationItem);
+		}
+		if(enhanceTextSizeItem!=null){
+			enhanceTextSizeItem.checked=GlobalUserPreferences.enhanceTextSize;
+			rebindItem(enhanceTextSizeItem);
+		}
 		if(fediScrobbleItem!=null){
 			fediScrobbleItem.subtitle=getFediScrobbleSummary();
 			rebindItem(fediScrobbleItem);
 		}
+	}
+
+	private void onPostSeparationClick(ListItem<?> item){
+		Bundle args=new Bundle();
+		args.putString("account", accountID);
+		Nav.go(getActivity(), SettingsAccessibilityFragment.class, args);
 	}
 
 	private String getFediScrobbleSummary(){
@@ -106,40 +120,12 @@ public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 	protected void doLoadData(int offset, int count){}
 
 	@Override
-	public void onAttach(Activity activity){
-		super.onAttach(activity);
-		removeThemeTransitionView(activity);
-	}
-
-	@Override
-	public void onDestroy(){
-		removeThemeTransitionView(getActivity());
-		super.onDestroy();
-	}
-
-	private void removeThemeTransitionView(Activity activity){
-		if(themeTransitionWindowView!=null){
-			WindowManager wm=activity!=null
-					? activity.getSystemService(WindowManager.class)
-					: MastodonApp.context.getSystemService(WindowManager.class);
-			if(wm!=null){
-				try{
-					wm.removeView(themeTransitionWindowView);
-				}catch(IllegalArgumentException ignored){}
-			}
-			themeTransitionWindowView=null;
-		}
-	}
-
-	@Override
 	protected void onHidden(){
 		super.onHidden();
 		GlobalUserPreferences.toolbarMarquee=marqueeItem.checked;
 		GlobalUserPreferences.autoHideFab=hideFabItem.checked;
-		boolean restartPlease=GlobalUserPreferences.showDividers!=showDividersItem.checked;
-		GlobalUserPreferences.showDividers=showDividersItem.checked;
 		// MAMMUT: the FAB side is baked into the nav overlay at inflation; a change needs a recreate
-		restartPlease|=GlobalUserPreferences.fabOnLeft!=fabLeftItem.checked;
+		boolean restartPlease=GlobalUserPreferences.fabOnLeft!=fabLeftItem.checked;
 		GlobalUserPreferences.fabOnLeft=fabLeftItem.checked;
 		GlobalUserPreferences.save();
 		if(restartPlease)
@@ -148,9 +134,10 @@ public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 	}
 
 	// MAMMUT: phase 1 port from upstream master — activity recreation re-applies the font scale override in MainActivity.attachBaseContext
-	private void onEnhanceTextSizeClick(){
-		toggleCheckableItem(enhanceTextSizeItem);
-		GlobalUserPreferences.enhanceTextSize=enhanceTextSizeItem.checked;
+	private void onEnhanceTextSizeToggled(boolean checked){
+		enhanceTextSizeItem.checked=checked;
+		rebindItem(enhanceTextSizeItem);
+		GlobalUserPreferences.enhanceTextSize=checked;
 		GlobalUserPreferences.save();
 		restartActivityToApplyNewTheme();
 	}
@@ -354,29 +341,6 @@ public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 		if(isCurrentDark!=isNewDark || prevColor!=lp.getCurrentColor() || (isNewDark && prevTrueBlack!=isNewBlack)){
 			restartActivityToApplyNewTheme();
 		}
-	}
-
-	private void restartActivityToApplyNewTheme(){
-		// Calling activity.recreate() causes a black screen for like half a second.
-		// So, let's take a screenshot and overlay it on top to create the illusion of a smoother transition.
-		// As a bonus, we can fade it out to make it even smoother.
-		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.N && Build.VERSION.SDK_INT<Build.VERSION_CODES.S){
-			View activityDecorView=getActivity().getWindow().getDecorView();
-			Bitmap bitmap=Bitmap.createBitmap(activityDecorView.getWidth(), activityDecorView.getHeight(), Bitmap.Config.ARGB_8888);
-			activityDecorView.draw(new Canvas(bitmap));
-			themeTransitionWindowView=new ImageView(MastodonApp.context);
-			themeTransitionWindowView.setImageBitmap(bitmap);
-			WindowManager.LayoutParams lp=new WindowManager.LayoutParams(WindowManager.LayoutParams.TYPE_APPLICATION);
-			lp.flags=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE |
-					WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS;
-			lp.systemUiVisibility=View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
-			lp.systemUiVisibility|=(activityDecorView.getWindowSystemUiVisibility() & (View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR));
-			lp.width=lp.height=WindowManager.LayoutParams.MATCH_PARENT;
-			lp.token=getActivity().getWindow().getAttributes().token;
-			lp.windowAnimations=R.style.window_fade_out;
-			MastodonApp.context.getSystemService(WindowManager.class).addView(themeTransitionWindowView, lp);
-		}
-		getActivity().recreate();
 	}
 
 	@Override

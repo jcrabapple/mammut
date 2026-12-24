@@ -1,5 +1,7 @@
 package org.joinmastodon.android.api;
 
+import android.content.Context;
+
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -8,6 +10,8 @@ import com.google.gson.JsonParser;
 
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.GlobalUserPreferences.ReadLaterService;
+import org.joinmastodon.android.MastodonApp;
+import org.joinmastodon.android.R;
 import org.joinmastodon.android.model.Account;
 import org.joinmastodon.android.model.Card;
 import org.joinmastodon.android.model.Status;
@@ -38,6 +42,7 @@ import java.util.regex.Pattern;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import me.grishka.appkit.api.Callback;
+import me.grishka.appkit.api.ErrorResponse;
 import okhttp3.Call;
 import okhttp3.FormBody;
 import okhttp3.HttpUrl;
@@ -92,6 +97,8 @@ public final class ReadLaterClient{
 	private static final Map<String, TokenCacheEntry> WALLABAG_TOKENS=new HashMap<>();
 
 	private static volatile OkHttpClient httpClient;
+	private static String cachedScopedClientKey;
+	private static OkHttpClient cachedScopedClient;
 
 	private ReadLaterClient(){}
 
@@ -105,6 +112,9 @@ public final class ReadLaterClient{
 		public final String wallabagUsername;
 		public final String wallabagPassword;
 		public final String defaultTags;
+		public final boolean trustUserCerts;
+		public final String trustedCertHost;
+		public final String trustedCertSha256;
 
 		public Config(
 				@Nullable ReadLaterService service,
@@ -115,6 +125,22 @@ public final class ReadLaterClient{
 				@Nullable String wallabagUsername,
 				@Nullable String wallabagPassword,
 				@Nullable String defaultTags){
+			this(service, serverUrl, apiToken, wallabagClientId, wallabagClientSecret,
+					wallabagUsername, wallabagPassword, defaultTags, false, "", "");
+		}
+
+		public Config(
+				@Nullable ReadLaterService service,
+				@Nullable String serverUrl,
+				@Nullable String apiToken,
+				@Nullable String wallabagClientId,
+				@Nullable String wallabagClientSecret,
+				@Nullable String wallabagUsername,
+				@Nullable String wallabagPassword,
+				@Nullable String defaultTags,
+				boolean trustUserCerts,
+				@Nullable String trustedCertHost,
+				@Nullable String trustedCertSha256){
 			this.service=service==null ? ReadLaterService.OFF : service;
 			this.serverUrl=nonNullTrimmed(serverUrl);
 			this.apiToken=nonNullTrimmed(apiToken);
@@ -123,6 +149,9 @@ public final class ReadLaterClient{
 			this.wallabagUsername=nonNullTrimmed(wallabagUsername);
 			this.wallabagPassword=wallabagPassword==null ? "" : wallabagPassword;
 			this.defaultTags=nonNullTrimmed(defaultTags);
+			this.trustUserCerts=trustUserCerts;
+			this.trustedCertHost=nonNullTrimmed(trustedCertHost);
+			this.trustedCertSha256=ReadLaterTlsHelper.normalizeFingerprint(trustedCertSha256);
 		}
 
 		public static Config fromPreferences(){
@@ -134,7 +163,10 @@ public final class ReadLaterClient{
 					GlobalUserPreferences.readLaterWallabagClientSecret,
 					GlobalUserPreferences.readLaterWallabagUsername,
 					GlobalUserPreferences.readLaterWallabagPassword,
-					GlobalUserPreferences.readLaterDefaultTags
+					GlobalUserPreferences.readLaterDefaultTags,
+					GlobalUserPreferences.readLaterTrustUserCerts,
+					GlobalUserPreferences.readLaterTrustedCertHost,
+					GlobalUserPreferences.readLaterTrustedCertSha256
 			);
 		}
 	}
@@ -848,10 +880,49 @@ public final class ReadLaterClient{
 		}
 	}
 
+	public static boolean isSelfHostedService(@Nullable ReadLaterService service){
+		return service==ReadLaterService.LINKDING
+				|| service==ReadLaterService.KARAKEEP
+				|| service==ReadLaterService.LINKWARDEN
+				|| service==ReadLaterService.WALLABAG
+				|| service==ReadLaterService.WEBHOOK;
+	}
+
+	public static boolean isCertificateError(@Nullable ErrorResponse error){
+		return error instanceof MastodonErrorResponse mer
+				&& ReadLaterTlsHelper.isCertificateException(mer.underlyingException);
+	}
+
 	public static void clearTokenCache(){
 		synchronized(STATE_LOCK){
 			WALLABAG_TOKENS.clear();
 		}
+		clearClientCache();
+	}
+
+	public static void clearClientCache(){
+		synchronized(ReadLaterClient.class){
+			cachedScopedClientKey=null;
+			cachedScopedClient=null;
+		}
+	}
+
+	/** Inspect a self-hosted server's presented leaf TLS certificate on a background thread. */
+	public static void inspectCertificate(
+			String serverUrl,
+			boolean trustUserCerts,
+			Callback<ReadLaterTlsHelper.ServerCertInfo> callback){
+		MastodonAPIController.runInBackground(()->{
+			try{
+				ReadLaterTlsHelper.ServerCertInfo info=ReadLaterTlsHelper.inspectServerCertificate(serverUrl, trustUserCerts);
+				UiUtils.runOnUiThread(()->callback.onSuccess(info));
+			}catch(Exception e){
+				String msg=(e.getMessage()!=null && !e.getMessage().trim().isEmpty())
+						? e.getMessage().trim()
+						: e.getClass().getSimpleName();
+				UiUtils.runOnUiThread(()->callback.onError(new MastodonErrorResponse(msg, 0, e)));
+			}
+		});
 	}
 
 	/** Test connection/credentials for the provided read-later {@link Config}. */
@@ -876,7 +947,7 @@ public final class ReadLaterClient{
 				if(handle.isCanceled())
 					return;
 				try{
-					executeSpecSync(buildTestRequestSpec(cfg, token), handle);
+					executeSpecSync(cfg, buildTestRequestSpec(cfg, token), handle);
 					deliverSuccess(handle, callback, null);
 				}catch(Exception e){
 					handleFailureException(handle, callback, e, "Connection test failed.");
@@ -889,7 +960,7 @@ public final class ReadLaterClient{
 			if(handle.isCanceled())
 				return;
 			try{
-				executeSpecSync(buildTestRequestSpec(cfg, null), handle);
+				executeSpecSync(cfg, buildTestRequestSpec(cfg, null), handle);
 				deliverSuccess(handle, callback, null);
 			}catch(Exception e){
 				handleFailureException(handle, callback, e, "Connection test failed.");
@@ -921,7 +992,7 @@ public final class ReadLaterClient{
 					saveWallabagFlow(cfg, item, handle);
 				}else{
 					HttpSpec spec=buildSaveRequestSpec(cfg, item, null);
-					String responseBody=executeSpecSync(spec, handle);
+					String responseBody=executeSpecSync(cfg, spec, handle);
 					if(cfg.service==ReadLaterService.KARAKEEP && !item.tags.isEmpty() && !handle.isCanceled()){
 						attachKarakeepTagsBestEffort(cfg, responseBody, item.tags, handle);
 					}
@@ -941,12 +1012,12 @@ public final class ReadLaterClient{
 		String token=getOrFetchWallabagToken(cfg, handle);
 		String responseBody;
 		try{
-			responseBody=executeSpecSync(buildSaveRequestSpec(cfg, item, token), handle);
+			responseBody=executeSpecSync(cfg, buildSaveRequestSpec(cfg, item, token), handle);
 		}catch(HttpFailureException httpEx){
 			if(httpEx.httpCode==401 && !handle.isCanceled()){
 				clearCachedWallabagToken(cfg);
 				token=fetchAndCacheWallabagToken(cfg, handle);
-				responseBody=executeSpecSync(buildSaveRequestSpec(cfg, item, token), handle);
+				responseBody=executeSpecSync(cfg, buildSaveRequestSpec(cfg, item, token), handle);
 			}else{
 				throw httpEx;
 			}
@@ -975,7 +1046,7 @@ public final class ReadLaterClient{
 					tagUrl.toString(),
 					"Bearer "+cfg.apiToken,
 					buildKarakeepTagsPayload(tags));
-			executeSpecSync(tagSpec, handle);
+			executeSpecSync(cfg, tagSpec, handle);
 		}catch(Exception ignored){
 			// Bookmark was already created; don't fail the save if optional tag attachment rejects.
 		}
@@ -993,7 +1064,7 @@ public final class ReadLaterClient{
 					base+"/api/annotations/"+numericId+".json",
 					"Bearer "+token,
 					buildWallabagAnnotationPayload(note));
-			executeSpecSync(annotationSpec, handle);
+			executeSpecSync(cfg, annotationSpec, handle);
 		}catch(Exception ignored){
 			// Entry was already created; ignore best-effort annotation error.
 		}
@@ -1024,7 +1095,7 @@ public final class ReadLaterClient{
 				.post(form)
 				.header("Accept", "application/json")
 				.build();
-		String body=executeRawSync(req, handle);
+		String body=executeRawSync(cfg, req, handle);
 		JsonObject obj;
 		try{
 			obj=JsonParser.parseString(body).getAsJsonObject();
@@ -1062,7 +1133,7 @@ public final class ReadLaterClient{
 		return (base==null ? cfg.serverUrl : base)+"\n"+cfg.wallabagClientId+"\n"+cfg.wallabagUsername;
 	}
 
-	private static String executeSpecSync(HttpSpec spec, Handle handle) throws IOException{
+	private static String executeSpecSync(Config cfg, HttpSpec spec, Handle handle) throws IOException{
 		Request.Builder rb=new Request.Builder()
 				.url(spec.url)
 				.header("Accept", "application/json");
@@ -1073,11 +1144,11 @@ public final class ReadLaterClient{
 		}else{
 			rb.method(spec.method, RequestBody.create(spec.jsonBody==null ? "{}" : spec.jsonBody, JSON));
 		}
-		return executeRawSync(rb.build(), handle);
+		return executeRawSync(cfg, rb.build(), handle);
 	}
 
-	private static String executeRawSync(Request req, Handle handle) throws IOException{
-		Call call=getClient().newCall(req);
+	private static String executeRawSync(Config cfg, Request req, Handle handle) throws IOException{
+		Call call=getClient(cfg, req.url().toString()).newCall(req);
 		if(!handle.attach(call))
 			throw new IOException("Canceled");
 		try(Response response=call.execute()){
@@ -1107,6 +1178,28 @@ public final class ReadLaterClient{
 			}
 		}
 		return c;
+	}
+
+	private static OkHttpClient getClient(@Nullable Config cfg, @Nullable String targetUrl){
+		OkHttpClient base=getClient();
+		if(cfg==null || !isSelfHostedService(cfg.service))
+			return base;
+		String targetHostPort=ReadLaterTlsHelper.hostPortKey(targetUrl);
+		String key=cfg.trustUserCerts+"|"+targetHostPort+"|"
+				+cfg.trustedCertHost.toLowerCase(Locale.ROOT)+"|"+cfg.trustedCertSha256;
+		synchronized(ReadLaterClient.class){
+			if(key.equals(cachedScopedClientKey) && cachedScopedClient!=null)
+				return cachedScopedClient;
+			OkHttpClient built=ReadLaterTlsHelper.buildClient(
+					base,
+					cfg.trustUserCerts,
+					targetUrl,
+					cfg.trustedCertHost,
+					cfg.trustedCertSha256);
+			cachedScopedClientKey=key;
+			cachedScopedClient=built;
+			return built;
+		}
 	}
 
 	private static void markInFlight(String key, boolean inFlight){
@@ -1145,10 +1238,25 @@ public final class ReadLaterClient{
 			deliverError(handle, callback, new MastodonErrorResponse(hfe.getMessage(), hfe.httpCode, null));
 			return;
 		}
+		if(ReadLaterTlsHelper.isCertificateException(e)){
+			deliverError(handle, callback, new MastodonErrorResponse(getUntrustedCertMessage(), 0, e));
+			return;
+		}
 		String msg=(e instanceof IOException ioe && ioe.getMessage()!=null && !ioe.getMessage().trim().isEmpty())
 				? ioe.getMessage().trim()
 				: fallbackMsg;
 		deliverError(handle, callback, new MastodonErrorResponse(msg, 0, e));
+	}
+
+	private static String getUntrustedCertMessage(){
+		Context ctx=MastodonApp.context;
+		if(ctx!=null){
+			try{
+				return ctx.getString(R.string.read_later_error_untrusted_cert);
+			}catch(Exception ignored){
+			}
+		}
+		return "Untrusted server certificate. Open Read-later settings and test the connection to inspect or trust a self-signed certificate.";
 	}
 
 	private static <T> void deliverSuccess(Handle handle, Callback<T> callback, T result){

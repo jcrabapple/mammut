@@ -1,10 +1,16 @@
 package org.joinmastodon.android.fragments.settings;
 
+import android.app.Activity;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.widget.ImageView;
 
+import org.joinmastodon.android.MastodonApp;
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.fragments.MastodonRecyclerFragment;
 import org.joinmastodon.android.model.viewmodel.CheckableListItem;
@@ -20,6 +26,7 @@ import androidx.recyclerview.widget.RecyclerView;
 public abstract class BaseSettingsFragment<T> extends MastodonRecyclerFragment<ListItem<T>>{
 	protected GenericListItemsAdapter<T> itemsAdapter;
 	protected String accountID;
+	private ImageView themeTransitionWindowView;
 
 	public BaseSettingsFragment(){
 		super(20);
@@ -69,6 +76,62 @@ public abstract class BaseSettingsFragment<T> extends MastodonRecyclerFragment<L
 		if(list.findViewHolderForAdapterPosition(indexOfItemsAdapter()+data.indexOf(item)) instanceof ListItemViewHolder<?> holder){
 			holder.rebind();
 		}
+	}
+
+	@Override
+	public void onAttach(Activity activity){
+		super.onAttach(activity);
+		removeThemeTransitionView(activity);
+	}
+
+	@Override
+	public void onDestroy(){
+		removeThemeTransitionView(getActivity());
+		super.onDestroy();
+	}
+
+	private void removeThemeTransitionView(Activity activity){
+		if(themeTransitionWindowView!=null){
+			WindowManager wm=activity!=null
+					? activity.getSystemService(WindowManager.class)
+					: MastodonApp.context.getSystemService(WindowManager.class);
+			if(wm!=null){
+				try{
+					wm.removeView(themeTransitionWindowView);
+				}catch(IllegalArgumentException ignored){}
+			}
+			themeTransitionWindowView=null;
+		}
+	}
+
+	protected void restartActivityToApplyNewTheme(){
+		Activity activity=getActivity();
+		if(activity==null)
+			return;
+		// Calling activity.recreate() causes a black screen for like half a second.
+		// So, let's take a screenshot and overlay it on top to create the illusion of a smoother transition.
+		// As a bonus, we can fade it out to make it even smoother.
+		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.N && Build.VERSION.SDK_INT<Build.VERSION_CODES.S){
+			View activityDecorView=activity.getWindow().getDecorView();
+			if(activityDecorView.getWidth()>0 && activityDecorView.getHeight()>0){
+				Bitmap bitmap=Bitmap.createBitmap(activityDecorView.getWidth(), activityDecorView.getHeight(), Bitmap.Config.ARGB_8888);
+				activityDecorView.draw(new Canvas(bitmap));
+				themeTransitionWindowView=new ImageView(MastodonApp.context);
+				themeTransitionWindowView.setImageBitmap(bitmap);
+				WindowManager.LayoutParams lp=new WindowManager.LayoutParams(WindowManager.LayoutParams.TYPE_APPLICATION);
+				lp.flags=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE |
+						WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS;
+				lp.systemUiVisibility=View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+				lp.systemUiVisibility|=(activityDecorView.getWindowSystemUiVisibility() & (View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR));
+				lp.width=lp.height=WindowManager.LayoutParams.MATCH_PARENT;
+				lp.token=activity.getWindow().getAttributes().token;
+				lp.windowAnimations=R.style.window_fade_out;
+				WindowManager wm=MastodonApp.context.getSystemService(WindowManager.class);
+				if(wm!=null)
+					wm.addView(themeTransitionWindowView, lp);
+			}
+		}
+		activity.recreate();
 	}
 
 	@Override

@@ -1,6 +1,8 @@
 package org.joinmastodon.android;
 
 import org.joinmastodon.android.GlobalUserPreferences.AutoRevealMode;
+import org.joinmastodon.android.GlobalUserPreferences.PostDividerStyle;
+import org.joinmastodon.android.GlobalUserPreferences.PostSpacing;
 import org.joinmastodon.android.GlobalUserPreferences.PrefixRepliesMode;
 import org.joinmastodon.android.api.session.AccountLocalPreferences.ColorPreference;
 import org.junit.Test;
@@ -54,5 +56,35 @@ public class GlobalUserPreferencesFallbackTest{
 	@Test
 	public void ordinalOrGuardsDegenerateEnumSize(){
 		assertEquals(0, GlobalUserPreferences.ordinalOr(1, 0));
+	}
+
+	@Test
+	public void resolvePostDividerStyleMigratesLegacyBooleanWhenUnset(){
+		assertEquals(PostDividerStyle.NONE, GlobalUserPreferences.resolvePostDividerStyle(null, false));
+		assertEquals(PostDividerStyle.SUBTLE, GlobalUserPreferences.resolvePostDividerStyle(null, true));
+		assertEquals(PostDividerStyle.NONE, GlobalUserPreferences.resolvePostDividerStyle("", false));
+		assertEquals(PostDividerStyle.SUBTLE, GlobalUserPreferences.resolvePostDividerStyle("", true));
+	}
+
+	@Test
+	public void resolvePostDividerStylePrefersValidEnumOverLegacyBoolean(){
+		assertEquals(PostDividerStyle.HIGH_CONTRAST, GlobalUserPreferences.resolvePostDividerStyle("HIGH_CONTRAST", false));
+		assertEquals(PostDividerStyle.BAND, GlobalUserPreferences.resolvePostDividerStyle("BAND", false));
+		assertEquals(PostDividerStyle.NONE, GlobalUserPreferences.resolvePostDividerStyle("NONE", true));
+		assertEquals(PostDividerStyle.SUBTLE, GlobalUserPreferences.resolvePostDividerStyle("SUBTLE", false));
+	}
+
+	@Test
+	public void resolvePostDividerStyleFallsBackToLegacyBooleanForCorruptName(){
+		assertEquals(PostDividerStyle.NONE, GlobalUserPreferences.resolvePostDividerStyle("BOGUS_STYLE", false));
+		assertEquals(PostDividerStyle.SUBTLE, GlobalUserPreferences.resolvePostDividerStyle("BOGUS_STYLE", true));
+	}
+
+	@Test
+	public void postSpacingEnumOrFallsBackToDefaultForCorruptOrNull(){
+		assertEquals(PostSpacing.COMFORTABLE, GlobalUserPreferences.enumOr(PostSpacing.class, "COMFORTABLE", PostSpacing.DEFAULT));
+		assertEquals(PostSpacing.SPACIOUS, GlobalUserPreferences.enumOr(PostSpacing.class, "SPACIOUS", PostSpacing.DEFAULT));
+		assertEquals(PostSpacing.DEFAULT, GlobalUserPreferences.enumOr(PostSpacing.class, "CORRUPT", PostSpacing.DEFAULT));
+		assertEquals(PostSpacing.DEFAULT, GlobalUserPreferences.enumOr(PostSpacing.class, null, PostSpacing.DEFAULT));
 	}
 }

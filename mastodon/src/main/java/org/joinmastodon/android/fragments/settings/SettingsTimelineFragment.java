@@ -89,6 +89,10 @@ public class SettingsTimelineFragment extends BaseSettingsFragment<Void>{
 	@Override
 	protected void onShown(){
 		super.onShown();
+		if(underlinedLinksItem!=null){
+			underlinedLinksItem.checked=GlobalUserPreferences.underlinedLinks;
+			rebindItem(underlinedLinksItem);
+		}
 		if(topLinksShortcutItem!=null){
 			topLinksShortcutItem.subtitle=formatTopLinksStatus();
 			rebindItem(topLinksShortcutItem);

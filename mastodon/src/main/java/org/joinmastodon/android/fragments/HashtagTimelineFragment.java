@@ -188,7 +188,7 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 
 	@Override
 	public int getMainAdapterOffset(){
-		return 1;
+		return super.getMainAdapterOffset();
 	}
 
 	@Override

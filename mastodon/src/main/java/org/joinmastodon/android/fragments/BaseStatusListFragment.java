@@ -19,6 +19,8 @@ import android.view.animation.TranslateAnimation;
 import android.widget.ImageButton;
 import android.widget.Toolbar;
 
+import com.squareup.otto.Subscribe;
+
 import org.joinmastodon.android.E;
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.R;
@@ -30,6 +32,7 @@ import org.joinmastodon.android.api.requests.statuses.TranslateStatus;
 import org.joinmastodon.android.api.LibreTranslateClient;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.events.PollUpdatedEvent;
+import org.joinmastodon.android.events.StatusDisplaySettingsChangedEvent;
 import org.joinmastodon.android.model.Account;
 import org.joinmastodon.android.model.DisplayItemsParent;
 import org.joinmastodon.android.model.Poll;
@@ -55,6 +58,7 @@ import org.joinmastodon.android.ui.photoviewer.PhotoViewerHost;
 import org.joinmastodon.android.ui.sheets.NonMutualPreReplySheet;
 import org.joinmastodon.android.ui.sheets.OldPostPreReplySheet;
 import org.joinmastodon.android.ui.utils.MediaAttachmentViewController;
+import org.joinmastodon.android.ui.utils.PostSeparationPolicy;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.MediaGridLayout;
 import org.joinmastodon.android.utils.ProvidesAssistContent;
@@ -103,6 +107,10 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	protected HashMap<String, Status> knownStatuses=new HashMap<>();
 	protected HashSet<APIRequest<?>> requestsToCancelWhenListClears=new HashSet<>();
 	private SpringAnimation listShakeAnimation;
+	private StatusListItemDecoration statusListItemDecoration;
+	private final PostSeparationPolicy.AlternatingPostParityTracker postParityTracker=new PostSeparationPolicy.AlternatingPostParityTracker();
+	private final PostSeparationEventListener postSeparationEventListener=new PostSeparationEventListener();
+	private boolean postSeparationListenerRegistered;
 
 	// MOSHIDON: truly fabulous
 	protected ImageButton fab;
@@ -277,6 +285,19 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		}
 		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.N)
 			setRetainInstance(true);
+		if(!postSeparationListenerRegistered){
+			E.register(postSeparationEventListener);
+			postSeparationListenerRegistered=true;
+		}
+	}
+
+	@Override
+	public void onDestroy(){
+		if(postSeparationListenerRegistered){
+			E.unregister(postSeparationEventListener);
+			postSeparationListenerRegistered=false;
+		}
+		super.onDestroy();
 	}
 
 	@Override
@@ -315,6 +336,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		super.onClearItems();
 		displayItems.clear();
 		knownStatuses.clear();
+		postParityTracker.clear();
 		for(APIRequest<?> req:requestsToCancelWhenListClears){
 			req.cancel();
 		}
@@ -456,6 +478,48 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		super.onShown();
 		clearListSelectorHighlight();
 		imgLoader.activate();
+		refreshPostSeparation();
+	}
+
+	protected void refreshPostSeparation(){
+		if(statusListItemDecoration!=null && getActivity()!=null)
+			statusListItemDecoration.refreshThemeAndPreferences();
+		if(list!=null){
+			list.invalidateItemDecorations();
+			list.invalidate();
+		}
+	}
+
+	protected boolean supportsPostSeparation(){
+		return true;
+	}
+
+	protected boolean isSeparablePostItem(StatusDisplayItem item){
+		if(item==null)
+			return false;
+		return switch(item.getType()){
+			case GAP,
+					ACCOUNT,
+					HASHTAG,
+					SECTION_HEADER,
+					UNROLL_FOOTER,
+					CATCH_UP_HEADER,
+					CATCH_UP_FOOTER,
+					CATCH_UP_PROGRESS,
+					CATCH_UP_TIMESTAMP,
+					TOP_LINK_HEADER,
+					TOP_LINK_EXPAND,
+					TOP_LINK_SECTION_HEADER,
+					TOP_LINK_DIVIDER -> false;
+			default -> true;
+		};
+	}
+
+	protected boolean shouldSeparatePosts(StatusDisplayItem current, StatusDisplayItem next){
+		return supportsPostSeparation()
+				&& isSeparablePostItem(current)
+				&& isSeparablePostItem(next)
+				&& !Objects.equals(current.parentID, next.parentID);
 	}
 
 	protected void clearListSelectorHighlight(){
@@ -599,7 +663,8 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 				}
 			}
 		});
-		list.addItemDecoration(new StatusListItemDecoration());
+		statusListItemDecoration=new StatusListItemDecoration();
+		list.addItemDecoration(statusListItemDecoration);
 		TypedArray ta=getContext().obtainStyledAttributes(new int[]{android.R.attr.selectableItemBackground});
 		Drawable defaultSelector=ta.getDrawable(0);
 		ta.recycle();
@@ -721,9 +786,39 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	}
 
 	protected void drawDivider(View child, View bottomSibling, RecyclerView.ViewHolder holder, RecyclerView.ViewHolder siblingHolder, RecyclerView parent, Canvas c, Paint paint){
+		GlobalUserPreferences.PostDividerStyle style=statusListItemDecoration!=null
+				? statusListItemDecoration.dividerStyle
+				: GlobalUserPreferences.PostDividerStyle.NONE;
+		boolean isExtraDivider=needDividerForExtraItem(child, bottomSibling, holder, siblingHolder);
+		if(style==GlobalUserPreferences.PostDividerStyle.NONE && !isExtraDivider)
+			return;
+
 		parent.getDecoratedBoundsWithMargins(child, tmpRect);
-		tmpRect.offset(0, Math.round(child.getTranslationY()));
-		float y=tmpRect.bottom;
+		float translationY=child.getTranslationY();
+		RecyclerView.LayoutParams lp=(RecyclerView.LayoutParams) child.getLayoutParams();
+		float gapTop=child.getBottom()+lp.bottomMargin+translationY;
+		float gapBottom=tmpRect.bottom+translationY;
+		if(gapBottom<gapTop)
+			gapBottom=gapTop;
+
+		if(style==GlobalUserPreferences.PostDividerStyle.BAND && !isExtraDivider && statusListItemDecoration!=null){
+			float centerY=(gapTop+gapBottom)/2f;
+			float halfBand=statusListItemDecoration.bandHeightPx/2f;
+			float bandTop=centerY-halfBand;
+			float bandBottom=centerY+halfBand;
+			int alpha=Math.round(255*child.getAlpha());
+			statusListItemDecoration.bandFillPaint.setAlpha(alpha);
+			c.drawRect(0, bandTop, parent.getWidth(), bandBottom, statusListItemDecoration.bandFillPaint);
+
+			Paint edgePaint=statusListItemDecoration.bandEdgePaint;
+			edgePaint.setAlpha(alpha);
+			float halfEdge=edgePaint.getStrokeWidth()/2f;
+			c.drawLine(0, bandTop+halfEdge, parent.getWidth(), bandTop+halfEdge, edgePaint);
+			c.drawLine(0, bandBottom-halfEdge, parent.getWidth(), bandBottom-halfEdge, edgePaint);
+			return;
+		}
+
+		float y=(gapTop+gapBottom)/2f;
 		int strokeWidth=Math.max(1, Math.round(paint.getStrokeWidth()));
 		if(strokeWidth%2==1){
 			y-=0.5f;
@@ -1129,6 +1224,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	public void onDestroyView(){
 		clearListSelectorHighlight();
 		listSelector=null;
+		statusListItemDecoration=null;
 		cancelActiveTranslations();
 		super.onDestroyView();
 	}
@@ -1370,17 +1466,169 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		}
 	}
 
-	private class StatusListItemDecoration extends RecyclerView.ItemDecoration{
-		private Paint dividerPaint=new Paint();
-		private Drawable quoteBorder=getResources().getDrawable(R.drawable.bg_inline_status, getActivity().getTheme()).mutate();
-		private ArrayList<StatusDisplayItem.Holder<?>> itemsTopToBottom=new ArrayList<>();
+	public class PostSeparationEventListener{
+		@Subscribe
+		public void onStatusDisplaySettingsChanged(StatusDisplaySettingsChangedEvent ev){
+			refreshPostSeparation();
+		}
+	}
 
-		{
-			// MAMMUT: port from upstream master — dividers can be turned off (surface = invisible)
-			boolean show=GlobalUserPreferences.showDividers;
-			dividerPaint.setColor(UiUtils.getThemeColor(getActivity(), show ? R.attr.colorTimelineDivider : R.attr.colorM3Surface));
+	private class StatusListItemDecoration extends RecyclerView.ItemDecoration{
+		private final Paint dividerPaint=new Paint();
+		private final Paint bandFillPaint=new Paint();
+		private final Paint bandEdgePaint=new Paint();
+		private final Paint alternatingBgPaint=new Paint();
+		private final Drawable quoteBorder=getResources().getDrawable(R.drawable.bg_inline_status, getActivity().getTheme()).mutate();
+		private final ArrayList<StatusDisplayItem.Holder<?>> itemsTopToBottom=new ArrayList<>();
+		private final ArrayList<String> blockKeysScratch=new ArrayList<>();
+		private final ArrayList<String> blockKeyByItemIndex=new ArrayList<>();
+
+		private GlobalUserPreferences.PostDividerStyle dividerStyle=GlobalUserPreferences.PostDividerStyle.NONE;
+		private GlobalUserPreferences.PostSpacing postSpacing=GlobalUserPreferences.PostSpacing.DEFAULT;
+		private boolean alternatingBackgrounds;
+		private int boundaryBottomOffsetPx;
+		private int bandHeightPx;
+		private int alternatingTintAlpha;
+
+		StatusListItemDecoration(){
+			refreshThemeAndPreferences();
+		}
+
+		void refreshThemeAndPreferences(){
+			Activity activity=getActivity();
+			if(activity==null)
+				return;
+			dividerStyle=GlobalUserPreferences.postDividerStyle!=null
+					? GlobalUserPreferences.postDividerStyle
+					: GlobalUserPreferences.PostDividerStyle.NONE;
+			postSpacing=GlobalUserPreferences.postSpacing!=null
+					? GlobalUserPreferences.postSpacing
+					: GlobalUserPreferences.PostSpacing.DEFAULT;
+			alternatingBackgrounds=GlobalUserPreferences.alternatingPostBackgrounds;
+
+			boundaryBottomOffsetPx=V.dp(PostSeparationPolicy.boundaryBottomOffsetDp(dividerStyle, postSpacing));
+			bandHeightPx=V.dp(PostSeparationPolicy.bandHeightDp(dividerStyle));
+
 			dividerPaint.setStyle(Paint.Style.STROKE);
-			dividerPaint.setStrokeWidth(show ? resolveTimelineDividerStrokeWidthPx(getActivity()) : V.dp(0.5f));
+			if(dividerStyle==GlobalUserPreferences.PostDividerStyle.HIGH_CONTRAST){
+				dividerPaint.setColor(UiUtils.getThemeColor(activity, R.attr.colorM3Outline));
+				dividerPaint.setStrokeWidth(V.dp(2));
+			}else{
+				dividerPaint.setColor(UiUtils.getThemeColor(activity, R.attr.colorTimelineDivider));
+				dividerPaint.setStrokeWidth(resolveTimelineDividerStrokeWidthPx(activity));
+			}
+
+			bandFillPaint.setStyle(Paint.Style.FILL);
+			bandFillPaint.setColor(UiUtils.getThemeColor(activity, R.attr.colorM3SurfaceVariant));
+
+			bandEdgePaint.setStyle(Paint.Style.STROKE);
+			bandEdgePaint.setColor(UiUtils.getThemeColor(activity, R.attr.colorM3OutlineVariant));
+			bandEdgePaint.setStrokeWidth(Math.max(1, V.dp(1)));
+
+			alternatingTintAlpha=PostSeparationPolicy.alternatingTintAlpha(UiUtils.isDarkTheme());
+			alternatingBgPaint.setStyle(Paint.Style.FILL);
+			alternatingBgPaint.setColor(UiUtils.getThemeColor(activity, R.attr.colorM3OnSurface));
+			alternatingBgPaint.setAlpha(alternatingTintAlpha);
+		}
+
+		private void syncPostBlocks(){
+			blockKeysScratch.clear();
+			blockKeyByItemIndex.clear();
+			if(!supportsPostSeparation() || displayItems.isEmpty())
+				return;
+			String currentBlockKey=null;
+			StatusDisplayItem prevItem=null;
+			for(int i=0;i<displayItems.size();i++){
+				StatusDisplayItem item=displayItems.get(i);
+				if(!isSeparablePostItem(item)){
+					currentBlockKey=null;
+					prevItem=null;
+					blockKeyByItemIndex.add(null);
+					continue;
+				}
+				if(currentBlockKey==null || prevItem==null || shouldSeparatePosts(prevItem, item)){
+					currentBlockKey=item.parentID!=null ? item.parentID : ("idx_"+i);
+					blockKeysScratch.add(currentBlockKey);
+				}
+				blockKeyByItemIndex.add(currentBlockKey);
+				prevItem=item;
+			}
+			postParityTracker.syncBlockOrder(blockKeysScratch);
+		}
+
+		private void drawAlternatingPostBackgrounds(Canvas c, RecyclerView parent){
+			if(!supportsPostSeparation() || !alternatingBackgrounds || itemsTopToBottom.isEmpty())
+				return;
+			syncPostBlocks();
+			if(blockKeyByItemIndex.isEmpty())
+				return;
+
+			int mainOffset=getMainAdapterOffset();
+			if(mainOffset<0)
+				return;
+
+			String activeBlockKey=null;
+			float activeTop=0f;
+			float activeBottom=0f;
+			float activeAlpha=1f;
+			int activeFirstItemIndex=-1;
+			int activeLastItemIndex=-1;
+
+			for(int i=0;i<itemsTopToBottom.size();i++){
+				StatusDisplayItem.Holder<?> vh=itemsTopToBottom.get(i);
+				int adapterPos=vh.getAbsoluteAdapterPosition();
+				int itemIndex=adapterPos>=0 ? adapterPos-mainOffset : -1;
+				String blockKey=(itemIndex>=0 && itemIndex<blockKeyByItemIndex.size())
+						? blockKeyByItemIndex.get(itemIndex)
+						: null;
+				boolean tinted=blockKey!=null && postParityTracker.isTinted(blockKey);
+
+				if(activeBlockKey!=null && (!tinted || !activeBlockKey.equals(blockKey))){
+					drawTintedBlockRect(c, parent, activeBlockKey, activeTop, activeBottom, activeAlpha, activeFirstItemIndex, activeLastItemIndex);
+					activeBlockKey=null;
+				}
+
+				if(!tinted)
+					continue;
+
+				View v=vh.itemView;
+				parent.getDecoratedBoundsWithMargins(v, tmpRect);
+				float ty=v.getTranslationY();
+				RecyclerView.LayoutParams lp=(RecyclerView.LayoutParams) v.getLayoutParams();
+				float itemTop=tmpRect.top+ty;
+				float itemBottom=v.getBottom()+lp.bottomMargin+ty;
+
+				if(activeBlockKey==null){
+					activeBlockKey=blockKey;
+					activeTop=itemTop;
+					activeBottom=itemBottom;
+					activeAlpha=v.getAlpha();
+					activeFirstItemIndex=itemIndex;
+					activeLastItemIndex=itemIndex;
+				}else{
+					activeTop=Math.min(activeTop, itemTop);
+					activeBottom=Math.max(activeBottom, itemBottom);
+					activeFirstItemIndex=Math.min(activeFirstItemIndex, itemIndex);
+					activeLastItemIndex=Math.max(activeLastItemIndex, itemIndex);
+				}
+			}
+
+			if(activeBlockKey!=null){
+				drawTintedBlockRect(c, parent, activeBlockKey, activeTop, activeBottom, activeAlpha, activeFirstItemIndex, activeLastItemIndex);
+			}
+		}
+
+		private void drawTintedBlockRect(Canvas c, RecyclerView parent, String blockKey, float top, float bottom, float alpha, int firstItemIndex, int lastItemIndex){
+			if(firstItemIndex>0 && firstItemIndex<blockKeyByItemIndex.size() && blockKey.equals(blockKeyByItemIndex.get(firstItemIndex-1))){
+				top=Math.min(top, 0f);
+			}
+			if(lastItemIndex>=0 && lastItemIndex+1<blockKeyByItemIndex.size() && blockKey.equals(blockKeyByItemIndex.get(lastItemIndex+1))){
+				bottom=Math.max(bottom, parent.getHeight());
+			}
+			if(bottom>top){
+				alternatingBgPaint.setAlpha(Math.round(alternatingTintAlpha*alpha));
+				c.drawRect(0, top, parent.getWidth(), bottom, alternatingBgPaint);
+			}
 		}
 
 		@Override
@@ -1389,19 +1637,13 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 			for(int i=0;i<parent.getChildCount();i++){
 				View child=parent.getChildAt(i);
 				RecyclerView.ViewHolder holder=parent.getChildViewHolder(child);
-				if(i<parent.getChildCount()-1){
-					View bottomSibling=parent.getChildAt(i+1);
-					RecyclerView.ViewHolder siblingHolder=parent.getChildViewHolder(bottomSibling);
-					if(needDrawDivider(holder, siblingHolder)){
-						drawDivider(child, bottomSibling, holder, siblingHolder, parent, c, dividerPaint);
-					}
-				}
-
 				if(holder instanceof StatusDisplayItem.Holder<?> ih){
 					itemsTopToBottom.add(ih);
 				}
 			}
 			itemsTopToBottom.sort((v1, v2)->Float.compare(v1.itemView.getY(), v2.itemView.getY()));
+
+			drawAlternatingPostBackgrounds(c, parent);
 
 			boolean insideQuote=false;
 			int quoteTop=0;
@@ -1442,6 +1684,16 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 					quoteBorder.setBounds(firstItem.fullWidth ? V.dp(16) : V.dp(48+16), quoteTop, parent.getWidth()-V.dp(16), parent.getHeight()+V.dp(16));
 				quoteBorder.draw(c);
 			}
+
+			for(int i=0;i<parent.getChildCount()-1;i++){
+				View child=parent.getChildAt(i);
+				View bottomSibling=parent.getChildAt(i+1);
+				RecyclerView.ViewHolder holder=parent.getChildViewHolder(child);
+				RecyclerView.ViewHolder siblingHolder=parent.getChildViewHolder(bottomSibling);
+				if(needDrawDivider(holder, siblingHolder)){
+					drawDivider(child, bottomSibling, holder, siblingHolder, parent, c, dividerPaint);
+				}
+			}
 		}
 
 		@Override
@@ -1481,16 +1733,34 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 						}
 					}
 				}
+
+				if(supportsPostSeparation() && boundaryBottomOffsetPx>0){
+					int adapterPos=ih.getAbsoluteAdapterPosition();
+					int mainOffset=getMainAdapterOffset();
+					int itemIndex=(adapterPos>=0 && mainOffset>=0) ? adapterPos-mainOffset : -1;
+					if(itemIndex>=0 && itemIndex<displayItems.size()-1){
+						StatusDisplayItem curr=displayItems.get(itemIndex);
+						StatusDisplayItem next=displayItems.get(itemIndex+1);
+						if(shouldSeparatePosts(curr, next)){
+							outRect.bottom=boundaryBottomOffsetPx;
+						}
+					}
+				}
 			}
 		}
 
 		private boolean needDrawDivider(RecyclerView.ViewHolder holder, RecyclerView.ViewHolder siblingHolder){
 			if(needDividerForExtraItem(holder.itemView, siblingHolder.itemView, holder, siblingHolder))
 				return true;
+			if(dividerStyle==GlobalUserPreferences.PostDividerStyle.NONE)
+				return false;
 			if(holder instanceof StatusDisplayItem.Holder<?> ih && siblingHolder instanceof StatusDisplayItem.Holder<?> sh){
 				// Do not draw dividers between hashtag and/or account rows
 				if((ih instanceof HashtagStatusDisplayItem.Holder || ih instanceof AccountStatusDisplayItem.Holder) && (sh instanceof HashtagStatusDisplayItem.Holder || sh instanceof AccountStatusDisplayItem.Holder))
 					return false;
+				if(ih.getItem() instanceof StatusDisplayItem curr && sh.getItem() instanceof StatusDisplayItem next){
+					return shouldSeparatePosts(curr, next);
+				}
 				return !ih.getItemID().equals(sh.getItemID()) && ih.getItem() instanceof StatusDisplayItem sdi && sdi.getType()!=StatusDisplayItem.Type.GAP;
 			}
 			return false;

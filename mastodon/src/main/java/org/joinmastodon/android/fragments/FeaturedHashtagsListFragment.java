@@ -56,6 +56,11 @@ public class FeaturedHashtagsListFragment extends BaseStatusListFragment<Hashtag
 	protected void doLoadData(int offset, int count){}
 
 	@Override
+	protected boolean supportsPostSeparation(){
+		return false;
+	}
+
+	@Override
 	protected void drawDivider(View child, View bottomSibling, RecyclerView.ViewHolder holder, RecyclerView.ViewHolder siblingHolder, RecyclerView parent, Canvas c, Paint paint){
 		// no-op
 	}

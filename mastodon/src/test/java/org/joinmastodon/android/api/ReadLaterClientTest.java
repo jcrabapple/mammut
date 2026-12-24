@@ -305,7 +305,10 @@ public class ReadLaterClientTest{
 				"readLaterWallabagPassword",
 				"readLaterDefaultTags",
 				"readLaterShowCardButton",
-				"readLaterAlsoBookmark"
+				"readLaterAlsoBookmark",
+				"readLaterTrustUserCerts",
+				"readLaterTrustedCertHost",
+				"readLaterTrustedCertSha256"
 		);
 		for(String key:sensitiveOrPrivateKeys){
 			assertFalse("Export schema must exclude "+key,
