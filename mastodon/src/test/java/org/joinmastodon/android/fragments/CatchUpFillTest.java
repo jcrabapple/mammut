@@ -281,6 +281,119 @@ public class CatchUpFillTest{
 		assertNull(s.extensionCursor);
 	}
 
+	// Incremental fill progress transitions for Catch Up (5 pages) and Top Links (10/15 pages)
+
+	@Test
+	public void initialProgressIsIndeterminateWithZeroCounts(){
+		State s=CatchUpFill.initialState();
+		CatchUpFill.FillProgress catchUpProgress=CatchUpFill.progress(s, CEILING);
+		assertEquals(0, catchUpProgress.pagesFetched);
+		assertEquals(5, catchUpProgress.maxPages);
+		assertEquals(0, catchUpProgress.postsScanned);
+		assertFalse(catchUpProgress.determinate);
+
+		CatchUpFill.FillProgress topLinks48hProgress=CatchUpFill.progress(s, 15);
+		assertEquals(0, topLinks48hProgress.pagesFetched);
+		assertEquals(15, topLinks48hProgress.maxPages);
+		assertEquals(0, topLinks48hProgress.postsScanned);
+		assertFalse(topLinks48hProgress.determinate);
+	}
+
+	@Test
+	public void catchUpProgressAdvancesAcrossFivePageCeiling(){
+		long cutoff=10_000;
+		State s=CatchUpFill.initialState();
+		for(int page=1;page<=CEILING;page++){
+			ArrayList<String> raw=new ArrayList<>(PAGE_SIZE);
+			ArrayList<PageItem> its=new ArrayList<>(PAGE_SIZE);
+			for(int i=0;i<PAGE_SIZE;i++){
+				int id=1000-(page-1)*PAGE_SIZE-i;
+				raw.add(String.valueOf(id));
+				its.add(new PageItem(String.valueOf(id), cutoff+id));
+			}
+			CatchUpFill.onFillPage(s, raw, its, cutoff, PAGE_SIZE, MAX_POSTS, CEILING);
+			CatchUpFill.FillProgress p=CatchUpFill.progress(s, CEILING);
+			assertEquals(page, p.pagesFetched);
+			assertEquals(CEILING, p.maxPages);
+			assertEquals(page*PAGE_SIZE, p.postsScanned);
+			if(page<CEILING){
+				assertEquals(End.NONE, s.end);
+				assertTrue("page "+page+" should show determinate progress while fill continues", p.determinate);
+			}else{
+				assertEquals(End.CAP, s.end);
+				assertFalse("final capped page should finish without lingering determinate progress", p.determinate);
+			}
+		}
+	}
+
+	@Test
+	public void topLinksProgressAdvancesAcrossTenAndFifteenPageCeilings(){
+		long cutoff=10_000;
+		int[] ceilings={10, 15};
+		for(int ceiling:ceilings){
+			int maxPosts=ceiling*PAGE_SIZE;
+			State s=CatchUpFill.initialState();
+			// Page 1: filtered-empty still advances page count determinately.
+			ArrayList<String> emptyPageRaw=new ArrayList<>(PAGE_SIZE);
+			for(int i=0;i<PAGE_SIZE;i++)
+				emptyPageRaw.add(String.valueOf(5000-i));
+			CatchUpFill.onFillPage(s, emptyPageRaw, List.of(), cutoff, PAGE_SIZE, maxPosts, ceiling);
+			CatchUpFill.FillProgress p1=CatchUpFill.progress(s, ceiling);
+			assertEquals(1, p1.pagesFetched);
+			assertEquals(ceiling, p1.maxPages);
+			assertEquals(0, p1.postsScanned);
+			assertTrue(p1.determinate);
+
+			// Remaining pages up to ceiling accumulate posts and finish cleanly on the last page.
+			for(int page=2;page<=ceiling;page++){
+				ArrayList<String> raw=new ArrayList<>(PAGE_SIZE);
+				ArrayList<PageItem> its=new ArrayList<>(PAGE_SIZE);
+				for(int i=0;i<PAGE_SIZE;i++){
+					int id=5000-(page-1)*PAGE_SIZE-i;
+					raw.add(String.valueOf(id));
+					its.add(new PageItem(String.valueOf(id), cutoff+id));
+				}
+				CatchUpFill.onFillPage(s, raw, its, cutoff, PAGE_SIZE, maxPosts, ceiling);
+				CatchUpFill.FillProgress p=CatchUpFill.progress(s, ceiling);
+				assertEquals(page, p.pagesFetched);
+				assertEquals(ceiling, p.maxPages);
+				assertEquals((page-1)*PAGE_SIZE, p.postsScanned);
+				if(page<ceiling){
+					assertEquals(End.NONE, s.end);
+					assertTrue(p.determinate);
+				}else{
+					assertEquals(End.CAP, s.end);
+					assertFalse(p.determinate);
+				}
+			}
+		}
+	}
+
+	@Test
+	public void earlyStopOnPageOneDoesNotStayDeterminate(){
+		long cutoff=10_000;
+
+		State windowEnd=CatchUpFill.initialState();
+		List<PageItem> boundaryPage=List.of(
+				new PageItem("103", cutoff+103),
+				new PageItem("102", cutoff-500));
+		CatchUpFill.onFillPage(windowEnd, rawIDs(103, 102), boundaryPage, cutoff, 2, MAX_POSTS, CEILING);
+		CatchUpFill.FillProgress windowProgress=CatchUpFill.progress(windowEnd, CEILING);
+		assertEquals(End.WINDOW_END, windowEnd.end);
+		assertEquals(1, windowProgress.pagesFetched);
+		assertEquals(1, windowProgress.postsScanned);
+		assertFalse(windowProgress.determinate);
+
+		State serverEnd=CatchUpFill.initialState();
+		CatchUpFill.onFillPage(serverEnd, rawIDs(104, 103), items(cutoff, 104, 103), cutoff, PAGE_SIZE, 600, 15);
+		CatchUpFill.FillProgress serverProgress=CatchUpFill.progress(serverEnd, 15);
+		assertEquals(End.SERVER_END, serverEnd.end);
+		assertEquals(1, serverProgress.pagesFetched);
+		assertEquals(15, serverProgress.maxPages);
+		assertEquals(2, serverProgress.postsScanned);
+		assertFalse(serverProgress.determinate);
+	}
+
 	private static Status newStatus(String id, long createdAtMillis, boolean boost, boolean reply){
 		Status s=new Status();
 		s.id=id;
