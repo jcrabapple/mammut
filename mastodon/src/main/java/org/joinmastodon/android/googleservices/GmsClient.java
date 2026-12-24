@@ -19,6 +19,8 @@ import com.google.android.gms.common.internal.IGmsCallbacks;
 import com.google.android.gms.common.internal.IGmsServiceBroker;
 import com.google.android.gms.common.moduleinstall.internal.IModuleInstallService;
 
+import org.joinmastodon.android.utils.BundleIntentCompat;
+
 import java.util.function.Function;
 
 public class GmsClient{
@@ -35,7 +37,7 @@ public class GmsClient{
 				Bundle result=context.getContentResolver().call(new Uri.Builder().scheme("content").authority("com.google.android.gms.chimera").build(), "serviceIntentCall", null, args);
 				if(result==null)
 					throw new IllegalStateException("Dynamic lookup failed");
-				intent=result.getParcelable("serviceResponseIntentKey");
+				intent=BundleIntentCompat.getParcelable(result, "serviceResponseIntentKey", Intent.class);
 				if(intent==null)
 					throw new IllegalStateException("Dynamic lookup returned null");
 			}catch(Exception x){

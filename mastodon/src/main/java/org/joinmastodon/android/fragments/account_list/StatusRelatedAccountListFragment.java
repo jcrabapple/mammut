@@ -2,8 +2,10 @@ package org.joinmastodon.android.fragments.account_list;
 
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcelable;
 
 import org.joinmastodon.android.model.Status;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 public abstract class StatusRelatedAccountListFragment extends PaginatedAccountListFragment{
@@ -12,7 +14,7 @@ public abstract class StatusRelatedAccountListFragment extends PaginatedAccountL
 	@Override
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
-		status=Parcels.unwrap(getArguments().getParcelable("status"));
+		status=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "status", Parcelable.class));
 	}
 
 	// MOSHIDON:

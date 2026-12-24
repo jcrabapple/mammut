@@ -2,6 +2,7 @@ package org.joinmastodon.android.fragments.report;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -24,6 +25,7 @@ import org.joinmastodon.android.fragments.MastodonToolbarFragment;
 import org.joinmastodon.android.model.Account;
 import org.joinmastodon.android.model.ReportReason;
 import org.joinmastodon.android.ui.utils.UiUtils;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.util.ArrayList;
@@ -58,7 +60,7 @@ public class ReportCommentFragment extends MastodonToolbarFragment{
 	public void onAttach(Activity activity){
 		super.onAttach(activity);
 		accountID=getArguments().getString("account");
-		reportAccount=Parcels.unwrap(getArguments().getParcelable("reportAccount"));
+		reportAccount=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "reportAccount", Parcelable.class));
 		if(getArguments().getBoolean("fromPost", false))
 			setTitle(R.string.report_title_post);
 		else
@@ -119,7 +121,7 @@ public class ReportCommentFragment extends MastodonToolbarFragment{
 						args.putParcelable("reportAccount", Parcels.wrap(reportAccount));
 						args.putString("reason", reason.name());
 						args.putBoolean("fromPost", getArguments().getBoolean("fromPost", false));
-						args.putParcelable("relationship", getArguments().getParcelable("relationship"));
+						args.putParcelable("relationship", BundleIntentCompat.getParcelable(getArguments(), "relationship", Parcelable.class));
 						Nav.go(getActivity(), ReportDoneFragment.class, args);
 						buttonBar.postDelayed(()->E.post(new FinishReportFragmentsEvent(reportAccount.id)), 500);
 					}

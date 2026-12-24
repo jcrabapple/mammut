@@ -28,6 +28,7 @@ import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.utils.SimpleTextWatcher;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.FloatingHintEditTextLayout;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.time.Instant;
@@ -75,7 +76,7 @@ public class EditFilterFragment extends BaseSettingsFragment<Void>{
 	@Override
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
-		filter=Parcels.unwrap(getArguments().getParcelable("filter"));
+		filter=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "filter", Parcelable.class));
 		setTitle(filter==null ? R.string.settings_add_filter : R.string.settings_edit_filter);
 		// MAMMUT: F2 — unknown/absent actions degrade to Warn, matching the timeline rendering
 		FilterAction initialAction=filter==null || filter.filterAction==null ? FilterAction.WARN : filter.filterAction;
@@ -319,8 +320,8 @@ public class EditFilterFragment extends BaseSettingsFragment<Void>{
 	public void onFragmentResult(int reqCode, boolean success, Bundle result){
 		if(success){
 			if(reqCode==CONTEXT_RESULT){
-				EnumSet<FilterContext> context=(EnumSet<FilterContext>) result.getSerializable("context");
-				if(!context.equals(this.context)){
+				EnumSet<FilterContext> context=BundleIntentCompat.getEnumSet(result, "context", FilterContext.class);
+				if(context!=null && !context.equals(this.context)){
 					this.context=context;
 					dirty=true;
 					updateContextItem();
@@ -328,7 +329,7 @@ public class EditFilterFragment extends BaseSettingsFragment<Void>{
 			}else if(reqCode==WORDS_RESULT){
 				ArrayList<FilterKeyword> old=new ArrayList<>(keywords);
 				keywords.clear();
-				result.getParcelableArrayList("words").stream().map(p->(FilterKeyword)Parcels.unwrap(p)).forEach(keywords::add);
+				BundleIntentCompat.getParcelableArrayList(result, "words", Parcelable.class).stream().map(p->(FilterKeyword)Parcels.unwrap(p)).forEach(keywords::add);
 				if(!old.equals(keywords)){
 					dirty=true;
 					updateWordsItem();

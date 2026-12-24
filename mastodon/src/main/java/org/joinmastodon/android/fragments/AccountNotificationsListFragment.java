@@ -5,6 +5,7 @@ import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuInflater;
@@ -22,6 +23,7 @@ import org.joinmastodon.android.model.viewmodel.NotificationViewModel;
 import org.joinmastodon.android.ui.Snackbar;
 import org.joinmastodon.android.ui.displayitems.StatusDisplayItem;
 import org.joinmastodon.android.ui.utils.UiUtils;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.util.List;
@@ -42,7 +44,7 @@ public class AccountNotificationsListFragment extends BaseNotificationsListFragm
 	@Override
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
-		account=Parcels.unwrap(getArguments().getParcelable("targetAccount"));
+		account=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "targetAccount", Parcelable.class));
 		requestID=getArguments().getString("requestID");
 		setTitleMarqueeEnabled(false);
 		loadData();

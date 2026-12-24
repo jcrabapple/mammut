@@ -2,6 +2,7 @@ package org.joinmastodon.android.fragments.report;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -17,6 +18,7 @@ import org.joinmastodon.android.model.Account;
 import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.ui.DividerItemDecoration;
 import org.joinmastodon.android.ui.utils.UiUtils;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.util.ArrayList;
@@ -57,8 +59,8 @@ public abstract class BaseReportChoiceFragment extends MastodonToolbarFragment{
 		super.onAttach(activity);
 		setNavigationBarColor(UiUtils.getThemeColor(activity, R.attr.colorM3Surface));
 		accountID=getArguments().getString("account");
-		reportAccount=Parcels.unwrap(getArguments().getParcelable("reportAccount"));
-		reportStatus=Parcels.unwrap(getArguments().getParcelable("status"));
+		reportAccount=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "reportAccount", Parcelable.class));
+		reportStatus=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "status", Parcelable.class));
 		setTitle(getString(R.string.report_title, reportAccount.acct));
 	}
 

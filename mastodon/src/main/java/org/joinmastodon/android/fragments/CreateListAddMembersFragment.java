@@ -3,6 +3,7 @@ package org.joinmastodon.android.fragments;
 import android.content.res.TypedArray;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.Menu;
@@ -32,6 +33,7 @@ import org.joinmastodon.android.model.viewmodel.AccountViewModel;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.viewholders.AccountViewHolder;
 import org.joinmastodon.android.ui.views.CurlyArrowEmptyView;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.util.HashSet;
@@ -69,7 +71,7 @@ public class CreateListAddMembersFragment extends BaseAccountListFragment implem
 		setEmptyText(R.string.list_no_members);
 		setHasOptionsMenu(true);
 
-		followList=Parcels.unwrap(getArguments().getParcelable("list"));
+		followList=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "list", Parcelable.class));
 		if(savedInstanceState!=null || getArguments().getBoolean("needLoadMembers", false)){
 			loadData();
 		}else{

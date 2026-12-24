@@ -3,6 +3,7 @@ package org.joinmastodon.android.fragments;
 import android.app.Activity;
 import android.content.res.TypedArray;import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.text.SpannableStringBuilder;
 import android.view.Menu;
 import android.view.MenuInflater;
@@ -33,6 +34,7 @@ import org.joinmastodon.android.ui.Snackbar;
 import org.joinmastodon.android.ui.sheets.MuteHashtagConfirmationSheet;
 import org.joinmastodon.android.ui.text.SpacerSpan;
 import org.joinmastodon.android.ui.views.ProgressBarButton;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.time.Duration;
@@ -75,7 +77,7 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 	public void onAttach(Activity activity){
 		super.onAttach(activity);
 		if(getArguments().containsKey("hashtag")){
-			hashtag=Parcels.unwrap(getArguments().getParcelable("hashtag"));
+			hashtag=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "hashtag", Parcelable.class));
 			hashtagName=hashtag.name;
 		}else{
 			hashtagName=getArguments().getString("hashtagName");

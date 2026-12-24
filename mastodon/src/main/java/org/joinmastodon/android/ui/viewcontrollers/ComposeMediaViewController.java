@@ -66,6 +66,7 @@ import org.joinmastodon.android.ui.utils.ImageDescriptionMetadata;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.FocalPointImageView;
 import org.joinmastodon.android.ui.views.ReorderableLinearLayout;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.joinmastodon.android.utils.TransferSpeedTracker;
 import org.parceler.Parcel;
 import org.parceler.Parcels;
@@ -123,7 +124,7 @@ public class ComposeMediaViewController{
 		attachmentsView.setMoveInBothDimensions(true);
 
 		if(!fragment.getWasDetached() && savedInstanceState!=null && savedInstanceState.containsKey("attachments")){
-			ArrayList<Parcelable> serializedAttachments=savedInstanceState.getParcelableArrayList("attachments");
+			ArrayList<Parcelable> serializedAttachments=BundleIntentCompat.getParcelableArrayList(savedInstanceState, "attachments", Parcelable.class);
 			for(Parcelable a:serializedAttachments){
 				DraftMediaAttachment att=Parcels.unwrap(a);
 				// Audit R2 F6: the transient request/polling handles did not survive

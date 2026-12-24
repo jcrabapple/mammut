@@ -4,6 +4,7 @@ import android.animation.ObjectAnimator;
 import android.app.Activity;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -23,6 +24,7 @@ import org.joinmastodon.android.model.Relationship;
 import org.joinmastodon.android.model.ReportReason;
 import org.joinmastodon.android.ui.OutlineProviders;
 import org.joinmastodon.android.ui.utils.UiUtils;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import androidx.annotation.DrawableRes;
@@ -61,9 +63,9 @@ public class ReportDoneFragment extends MastodonToolbarFragment{
 		super.onAttach(activity);
 		setNavigationBarColor(UiUtils.getThemeColor(activity, R.attr.colorM3Surface));
 		accountID=getArguments().getString("account");
-		reportAccount=Parcels.unwrap(getArguments().getParcelable("reportAccount"));
+		reportAccount=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "reportAccount", Parcelable.class));
 		reason=ReportReason.valueOf(getArguments().getString("reason"));
-		relationship=Parcels.unwrap(getArguments().getParcelable("relationship"));
+		relationship=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "relationship", Parcelable.class));
 		if(getArguments().getBoolean("fromPost", false))
 			setTitle(R.string.report_title_post);
 		else

@@ -9,6 +9,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
 import android.util.Property;
@@ -53,6 +54,7 @@ import org.joinmastodon.android.ui.displayitems.UnrollFooterStatusDisplayItem;
 import org.joinmastodon.android.ui.text.HtmlParser;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.utils.UnreadNotificationStore;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.util.ArrayList;
@@ -137,8 +139,8 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
 		setLayout(R.layout.fragment_thread);
-		mainStatus=Parcels.unwrap(getArguments().getParcelable("status"));
-		Account inReplyToAccount=Parcels.unwrap(getArguments().getParcelable("inReplyToAccount"));
+		mainStatus=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "status", Parcelable.class));
+		Account inReplyToAccount=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "inReplyToAccount", Parcelable.class));
 		if(inReplyToAccount!=null)
 			knownAccounts.put(inReplyToAccount.id, inReplyToAccount);
 		data.add(mainStatus);

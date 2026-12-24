@@ -6,6 +6,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.view.View;
 import android.view.WindowInsets;
 import android.widget.Button;
@@ -29,6 +30,7 @@ import org.joinmastodon.android.ui.displayitems.LinkCardStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.MediaGridStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.StatusDisplayItem;
 import org.joinmastodon.android.ui.utils.UiUtils;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.util.ArrayList;
@@ -70,8 +72,8 @@ public class ReportAddPostsChoiceFragment extends StatusListFragment{
 	public void onAttach(Activity activity){
 		super.onAttach(activity);
 		accountID=getArguments().getString("account");
-		reportAccount=Parcels.unwrap(getArguments().getParcelable("reportAccount"));
-		reportStatus=Parcels.unwrap(getArguments().getParcelable("status"));
+		reportAccount=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "reportAccount", Parcelable.class));
+		reportStatus=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "status", Parcelable.class));
 		if(reportStatus!=null){
 			selectedIDs.add(reportStatus.id);
 			setTitle(R.string.report_title_post);
@@ -173,7 +175,7 @@ public class ReportAddPostsChoiceFragment extends StatusListFragment{
 		}
 		args.putStringArrayList("ruleIDs", getArguments().getStringArrayList("ruleIDs"));
 		args.putString("reason", getArguments().getString("reason"));
-		args.putParcelable("relationship", getArguments().getParcelable("relationship"));
+		args.putParcelable("relationship", BundleIntentCompat.getParcelable(getArguments(), "relationship", Parcelable.class));
 		Nav.go(getActivity(), ReportCommentFragment.class, args);
 	}
 

@@ -6,6 +6,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.util.Log;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -32,6 +33,7 @@ import org.joinmastodon.android.ui.displayitems.LinkCardStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.MediaGridStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.StatusDisplayItem;
 import org.joinmastodon.android.ui.utils.UiUtils;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.util.ArrayList;
@@ -79,8 +81,8 @@ public class ReportReasonChoiceFragment extends StatusListFragment{
 		super.onAttach(activity);
 		setNavigationBarColor(UiUtils.getThemeColor(activity, R.attr.colorM3Surface));
 		accountID=getArguments().getString("account");
-		reportAccount=Parcels.unwrap(getArguments().getParcelable("reportAccount"));
-		reportStatus=Parcels.unwrap(getArguments().getParcelable("status"));
+		reportAccount=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "reportAccount", Parcelable.class));
+		reportStatus=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "status", Parcelable.class));
 		if(reportStatus!=null){
 			Status hiddenStatus=reportStatus.clone();
 			hiddenStatus.spoilerText=getString(R.string.post_hidden);
@@ -90,7 +92,7 @@ public class ReportReasonChoiceFragment extends StatusListFragment{
 			onDataLoaded(Collections.emptyList());
 			setTitle(getString(R.string.report_title, reportAccount.acct));
 		}
-		relationship=Parcels.unwrap(getArguments().getParcelable("relationship"));
+		relationship=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "relationship", Parcelable.class));
 		if(relationship==null && reportStatus==null)
 			loadRelationships(Collections.singleton(reportAccount.id));
 

@@ -23,6 +23,7 @@ import org.joinmastodon.android.ui.utils.ActionModeHelper;
 import org.joinmastodon.android.ui.utils.SimpleTextWatcher;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.FloatingHintEditTextLayout;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.util.ArrayList;
@@ -48,7 +49,7 @@ public class FilterWordsFragment extends BaseSettingsFragment<FilterKeyword>{
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
 		setTitle(R.string.settings_filter_muted_words);
-		onDataLoaded(getArguments().getParcelableArrayList("words").stream().map(p->{
+		onDataLoaded(BundleIntentCompat.getParcelableArrayList(getArguments(), "words", Parcelable.class).stream().map(p->{
 			FilterKeyword word=Parcels.unwrap(p);
 			ListItem<FilterKeyword> item=new ListItem<>(word.keyword, null, null, word);
 			item.isEnabled=true;

@@ -1,6 +1,7 @@
 package org.joinmastodon.android.fragments;
 
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.widget.TextView;
 
 import org.joinmastodon.android.E;
@@ -17,6 +18,7 @@ import org.joinmastodon.android.model.Account;
 import org.joinmastodon.android.model.FollowList;
 import org.joinmastodon.android.model.viewmodel.CheckableListItem;
 import org.joinmastodon.android.ui.utils.UiUtils;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.util.List;
@@ -38,7 +40,7 @@ public class AddAccountToListsFragment extends BaseSettingsFragment<FollowList>{
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
 		setTitle(R.string.add_user_to_list_title);
-		account=Parcels.unwrap(getArguments().getParcelable("targetAccount"));
+		account=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "targetAccount", Parcelable.class));
 		loadData();
 	}
 

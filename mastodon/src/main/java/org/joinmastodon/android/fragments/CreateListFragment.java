@@ -1,6 +1,7 @@
 package org.joinmastodon.android.fragments;
 
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.text.TextUtils;
 import android.view.View;
 import android.view.WindowInsets;
@@ -19,6 +20,7 @@ import org.joinmastodon.android.events.ListCreatedEvent;
 import org.joinmastodon.android.events.ListUpdatedEvent;
 import org.joinmastodon.android.model.FollowList;
 import org.joinmastodon.android.ui.utils.UiUtils;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.util.List;
@@ -39,7 +41,7 @@ public class CreateListFragment extends BaseEditListFragment{
 		setSubtitle(getString(R.string.step_x_of_y, 1, 2));
 		setLayout(R.layout.fragment_login);
 		if(savedInstanceState!=null)
-			followList=Parcels.unwrap(savedInstanceState.getParcelable("list"));
+			followList=Parcels.unwrap(BundleIntentCompat.getParcelable(savedInstanceState, "list", Parcelable.class));
 		E.register(this);
 	}
 
