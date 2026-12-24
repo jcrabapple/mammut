@@ -113,6 +113,7 @@ public class AccountSession{
 	private transient Set<String> followedHashtags;
 	private transient long followedHashtagsLastUpdated;
 	private transient boolean followedHashtagsLoading;
+	private transient String latestServerHomeMarker;
 	private static final long FOLLOWED_HASHTAGS_REFRESH_INTERVAL_MS=10*60*1000L;
 	private static final int FOLLOWED_HASHTAGS_MAX_PAGES=10;
 
@@ -288,8 +289,10 @@ public class AccountSession{
 
 					@Override
 					public void onError(ErrorResponse error){
-						if(callback!=null)
-							callback.accept(getLastKnownHomeMarker());
+						if(callback!=null){
+							String lastKnown=getLastKnownHomeMarker();
+							callback.accept(HomeMarkerResolution.isNewer(latestServerHomeMarker, lastKnown) ? latestServerHomeMarker : lastKnown);
+						}
 					}
 				})
 				.exec(getID());
@@ -299,7 +302,10 @@ public class AccountSession{
 		String serverId=result!=null && result.home!=null ? result.home.lastReadId : null;
 		String lastKnown=getLastKnownHomeMarker();
 		if(HomeMarkerResolution.isNewer(serverId, lastKnown)){
-			setHomeMarker(serverId);
+			if(HomeMarkerResolution.isNewer(serverId, latestServerHomeMarker)){
+				latestServerHomeMarker=serverId;
+				E.post(new HomeMarkerUpdatedEvent(getID(), serverId));
+			}
 			return serverId;
 		}
 		return lastKnown;
@@ -351,6 +357,10 @@ public class AccountSession{
 		}
 
 		public static Result resolve(String serverMarkerId, String localTopPostId, List<String> loadedPostIds){
+			return resolve(serverMarkerId, localTopPostId, loadedPostIds, null);
+		}
+
+		public static Result resolve(String serverMarkerId, String localTopPostId, List<String> loadedPostIds, List<Boolean> hasGapAfter){
 			if(!isNewer(serverMarkerId, localTopPostId))
 				return new Result(Action.NONE, -1, serverMarkerId);
 			if(loadedPostIds==null || loadedPostIds.isEmpty())
@@ -369,17 +379,28 @@ public class AccountSession{
 			if(ObjectIdComparator.INSTANCE.compare(serverMarkerId, newestId)>0)
 				return new Result(Action.FETCH_MARKER_WINDOW, -1, serverMarkerId);
 
+			int prevValidIndex=-1;
 			for(int i=0; i<loadedPostIds.size(); i++){
 				String id=loadedPostIds.get(i);
 				if(id==null || id.isEmpty())
 					continue;
 				int cmp=ObjectIdComparator.INSTANCE.compare(id, serverMarkerId);
-				if(cmp<=0)
+				if(cmp==0)
 					return new Result(Action.SCROLL_TO_INDEX, i, serverMarkerId);
+				if(cmp<0){
+					if(prevValidIndex>=0 && hasGapAfter!=null && prevValidIndex<hasGapAfter.size() && Boolean.TRUE.equals(hasGapAfter.get(prevValidIndex)))
+						return new Result(Action.FETCH_MARKER_WINDOW, -1, serverMarkerId);
+					return new Result(Action.SCROLL_TO_INDEX, i, serverMarkerId);
+				}
+				prevValidIndex=i;
 			}
 
 			return new Result(Action.FETCH_MARKER_WINDOW, -1, serverMarkerId);
 		}
+	}
+
+	public String getLatestServerHomeMarker(){
+		return latestServerHomeMarker;
 	}
 
 	public String getLastKnownHomeMarker(){
@@ -387,10 +408,12 @@ public class AccountSession{
 	}
 
 	public void setHomeMarker(String id){
+		if(HomeMarkerResolution.isNewer(id, latestServerHomeMarker)){
+			latestServerHomeMarker=id;
+		}
 		if(!HomeMarkerResolution.isNewer(id, getLastKnownHomeMarker()))
 			return;
 		getRawLocalPreferences().edit().putString("homeMarker", id).apply();
-		E.post(new HomeMarkerUpdatedEvent(getID(), id));
 	}
 
 	public String getLastKnownNotificationsMarker(){

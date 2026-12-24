@@ -116,4 +116,31 @@ public class HomeMarkerResolutionTest{
 		assertEquals(Action.SCROLL_TO_INDEX, deleted.action);
 		assertEquals(1, deleted.targetIndex);
 	}
+
+	@Test
+	public void markerInsideUnloadedGapSignalsFetchInsteadOfSkippingGap(){
+		List<Boolean> hasGapAfter=Arrays.asList(false, true, false);
+		Result inGap=HomeMarkerResolution.resolve("200", "50", ids("300", "250", "100"), hasGapAfter);
+		assertEquals(Action.FETCH_MARKER_WINDOW, inGap.action);
+		assertEquals(-1, inGap.targetIndex);
+		assertEquals("200", inGap.markerId);
+	}
+
+	@Test
+	public void exactMatchAfterGapStillScrollsToIndex(){
+		List<Boolean> hasGapAfter=Arrays.asList(false, true, false);
+		Result exact=HomeMarkerResolution.resolve("100", "50", ids("300", "250", "100"), hasGapAfter);
+		assertEquals(Action.SCROLL_TO_INDEX, exact.action);
+		assertEquals(2, exact.targetIndex);
+		assertEquals("100", exact.markerId);
+	}
+
+	@Test
+	public void deletedMarkerWithoutGapStillFallsBackToNearestOlderPost(){
+		List<Boolean> hasGapAfter=Arrays.asList(false, false, false);
+		Result deleted=HomeMarkerResolution.resolve("200", "50", ids("300", "250", "100"), hasGapAfter);
+		assertEquals(Action.SCROLL_TO_INDEX, deleted.action);
+		assertEquals(2, deleted.targetIndex);
+		assertEquals("200", deleted.markerId);
+	}
 }

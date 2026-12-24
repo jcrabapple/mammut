@@ -132,6 +132,8 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 	private String pendingHomeMarker;
 	private String localMarkerReferenceID;
 	private String lastFetchedMarkerWindowID;
+	private int homeMarkerSyncGeneration;
+	private boolean homeMarkerSyncInFlight;
 	private boolean homeMarkerRestoreAllowed;
 	private boolean userScrolledManually;
 	private MastodonAPIRequest<List<Status>> markerFetchRequest;
@@ -778,11 +780,22 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 	private void requestHomeMarkerSync(){
 		if(listMode!=ListMode.FOLLOWING || accountID==null)
 			return;
+		if(homeMarkerSyncInFlight && homeMarkerRestoreAllowed && !userScrolledManually)
+			return;
 		userScrolledManually=false;
 		homeMarkerRestoreAllowed=true;
 		lastFetchedMarkerWindowID=null;
 		localMarkerReferenceID=captureLocalMarkerReference();
+		String latestServer=AccountSessionManager.get(accountID).getLatestServerHomeMarker();
+		if(latestServer!=null && !latestServer.isEmpty() && AccountSession.HomeMarkerResolution.isNewer(latestServer, pendingHomeMarker)){
+			pendingHomeMarker=latestServer;
+		}
+		final int generation=++homeMarkerSyncGeneration;
+		homeMarkerSyncInFlight=true;
 		AccountSessionManager.get(accountID).reloadHomeMarker(marker->{
+			if(generation!=homeMarkerSyncGeneration)
+				return;
+			homeMarkerSyncInFlight=false;
 			if(getActivity()==null || listMode!=ListMode.FOLLOWING || !homeMarkerRestoreAllowed || userScrolledManually)
 				return;
 			if(marker!=null && !marker.isEmpty() && AccountSession.HomeMarkerResolution.isNewer(marker, pendingHomeMarker)){
@@ -790,9 +803,12 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			}
 			maybeRestoreHomeMarker();
 		});
+		maybeRestoreHomeMarker();
 	}
 
 	private void cancelPendingHomeMarkerRestore(){
+		homeMarkerSyncGeneration++;
+		homeMarkerSyncInFlight=false;
 		homeMarkerRestoreAllowed=false;
 		pendingHomeMarker=null;
 		lastFetchedMarkerWindowID=null;
@@ -836,7 +852,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 	}
 
 	private void maybeRestoreHomeMarker(){
-		if(getActivity()==null || listMode!=ListMode.FOLLOWING || !homeMarkerRestoreAllowed || userScrolledManually || dataLoading || markerFetchRequest!=null)
+		if(getActivity()==null || listMode!=ListMode.FOLLOWING || !homeMarkerRestoreAllowed || userScrolledManually || !loaded || dataLoading || markerFetchRequest!=null)
 			return;
 		if(pendingHomeMarker==null || pendingHomeMarker.isEmpty())
 			return;
@@ -847,10 +863,12 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			return;
 		}
 		List<String> loadedPostIds=new ArrayList<>(data.size());
+		List<Boolean> hasGapAfter=new ArrayList<>(data.size());
 		for(Status s:data){
 			loadedPostIds.add(s.id);
+			hasGapAfter.add(s.hasGapAfter);
 		}
-		AccountSession.HomeMarkerResolution.Result resolution=AccountSession.HomeMarkerResolution.resolve(pendingHomeMarker, localMarkerReferenceID, loadedPostIds);
+		AccountSession.HomeMarkerResolution.Result resolution=AccountSession.HomeMarkerResolution.resolve(pendingHomeMarker, localMarkerReferenceID, loadedPostIds, hasGapAfter);
 		switch(resolution.action){
 			case NONE -> {
 				pendingHomeMarker=null;
@@ -872,6 +890,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 					llm.scrollToPositionWithOffset(displayIndex+getMainAdapterOffset(), 0);
 					if(displayIndex==0 && newPostsBtnShown)
 						hideNewPostsButton();
+					AccountSessionManager.get(accountID).setHomeMarker(pendingHomeMarker);
 					localMarkerReferenceID=targetPostId;
 				}
 				pendingHomeMarker=null;
@@ -896,10 +915,13 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 
 	private void fetchHomeMarkerWindow(String markerId){
 		lastFetchedMarkerWindowID=markerId;
-		markerFetchRequest=new GetHomeTimeline(null, null, 20, null)
+		final int generation=homeMarkerSyncGeneration;
+		markerFetchRequest=new GetHomeTimeline(null, null, 40, null)
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(List<Status> result){
+						if(generation!=homeMarkerSyncGeneration)
+							return;
 						markerFetchRequest=null;
 						if(getActivity()==null || listMode!=ListMode.FOLLOWING || !homeMarkerRestoreAllowed || userScrolledManually)
 							return;
@@ -922,11 +944,11 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 								toAdd.add(s);
 						}
 						if(!toAdd.isEmpty()){
-							if(!data.isEmpty() && !intersectsExisting){
-								toAdd.get(toAdd.size()-1).hasGapAfter=true;
-							}
 							AccountSessionManager.get(accountID).filterStatuses(toAdd, FilterContext.HOME);
 							if(!toAdd.isEmpty()){
+								if(!data.isEmpty() && !intersectsExisting){
+									toAdd.get(toAdd.size()-1).hasGapAfter=true;
+								}
 								prependItems(toAdd, true);
 								AccountSessionManager.getInstance().getAccount(accountID).getCacheController().putHomeTimeline(new ArrayList<>(toAdd), false);
 							}
@@ -936,6 +958,8 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 
 					@Override
 					public void onError(ErrorResponse error){
+						if(generation!=homeMarkerSyncGeneration)
+							return;
 						markerFetchRequest=null;
 						pendingHomeMarker=null;
 						homeMarkerRestoreAllowed=false;
