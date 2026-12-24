@@ -13,8 +13,13 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 /**
- * Internal Android 13 (API 33) compatibility helpers for {@link Bundle} and {@link Intent}
+ * Internal Android 13+ compatibility helpers for {@link Bundle} and {@link Intent}
  * parcelable and serializable getters.
+ *
+ * <p>Typed framework overloads are gated at API 34 ({@link Build.VERSION_CODES#UPSIDE_DOWN_CAKE})
+ * rather than API 33 to avoid Android 13 {@code Bundle}/{@code Parcel} deserialization bugs
+ * ({@code b/232589966}, {@code b/240585930}, {@code b/242048899}), matching AndroidX
+ * {@code BundleCompat}/{@code IntentCompat}.
  */
 public final class BundleIntentCompat{
 	private BundleIntentCompat(){}
@@ -54,7 +59,7 @@ public final class BundleIntentCompat{
 
 	@Nullable
 	public static <E extends Enum<E>> EnumSet<E> getEnumSet(@Nullable Bundle bundle, @Nullable String key, @NonNull Class<E> enumClass){
-		EnumSet<?> raw=getSerializable(bundle, key, EnumSet.class);
+		Serializable raw=getSerializable(bundle, key, Serializable.class);
 		return toTypedEnumSet(raw, enumClass);
 	}
 
@@ -81,7 +86,9 @@ public final class BundleIntentCompat{
 	}
 
 	static boolean useTypedApi(int sdkInt){
-		return sdkInt>=Build.VERSION_CODES.TIRAMISU;
+		// Gate at API 34 (UPSIDE_DOWN_CAKE) to bypass Android 13 (API 33) typed-getter bugs
+		// (b/232589966, b/240585930, b/242048899), matching AndroidX BundleCompat/IntentCompat.
+		return sdkInt>=Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
 	}
 
 	@Nullable
@@ -107,11 +114,11 @@ public final class BundleIntentCompat{
 	}
 
 	@Nullable
-	static <E extends Enum<E>> EnumSet<E> toTypedEnumSet(@Nullable EnumSet<?> raw, @NonNull Class<E> enumClass){
-		if(raw==null)
+	static <E extends Enum<E>> EnumSet<E> toTypedEnumSet(@Nullable Serializable raw, @NonNull Class<E> enumClass){
+		if(!(raw instanceof EnumSet<?> set))
 			return null;
 		EnumSet<E> result=EnumSet.noneOf(enumClass);
-		for(Object item:raw){
+		for(Object item:set){
 			if(!enumClass.isInstance(item))
 				return null;
 			result.add(enumClass.cast(item));

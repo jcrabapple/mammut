@@ -72,10 +72,11 @@ public class BundleIntentCompatTest{
 	}
 
 	@Test
-	public void selectsTypedApiStartingAtTiramisu(){
+	public void selectsTypedApiStartingAtUpsideDownCake(){
 		assertFalse(BundleIntentCompat.useTypedApi(Build.VERSION_CODES.M));
 		assertFalse(BundleIntentCompat.useTypedApi(Build.VERSION_CODES.S_V2));
-		assertTrue(BundleIntentCompat.useTypedApi(Build.VERSION_CODES.TIRAMISU));
+		assertFalse(BundleIntentCompat.useTypedApi(Build.VERSION_CODES.TIRAMISU));
+		assertTrue(BundleIntentCompat.useTypedApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE));
 		assertTrue(BundleIntentCompat.useTypedApi(35));
 	}
 
@@ -143,5 +144,7 @@ public class BundleIntentCompatTest{
 
 		EnumSet<StatusPrivacy> wrongEnum=EnumSet.of(StatusPrivacy.PUBLIC);
 		assertNull(BundleIntentCompat.toTypedEnumSet(wrongEnum, FilterContext.class));
+
+		assertNull(BundleIntentCompat.toTypedEnumSet("not-an-enum-set", FilterContext.class));
 	}
 }

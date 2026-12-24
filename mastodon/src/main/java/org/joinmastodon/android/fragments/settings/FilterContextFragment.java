@@ -20,6 +20,8 @@ public class FilterContextFragment extends BaseSettingsFragment<FilterContext>{
 		super.onCreate(savedInstanceState);
 		setTitle(R.string.settings_filter_context);
 		context=BundleIntentCompat.getEnumSet(getArguments(), "context", FilterContext.class);
+		if(context==null)
+			context=EnumSet.noneOf(FilterContext.class);
 		onDataLoaded(Arrays.stream(FilterContext.values()).map(c->{
 			CheckableListItem<FilterContext> item=new CheckableListItem<>(c.getDisplayNameRes(), 0, CheckableListItem.Style.CHECKBOX, context.contains(c), this::toggleCheckableItem);
 			item.parentObject=c;
