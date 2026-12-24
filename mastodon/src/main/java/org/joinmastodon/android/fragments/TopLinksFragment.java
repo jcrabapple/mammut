@@ -1,7 +1,6 @@
 package org.joinmastodon.android.fragments;
 
 import android.app.Activity;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -10,15 +9,12 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.Button;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import com.squareup.otto.Subscribe;
 
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.R;
-import org.joinmastodon.android.api.requests.timelines.GetHomeTimeline;
-import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.events.PollUpdatedEvent;
 import org.joinmastodon.android.events.RemoveAccountPostsEvent;
 import org.joinmastodon.android.events.StatusCreatedEvent;
@@ -26,7 +22,6 @@ import org.joinmastodon.android.events.StatusDeletedEvent;
 import org.joinmastodon.android.events.StatusDisplaySettingsChangedEvent;
 import org.joinmastodon.android.fragments.settings.SettingsLinksFragment;
 import org.joinmastodon.android.model.Account;
-import org.joinmastodon.android.model.FilterContext;
 import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.ui.TopLinksGrouping;
 import org.joinmastodon.android.ui.displayitems.CatchUpFooterStatusDisplayItem;
@@ -41,18 +36,13 @@ import org.joinmastodon.android.ui.displayitems.TopLinkDividerStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.TopLinkExpandStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.TopLinkHeaderStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.TopLinkSectionHeaderStatusDisplayItem;
-import org.joinmastodon.android.ui.views.CatchUpCardDecoration;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import me.grishka.appkit.Nav;
-import me.grishka.appkit.api.Callback;
-import me.grishka.appkit.api.ErrorResponse;
 import me.grishka.appkit.utils.V;
 
 /**
@@ -61,15 +51,12 @@ import me.grishka.appkit.utils.V;
  * deduplicates external URLs, ranks multi-sharer links first, and stacks each person's
  * commentary beneath an elevated article card.
  */
-public class TopLinksFragment extends StatusListFragment{
-	private static final int PAGE_SIZE=40;
+public class TopLinksFragment extends HomeSnapshotFillFragment{
 	private static final int INITIAL_COMMENTS_PER_CARD=2;
 
-	private CatchUpCardDecoration cardDecoration;
 	private final Set<String> expandedLinkKeys=new HashSet<>();
 	private boolean singleSharedCollapsed=false;
 	private boolean showSingleSharedOverride=false;
-	private CatchUpFragment.CatchUpFill.State fill=CatchUpFragment.CatchUpFill.initialState();
 
 	private int activeWindowHours=24;
 	private boolean activeIncludeBoosts=true;
@@ -77,18 +64,11 @@ public class TopLinksFragment extends StatusListFragment{
 	private int activeMaxPosts=400;
 	private int activeRequestCeiling=10;
 
-	private long cutoff;
-	private boolean extended;
-	private boolean fillRunning, extensionRunning;
-	private Runnable pendingRetry;
 	private TopLinksGrouping.Result lastResult;
 
 	private TextView scopeLine, summaryLine;
-	private TextView loadingStatus;
-	private ProgressBar loadingProgress;
 	private TextView emptySubtitle;
 	private Button emptySecondaryButton;
-	private Runnable emptyPrimaryAction;
 
 	public TopLinksFragment(){
 		setLayout(R.layout.fragment_top_links);
@@ -122,10 +102,6 @@ public class TopLinksFragment extends StatusListFragment{
 	@Override
 	public void onViewCreated(View view, Bundle savedInstanceState){
 		super.onViewCreated(view, savedInstanceState);
-		while(list.getItemDecorationCount()>0)
-			list.removeItemDecorationAt(0);
-		cardDecoration=new CatchUpCardDecoration(view.getContext());
-		list.addItemDecoration(cardDecoration);
 		list.setPadding(list.getPaddingLeft(), V.dp(4), list.getPaddingRight(), V.dp(24));
 
 		scopeLine=view.findViewById(R.id.top_links_scope);
@@ -143,8 +119,6 @@ public class TopLinksFragment extends StatusListFragment{
 				emptySecondaryButton.setOnClickListener(v->loadOlderPosts());
 			}
 		}
-		if(refreshLayout!=null)
-			setRefreshEnabled(false);
 		syncPreferencesSnapshot();
 		updateScopeAndSummary();
 		startFill();
@@ -172,20 +146,6 @@ public class TopLinksFragment extends StatusListFragment{
 		}
 	}
 
-	@Override
-	public void onDestroyView(){
-		if(currentRequest!=null){
-			currentRequest.cancel();
-			currentRequest=null;
-		}
-		fillRunning=false;
-		extensionRunning=false;
-		dataLoading=false;
-		loadingStatus=null;
-		loadingProgress=null;
-		super.onDestroyView();
-	}
-
 	private void syncPreferencesSnapshot(){
 		activeWindowHours=GlobalUserPreferences.normalizeTopLinksWindowHours(GlobalUserPreferences.topLinksWindowHours);
 		activeIncludeBoosts=GlobalUserPreferences.topLinksIncludeBoosts;
@@ -194,153 +154,48 @@ public class TopLinksFragment extends StatusListFragment{
 		activeMaxPosts=activeRequestCeiling*PAGE_SIZE;
 	}
 
-	private void startFill(){
-		if(currentRequest!=null){
-			currentRequest.cancel();
-			currentRequest=null;
-		}
+	@Override
+	protected void onResetBeforeFill(){
 		syncPreferencesSnapshot();
-		data.clear();
-		preloadedData.clear();
-		displayItems.clear();
 		expandedLinkKeys.clear();
 		singleSharedCollapsed=false;
 		showSingleSharedOverride=false;
 		lastResult=null;
-		if(adapter!=null)
-			adapter.notifyDataSetChanged();
+	}
 
-		long now=System.currentTimeMillis();
-		cutoff=now-(activeWindowHours*60L*60L*1000L);
-		fill=CatchUpFragment.CatchUpFill.initialState();
-		extended=false;
-		pendingRetry=null;
-		fillRunning=true;
-		loaded=false;
-		dataLoading=true;
-		updateFillProgress();
+	@Override
+	protected long computeFillCutoff(long now){
+		return now-(activeWindowHours*60L*60L*1000L);
+	}
+
+	@Override
+	protected int getMaxPosts(){
+		return activeMaxPosts;
+	}
+
+	@Override
+	protected int getRequestCeiling(){
+		return activeRequestCeiling;
+	}
+
+	@Override
+	protected void onFillPageProgress(){
 		updateScopeAndSummary();
-		showProgress();
-		fetchPage(null, false);
 	}
 
-	private void fetchPage(String maxID, boolean extension){
-		currentRequest=new GetHomeTimeline(maxID, null, PAGE_SIZE, null)
-				.setCallback(new Callback<>(){
-					@Override
-					public void onSuccess(List<Status> page){
-						if(getActivity()==null)
-							return;
-						currentRequest=null;
-						ArrayList<String> rawIDs=new ArrayList<>(page.size());
-						for(Status s:page)
-							rawIDs.add(s.id);
-						AccountSessionManager.get(accountID).filterStatuses(page, FilterContext.HOME);
-						if(extension){
-							onExtensionPageLoaded(page, rawIDs);
-						}else{
-							onFillPageLoaded(page, rawIDs);
-						}
-					}
-
-					@Override
-					public void onError(ErrorResponse error){
-						if(getActivity()==null)
-							return;
-						currentRequest=null;
-						if(extension){
-							extensionRunning=false;
-							pendingRetry=TopLinksFragment.this::loadOlderPosts;
-							buildList();
-						}else if(data.isEmpty()){
-							fillRunning=false;
-							dataLoading=false;
-							TopLinksFragment.this.onError(error);
-						}else{
-							fillRunning=false;
-							dataLoading=false;
-							loaded=true;
-							dataLoaded();
-							pendingRetry=TopLinksFragment.this::retryMidFill;
-							updateScopeAndSummary();
-							buildList();
-						}
-					}
-				})
-				.exec(accountID);
+	@Override
+	protected int getFetchingStringRes(){
+		return R.string.top_links_fetching;
 	}
 
-	private void onFillPageLoaded(List<Status> page, List<String> rawIDs){
-		ArrayList<CatchUpFragment.CatchUpFill.PageItem> items=new ArrayList<>(page.size());
-		for(Status s:page)
-			items.add(new CatchUpFragment.CatchUpFill.PageItem(s.id, s.createdAt.toEpochMilli()));
-		int keep=CatchUpFragment.CatchUpFill.onFillPage(fill, rawIDs, items, cutoff, PAGE_SIZE, activeMaxPosts, activeRequestCeiling);
-		if(keep<page.size())
-			page=new ArrayList<>(page.subList(0, keep));
-		if(!page.isEmpty())
-			ingest(page);
-		if(fill.end==CatchUpFragment.CatchUpFill.End.NONE){
-			updateFillProgress();
-			updateScopeAndSummary();
-			fetchPage(fill.networkCursor, false);
-		}else{
-			if(fill.end==CatchUpFragment.CatchUpFill.End.CAP){
-				while(data.size()>activeMaxPosts)
-					data.remove(data.size()-1);
-				if(!data.isEmpty())
-					CatchUpFragment.CatchUpFill.noteCapTrim(fill, data.get(data.size()-1).id);
-			}
-			endFill();
-		}
+	@Override
+	protected int getFetchingProgressPluralsRes(){
+		return R.plurals.top_links_fetching_progress;
 	}
 
-	private void ingest(List<Status> page){
-		for(Status s:page){
-			data.add(s);
-			addAccountToKnown(s);
-		}
-		postprocessNewlyLoadedStatuses(page);
-		loadRelationships(page.stream().map(Status::getAccountID).filter(Objects::nonNull).collect(Collectors.toSet()));
-	}
-
-	private void endFill(){
-		fillRunning=false;
-		dataLoading=false;
-		loaded=true;
-		currentRequest=null;
-		CatchUpFragment.CatchUpFill.prepareExtension(fill);
-		dataLoaded();
-		buildList();
-	}
-
-	private void retryMidFill(){
-		if(fillRunning)
-			return;
-		fillRunning=true;
-		pendingRetry=null;
-		buildList();
-		fetchPage(fill.networkCursor, false);
-	}
-
-	private void loadOlderPosts(){
-		if(extensionRunning || fill.serverEnded)
-			return;
-		extensionRunning=true;
-		pendingRetry=null;
-		buildList();
-		fetchPage(fill.extensionCursor, true);
-	}
-
-	private void onExtensionPageLoaded(List<Status> page, List<String> rawIDs){
-		extensionRunning=false;
-		extended=true;
-		ArrayList<CatchUpFragment.CatchUpFill.PageItem> items=new ArrayList<>(page.size());
-		for(Status s:page)
-			items.add(new CatchUpFragment.CatchUpFill.PageItem(s.id, s.createdAt.toEpochMilli()));
-		CatchUpFragment.CatchUpFill.onExtensionPage(fill, rawIDs, items);
-		if(!page.isEmpty())
-			ingest(page);
-		buildList();
+	@Override
+	protected int getErrorHintRes(){
+		return R.string.top_links_error_hint;
 	}
 
 	private boolean isHidingSingleSharerLinks(){
@@ -353,7 +208,8 @@ public class TopLinksFragment extends StatusListFragment{
 		return isHidingSingleSharerLinks() ? result.multiSharedCount : result.totalLinkCount;
 	}
 
-	private void buildList(){
+	@Override
+	protected void buildList(){
 		if(getActivity()==null)
 			return;
 		displayItems.clear();
@@ -571,7 +427,7 @@ public class TopLinksFragment extends StatusListFragment{
 	}
 
 	private String footerTitle(){
-		if(fill.end==CatchUpFragment.CatchUpFill.End.CAP && !extended)
+		if(fill.end==CatchUpFill.End.CAP && !extended)
 			return getString(R.string.top_links_footer_title_cap, activeMaxPosts);
 		return getString(R.string.top_links_footer_title_done);
 	}
@@ -580,41 +436,13 @@ public class TopLinksFragment extends StatusListFragment{
 		int postCount=data.size();
 		if(extended)
 			return getResources().getQuantityString(R.plurals.top_links_footer_body_extended, shownLinkCount, shownLinkCount, postCount);
-		if(fill.end==CatchUpFragment.CatchUpFill.End.CAP)
+		if(fill.end==CatchUpFill.End.CAP)
 			return getResources().getQuantityString(R.plurals.top_links_footer_body_cap, shownLinkCount, shownLinkCount, postCount);
 		return getResources().getQuantityString(R.plurals.top_links_footer_body_window_hours, shownLinkCount, shownLinkCount, postCount, activeWindowHours);
 	}
 
-	private void updateFillProgress(){
-		if(getActivity()==null)
-			return;
-		CatchUpFragment.CatchUpFill.FillProgress progress=CatchUpFragment.CatchUpFill.progress(fill, activeRequestCeiling);
-		if(loadingProgress!=null){
-			loadingProgress.setMax(progress.maxPages);
-			if(progress.determinate){
-				loadingProgress.setIndeterminate(false);
-				loadingProgress.setProgress(progress.pagesFetched);
-				loadingProgress.setVisibility(View.VISIBLE);
-			}else{
-				loadingProgress.setProgress(0);
-				loadingProgress.setVisibility(View.GONE);
-			}
-		}
-		if(loadingStatus!=null){
-			if(progress.determinate){
-				loadingStatus.setText(getResources().getQuantityString(
-						R.plurals.top_links_fetching_progress,
-						progress.postsScanned,
-						progress.postsScanned,
-						progress.pagesFetched,
-						progress.maxPages));
-			}else{
-				loadingStatus.setText(R.string.top_links_fetching);
-			}
-		}
-	}
-
-	private void updateScopeAndSummary(){
+	@Override
+	protected void updateScopeAndSummary(){
 		if(scopeLine==null || summaryLine==null)
 			return;
 		if(extended){
@@ -626,7 +454,7 @@ public class TopLinksFragment extends StatusListFragment{
 		}
 
 		if(fillRunning && lastResult==null){
-			CatchUpFragment.CatchUpFill.FillProgress progress=CatchUpFragment.CatchUpFill.progress(fill, activeRequestCeiling);
+			CatchUpFill.FillProgress progress=CatchUpFill.progress(fill, activeRequestCeiling);
 			if(progress.pagesFetched>0){
 				summaryLine.setText(getResources().getQuantityString(
 						R.plurals.top_links_fetching_progress,
@@ -666,7 +494,7 @@ public class TopLinksFragment extends StatusListFragment{
 		}
 		boolean multiFilteredOut=!data.isEmpty() && isHidingSingleSharerLinks() && result!=null && !result.singleShared.isEmpty();
 		boolean noLinksInPosts=!data.isEmpty() && !multiFilteredOut;
-		boolean emptyWindow=data.isEmpty() && fill.end!=CatchUpFragment.CatchUpFill.End.NONE;
+		boolean emptyWindow=data.isEmpty() && fill.end!=CatchUpFill.End.NONE;
 
 		if(multiFilteredOut){
 			int singleCount=result.singleShared.size();
@@ -721,46 +549,6 @@ public class TopLinksFragment extends StatusListFragment{
 		}else{
 			emptyPrimaryAction=null;
 		}
-	}
-
-	private String errorLine(){
-		String host=getSession().getInstanceUri().getHost();
-		return getString(R.string.catch_up_error_offline, host);
-	}
-
-	private String errorText(){
-		return errorLine()+"\n"+getString(R.string.top_links_error_hint);
-	}
-
-	@Override
-	public void onError(ErrorResponse error){
-		super.onError(error);
-		if(errorView!=null && !doReauthOnErrorRetry){
-			TextView text=errorView.findViewById(R.id.error_text);
-			if(text!=null)
-				text.setText(errorText());
-		}
-	}
-
-	@Override
-	protected void onEmptyViewBtnClick(){
-		if(emptyPrimaryAction!=null)
-			emptyPrimaryAction.run();
-	}
-
-	@Override
-	protected void doLoadData(int offset, int count){
-		startFill();
-	}
-
-	@Override
-	protected FilterContext getFilterContext(){
-		return FilterContext.HOME;
-	}
-
-	@Override
-	public Uri getWebUri(Uri.Builder base){
-		return base.path("/").build();
 	}
 
 	@Override
