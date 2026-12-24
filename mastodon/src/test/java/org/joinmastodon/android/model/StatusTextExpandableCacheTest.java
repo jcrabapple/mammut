@@ -1,9 +1,11 @@
 package org.joinmastodon.android.model;
 
+import org.joinmastodon.android.ui.displayitems.TextStatusDisplayItem;
 import org.junit.Test;
 
 import java.time.Instant;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -100,10 +102,46 @@ public class StatusTextExpandableCacheTest{
 	}
 
 	@Test
+	public void preLayoutBindPreservesRecordedExpandableVerdict(){
+		Status unrecorded=Status.ofFake("post-prelayout-unrecorded", "Post", Instant.now());
+		assertFalse(unrecorded.hasRecordedTextExpandableMeasurement());
+		assertTrue(TextStatusDisplayItem.shouldMeasureTextExpandable(unrecorded, 0, 3072, 42f, false));
+		assertFalse(unrecorded.hasRecordedTextExpandableMeasurement());
+		assertTrue(TextStatusDisplayItem.shouldMeasureTextExpandable(unrecorded, 984, 936, 42f, false));
+
+		Status recorded=Status.ofFake("post-prelayout-recorded", "Very long post", Instant.now());
+		recorded.recordTextExpandableMeasurement(936, 42f, false, true);
+		assertTrue(recorded.hasRecordedTextExpandableMeasurement());
+		assertTrue(recorded.hasMeasuredTextExpandable(936, 42f, false));
+		assertTrue(recorded.textExpandable);
+
+		assertFalse(TextStatusDisplayItem.shouldMeasureTextExpandable(recorded, 0, 3072, 42f, false));
+		assertFalse(TextStatusDisplayItem.shouldMeasureTextExpandable(recorded, -1, 4096, 42f, false));
+		assertTrue(recorded.hasMeasuredTextExpandable(936, 42f, false));
+		assertTrue(recorded.textExpandable);
+
+		assertFalse(TextStatusDisplayItem.shouldMeasureTextExpandable(recorded, 984, 936, 42f, false));
+	}
+
+	@Test
+	public void cloneResetsExpandableMeasurementCache(){
+		Status original=Status.ofFake("post-clone", "Very long post", Instant.now());
+		original.recordTextExpandableMeasurement(936, 42f, false, true);
+
+		Status copy=original.clone();
+
+		assertTrue(original.hasRecordedTextExpandableMeasurement());
+		assertTrue(original.hasMeasuredTextExpandable(936, 42f, false));
+		assertFalse(copy.hasRecordedTextExpandableMeasurement());
+		assertFalse(copy.hasMeasuredTextExpandable(936, 42f, false));
+	}
+
+	@Test
 	public void scrollAndRecycle50PostsSkipsRecycledNormalAndSpoilerPosts(){
 		final int totalPosts=50;
 		final int longPosts=10;
 		final int spoilerPosts=5;
+		final int parentWidth=1080;
 		final int measureWidth=960;
 		final float textSizePx=42f;
 
@@ -120,9 +158,7 @@ public class StatusTextExpandableCacheTest{
 		}
 
 		int initialNormalMeasures=0;
-		int initialSpoilerMeasures=0;
 		int recycledNormalMeasures=0;
-		int recycledSpoilerMeasures=0;
 
 		for(int pass=0; pass<2; pass++){
 			for(int i=0; i<totalPosts; i++){
@@ -130,7 +166,7 @@ public class StatusTextExpandableCacheTest{
 				boolean hasSpoiler=contentStatus.spoilerText!=null && !contentStatus.spoilerText.isEmpty();
 				if(hasSpoiler){
 					contentStatus.textExpandable=false;
-				}else if(!contentStatus.hasMeasuredTextExpandable(measureWidth, textSizePx, false)){
+				}else if(TextStatusDisplayItem.shouldMeasureTextExpandable(contentStatus, parentWidth, measureWidth, textSizePx, false)){
 					if(pass==0)
 						initialNormalMeasures++;
 					else
@@ -140,10 +176,8 @@ public class StatusTextExpandableCacheTest{
 			}
 		}
 
-		assertTrue(initialNormalMeasures==totalPosts-spoilerPosts);
-		assertTrue(initialSpoilerMeasures==0);
-		assertTrue(recycledNormalMeasures==0);
-		assertTrue(recycledSpoilerMeasures==0);
+		assertEquals(totalPosts-spoilerPosts, initialNormalMeasures);
+		assertEquals(0, recycledNormalMeasures);
 		for(int i=0; i<totalPosts; i++){
 			if(i<spoilerPosts){
 				assertFalse(posts[i].textExpandable);

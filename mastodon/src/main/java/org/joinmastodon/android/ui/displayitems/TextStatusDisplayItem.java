@@ -76,6 +76,12 @@ public class TextStatusDisplayItem extends StatusDisplayItem{
 		return status.translationState==Status.TranslationState.SHOWN ? translationEmojiHelper : emojiHelper;
 	}
 
+	public static boolean shouldMeasureTextExpandable(Status contentStatus, int parentWidth, int measureWidth, float textSizePx, boolean translated){
+		if(parentWidth<=0)
+			return !contentStatus.hasRecordedTextExpandableMeasurement();
+		return !contentStatus.hasMeasuredTextExpandable(measureWidth, textSizePx, translated);
+	}
+
 	public static class Holder extends StatusDisplayItem.Holder<TextStatusDisplayItem> implements ImageLoaderViewHolder{
 		private final LinkedTextView text;
 		private final ViewStub translationFooterStub;
@@ -146,7 +152,7 @@ public class TextStatusDisplayItem extends StatusDisplayItem{
 				int measureWidth=Math.max(1, width-itemView.getPaddingLeft()-itemView.getPaddingRight());
 				float textSizePx=text.getTextSize();
 				boolean translated=item.status.translationState==Status.TranslationState.SHOWN;
-				if(parentWidth<=0 || !contentStatus.hasMeasuredTextExpandable(measureWidth, textSizePx, translated)){
+				if(shouldMeasureTextExpandable(contentStatus, parentWidth, measureWidth, textSizePx, translated)){
 					text.measure(
 							View.MeasureSpec.makeMeasureSpec(measureWidth, View.MeasureSpec.EXACTLY),
 							View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));

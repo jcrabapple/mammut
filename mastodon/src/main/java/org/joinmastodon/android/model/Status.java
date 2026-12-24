@@ -232,6 +232,10 @@ public class Status extends BaseModel implements DisplayItemsParent, Searchable 
 		return reblog!=null ? reblog : this;
 	}
 
+	public boolean hasRecordedTextExpandableMeasurement(){
+		return textExpandableMeasuredWidth>0;
+	}
+
 	public boolean hasMeasuredTextExpandable(int widthPx, float textSizePx, boolean translated){
 		return widthPx>0
 				&& textExpandableMeasuredWidth==widthPx
@@ -260,6 +264,7 @@ public class Status extends BaseModel implements DisplayItemsParent, Searchable 
 		Status copy=(Status) super.clone();
 		copy.revealedSpoilers=EnumSet.noneOf(SpoilerType.class);
 		copy.translationState=TranslationState.HIDDEN;
+		copy.textExpandableMeasuredWidth=-1;
 		return copy;
 	}
 
