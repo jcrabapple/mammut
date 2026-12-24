@@ -173,7 +173,7 @@ public class MediaGridStatusDisplayItem extends StatusDisplayItem{
 			hideSensitiveButton=(TextView) activity.getLayoutInflater().inflate(R.layout.media_grid_badge, overlays, false);
 			hideSensitiveButton.setText(R.string.hide);
 			FrameLayout.LayoutParams lp;
-			overlays.addView(hideSensitiveButton, lp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, V.dp(24), Gravity.END | Gravity.BOTTOM));
+			overlays.addView(hideSensitiveButton, lp=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.BOTTOM));
 			int margin=V.dp(8);
 			lp.setMargins(margin, margin, margin, margin);
 

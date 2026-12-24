@@ -8,12 +8,14 @@
 	android:paddingLeft="16dp"
 	android:paddingRight="16dp"
 	android:paddingTop="16dp"
+	android:gravity="center_vertical"
 	android:baselineAligned="false">
 
 	<TextView
 		android:id="@+id/title"
 		android:layout_width="0dp"
-		android:layout_height="24dp"
+		android:layout_height="wrap_content"
+		android:minHeight="24dp"
 		android:layout_weight="1"
 		android:gravity="center_vertical|start"
 		android:textAlignment="viewStart"
@@ -26,7 +28,8 @@
 	<Button
 		android:id="@+id/action_btn"
 		android:layout_width="wrap_content"
-		android:layout_height="24dp"
+		android:layout_height="wrap_content"
+		android:minHeight="24dp"
 		android:layout_marginEnd="-8dp"
 		android:textAppearance="@style/m3_label_large"
 		android:textColor="?colorM3Primary"

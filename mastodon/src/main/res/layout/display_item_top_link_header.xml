@@ -93,9 +93,12 @@
 	<TextView
 		android:id="@+id/count_pill"
 		android:layout_width="wrap_content"
-		android:layout_height="22dp"
+		android:layout_height="wrap_content"
+		android:minHeight="22dp"
 		android:layout_marginStart="8dp"
 		android:paddingHorizontal="9dp"
+		android:paddingTop="2dp"
+		android:paddingBottom="2dp"
 		android:gravity="center"
 		android:background="@drawable/bg_nav_menu_row_badge"
 		android:textAppearance="@style/m3_label_small"

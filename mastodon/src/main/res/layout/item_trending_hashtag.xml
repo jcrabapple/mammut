@@ -2,10 +2,12 @@
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
 	xmlns:tools="http://schemas.android.com/tools"
 	android:layout_width="match_parent"
-	android:layout_height="72dp"
+	android:layout_height="wrap_content"
+	android:minHeight="72dp"
 	android:paddingLeft="16dp"
 	android:paddingRight="16dp"
-	android:paddingTop="14dp">
+	android:paddingTop="14dp"
+	android:paddingBottom="14dp">
 
 	<org.joinmastodon.android.ui.views.HashtagChartView
 		android:id="@+id/chart"
@@ -19,7 +21,8 @@
 	<TextView
 		android:id="@+id/title"
 		android:layout_width="match_parent"
-		android:layout_height="24dp"
+		android:layout_height="wrap_content"
+		android:minHeight="24dp"
 		android:layout_toStartOf="@id/chart"
 		android:textAppearance="@style/m3_body_large"
 		android:singleLine="true"
@@ -31,7 +34,8 @@
 	<TextView
 		android:id="@+id/subtitle"
 		android:layout_width="match_parent"
-		android:layout_height="20dp"
+		android:layout_height="wrap_content"
+		android:minHeight="20dp"
 		android:layout_below="@id/title"
 		android:layout_toStartOf="@id/chart"
 		android:textAppearance="@style/m3_body_medium"

@@ -17,7 +17,8 @@
 	<TextView
 		android:id="@+id/badge"
 		android:layout_width="wrap_content"
-		android:layout_height="16dp"
+		android:layout_height="wrap_content"
+		android:minHeight="16dp"
 		android:layout_alignEnd="@id/ava"
 		android:layout_alignBottom="@id/ava"
 		android:layout_marginEnd="-4dp"
@@ -55,7 +56,8 @@
 	<TextView
 		android:id="@+id/name"
 		android:layout_width="match_parent"
-		android:layout_height="24dp"
+		android:layout_height="wrap_content"
+		android:minHeight="24dp"
 		android:layout_toEndOf="@id/ava"
 		android:layout_toStartOf="@id/btn_mute"
 		android:layout_marginTop="14dp"
@@ -69,10 +71,12 @@
 	<TextView
 		android:id="@+id/username"
 		android:layout_width="match_parent"
-		android:layout_height="20dp"
+		android:layout_height="wrap_content"
+		android:minHeight="20dp"
 		android:layout_below="@id/name"
 		android:layout_toEndOf="@id/ava"
 		android:layout_toStartOf="@id/btn_mute"
+		android:layout_marginBottom="14dp"
 		android:singleLine="true"
 		android:ellipsize="end"
 		android:textAppearance="@style/m3_body_medium"

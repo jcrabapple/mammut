@@ -2,10 +2,12 @@
 <org.joinmastodon.android.ui.views.CheckableLinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
 	xmlns:tools="http://schemas.android.com/tools"
 	android:layout_width="match_parent"
-	android:layout_height="52dp"
+	android:layout_height="wrap_content"
+	android:minHeight="52dp"
 	android:orientation="horizontal"
 	android:paddingStart="12dp"
-	android:paddingEnd="24dp">
+	android:paddingEnd="24dp"
+	android:paddingVertical="6dp">
 	
 	<View
 		android:id="@+id/radiobutton"
@@ -16,7 +18,8 @@
 	
 	<LinearLayout
 		android:layout_width="match_parent"
-		android:layout_height="match_parent"
+		android:layout_height="wrap_content"
+		android:layout_gravity="center_vertical"
 		android:layout_marginStart="12dp"
 		android:orientation="vertical"
 		android:gravity="center_vertical">
@@ -24,7 +27,8 @@
 		<TextView
 			android:id="@+id/title"
 			android:layout_width="match_parent"
-			android:layout_height="16dp"
+			android:layout_height="wrap_content"
+			android:minHeight="16dp"
 			android:textAppearance="@style/m3_label_medium"
 			android:textColor="?colorM3OnSurfaceVariant"
 			android:singleLine="true"
@@ -34,7 +38,8 @@
 		<TextView
 			android:id="@+id/text"
 			android:layout_width="match_parent"
-			android:layout_height="24dp"
+			android:layout_height="wrap_content"
+			android:minHeight="24dp"
 			android:textAppearance="@style/m3_body_large"
 			android:textColor="@color/text_on_surface_disableable"
 			android:singleLine="true"

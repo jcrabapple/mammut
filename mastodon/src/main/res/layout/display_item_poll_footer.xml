@@ -10,7 +10,8 @@
 	<TextView
 		android:id="@+id/text"
 		android:layout_width="match_parent"
-		android:layout_height="16dp"
+		android:layout_height="wrap_content"
+		android:minHeight="16dp"
 		android:layout_marginBottom="16dp"
 		android:textAppearance="@style/m3_body_small"
 		android:gravity="center_vertical"

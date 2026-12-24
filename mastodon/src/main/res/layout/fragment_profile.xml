@@ -108,7 +108,8 @@
 						<TextView
 							android:id="@+id/username"
 							android:layout_width="wrap_content"
-							android:layout_height="20dp"
+							android:layout_height="wrap_content"
+							android:minHeight="20dp"
 							android:textAppearance="@style/m3_body_medium"
 							android:textColor="?colorM3OnSurfaceVariant"
 							android:singleLine="true"
@@ -119,7 +120,8 @@
 						<TextView
 							android:id="@+id/username_domain"
 							android:layout_width="wrap_content"
-							android:layout_height="20dp"
+							android:layout_height="wrap_content"
+							android:minHeight="20dp"
 							android:textAppearance="@style/m3_label_small"
 							android:gravity="center_vertical"
 							android:paddingHorizontal="4dp"
@@ -240,9 +242,10 @@
 					<LinearLayout
 						android:id="@+id/followers_btn"
 						android:layout_width="wrap_content"
-						android:layout_height="28dp"
+						android:layout_height="wrap_content"
+						android:minHeight="28dp"
 						android:background="@drawable/bg_button_borderless_rounded"
-						android:gravity="center_horizontal"
+						android:gravity="center"
 						android:orientation="horizontal"
 						android:paddingLeft="8dp"
 						android:paddingTop="4dp"
@@ -252,7 +255,7 @@
 						<TextView
 							android:id="@+id/followers_count"
 							android:layout_width="wrap_content"
-							android:layout_height="match_parent"
+							android:layout_height="wrap_content"
 							android:layout_marginEnd="4dp"
 							android:ellipsize="end"
 							android:fontFamily="sans-serif-black"
@@ -265,7 +268,7 @@
 						<TextView
 							android:id="@+id/followers_label"
 							android:layout_width="wrap_content"
-							android:layout_height="match_parent"
+							android:layout_height="wrap_content"
 							android:ellipsize="middle"
 							android:gravity="center_vertical"
 							android:singleLine="true"
@@ -277,10 +280,11 @@
 					<LinearLayout
 						android:id="@+id/following_btn"
 						android:layout_width="wrap_content"
-						android:layout_height="28dp"
+						android:layout_height="wrap_content"
+						android:minHeight="28dp"
 						android:layout_marginStart="-4dp"
 						android:background="@drawable/bg_button_borderless_rounded"
-						android:gravity="center_horizontal"
+						android:gravity="center"
 						android:orientation="horizontal"
 						android:paddingLeft="8dp"
 						android:paddingTop="4dp"
@@ -290,7 +294,7 @@
 						<TextView
 							android:id="@+id/following_count"
 							android:layout_width="wrap_content"
-							android:layout_height="match_parent"
+							android:layout_height="wrap_content"
 							android:layout_marginEnd="4dp"
 							android:ellipsize="end"
 							android:fontFamily="sans-serif-black"
@@ -303,7 +307,7 @@
 						<TextView
 							android:id="@+id/following_label"
 							android:layout_width="wrap_content"
-							android:layout_height="match_parent"
+							android:layout_height="wrap_content"
 							android:ellipsize="middle"
 							android:gravity="center_vertical"
 							android:singleLine="true"
@@ -316,7 +320,9 @@
 				<LinearLayout
 					android:id="@+id/familiar_followers"
 					android:layout_width="match_parent"
-					android:layout_height="40dp"
+					android:layout_height="wrap_content"
+					android:minHeight="40dp"
+					android:gravity="center_vertical"
 					android:layout_marginBottom="12dp"
 					android:paddingVertical="4dp"
 					android:paddingHorizontal="16dp"
@@ -359,7 +365,7 @@
 					<TextView
 						android:id="@+id/familiar_followers_label"
 						android:layout_width="match_parent"
-						android:layout_height="match_parent"
+						android:layout_height="wrap_content"
 						android:layout_marginStart="10dp"
 						android:gravity="start|center_vertical"
 						android:textAppearance="@style/m3_body_small"
@@ -424,7 +430,9 @@
 				<LinearLayout
 					android:id="@+id/profile_actions"
 					android:layout_width="match_parent"
-					android:layout_height="40dp"
+					android:layout_height="wrap_content"
+					android:minHeight="40dp"
+					android:gravity="center_vertical"
 					android:orientation="horizontal"
 					android:layout_marginHorizontal="16dp"
 					android:layout_marginBottom="8dp">
@@ -438,10 +446,12 @@
 						<org.joinmastodon.android.ui.views.ProgressBarButton
 							android:id="@+id/profile_action_btn"
 							android:layout_width="match_parent"
-							android:layout_height="40dp"
+							android:layout_height="wrap_content"
+							android:minHeight="40dp"
 							style="@style/Widget.Mastodon.M3.Button.Filled"
 							android:minWidth="156dp"
 							android:paddingHorizontal="16dp"
+							android:paddingVertical="4dp"
 							tools:text="@string/save_changes" />
 
 						<ProgressBar

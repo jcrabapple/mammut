@@ -18,7 +18,9 @@
 	<LinearLayout
 		android:id="@+id/line1"
 		android:layout_width="match_parent"
-		android:layout_height="20dp"
+		android:layout_height="wrap_content"
+		android:minHeight="20dp"
+		android:gravity="center_vertical"
 		android:orientation="horizontal"
 		android:layout_toStartOf="@id/accessory"
 		android:layout_toEndOf="@id/avatar">
@@ -26,7 +28,8 @@
 		<TextView
 			android:id="@+id/name"
 			android:layout_width="wrap_content"
-			android:layout_height="20dp"
+			android:layout_height="wrap_content"
+			android:minHeight="20dp"
 			android:singleLine="true"
 			android:ellipsize="end"
 			android:gravity="center_vertical"
@@ -37,7 +40,8 @@
 		<TextView
 			android:id="@+id/username"
 			android:layout_width="match_parent"
-			android:layout_height="20dp"
+			android:layout_height="wrap_content"
+			android:minHeight="20dp"
 			android:layout_marginStart="4dp"
 			android:singleLine="true"
 			android:ellipsize="end"
@@ -52,7 +56,9 @@
 	<LinearLayout
 		android:id="@+id/line2"
 		android:layout_width="match_parent"
-		android:layout_height="20dp"
+		android:layout_height="wrap_content"
+		android:minHeight="20dp"
+		android:gravity="center_vertical"
 		android:orientation="horizontal"
 		android:layout_toEndOf="@id/avatar"
 		android:layout_toStartOf="@id/accessory"
@@ -61,7 +67,8 @@
 		<TextView
 			android:id="@+id/followers_count"
 			android:layout_width="wrap_content"
-			android:layout_height="20dp"
+			android:layout_height="wrap_content"
+			android:minHeight="20dp"
 			android:gravity="center_vertical"
 			android:textAppearance="@style/m3_body_medium"
 			android:textColor="?colorM3Secondary"
@@ -70,12 +77,12 @@
 		<TextView
 			android:id="@+id/verified_link"
 			android:layout_width="wrap_content"
-			android:layout_height="20dp"
+			android:layout_height="wrap_content"
+			android:minHeight="20dp"
 			android:layout_marginStart="4dp"
 			android:singleLine="true"
 			android:ellipsize="end"
 			android:textAppearance="@style/m3_body_medium"
-			android:includeFontPadding="false"
 			android:gravity="center_vertical"
 			android:drawablePadding="2dp"
 			tools:text="example.com/example"/>
@@ -84,7 +91,8 @@
 	<FrameLayout
 		android:id="@+id/accessory"
 		android:layout_width="wrap_content"
-		android:layout_height="40dp"
+		android:layout_height="wrap_content"
+		android:minHeight="40dp"
 		android:layout_alignParentEnd="true"
 		android:layout_alignParentTop="true"
 		android:layout_marginStart="8dp"
@@ -93,9 +101,11 @@
 		<org.joinmastodon.android.ui.views.ProgressBarButton
 			android:id="@+id/button"
 			android:layout_width="wrap_content"
-			android:layout_height="32dp"
+			android:layout_height="wrap_content"
+			android:minHeight="32dp"
 			android:layout_gravity="center_vertical"
 			android:paddingHorizontal="10dp"
+			android:paddingVertical="4dp"
 			android:minWidth="96dp"
 			android:maxWidth="150dp"
 			style="@style/Widget.Mastodon.M3.Button.Filled"

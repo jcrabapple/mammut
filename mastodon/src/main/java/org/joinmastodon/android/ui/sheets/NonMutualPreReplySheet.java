@@ -65,7 +65,8 @@ public class NonMutualPreReplySheet extends PreReplySheet{
 			name.setText(account.displayName);
 		}
 		name.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-		nameAndFields.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, V.dp(24)));
+		name.setMinimumHeight(V.dp(24));
+		nameAndFields.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 		if(!TextUtils.isEmpty(account.note)){
 			CharSequence strippedBio=HtmlParser.parseCustomEmoji(HtmlParser.stripAndRemoveInvisibleSpans(account.note), account.emojis);
 			TextView bioShort=new TextView(context);
@@ -103,7 +104,8 @@ public class NonMutualPreReplySheet extends PreReplySheet{
 			username.setEllipsize(TextUtils.TruncateAt.END);
 			username.setText(account.getDisplayUsername());
 			username.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-			nameAndFields.addView(username, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, V.dp(20)));
+			username.setMinimumHeight(V.dp(20));
+			nameAndFields.addView(username, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 		}
 
 		contentWrap.addView(userInfo, UiUtils.makeLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 0, 0, 8));

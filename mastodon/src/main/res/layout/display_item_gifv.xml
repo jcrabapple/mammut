@@ -21,6 +21,7 @@
 		android:layout_width="wrap_content"
 		android:layout_height="wrap_content"
 		android:orientation="horizontal"
+		android:gravity="center_vertical"
 		android:layout_margin="8dp"
 		android:layout_gravity="start|bottom">
 		<!-- This is hidden from screenreaders because that same alt text is set as content description on the ImageView -->
@@ -38,9 +39,12 @@
 		<TextView
 			android:id="@+id/alt_button"
 			android:layout_width="wrap_content"
-			android:layout_height="24dp"
+			android:layout_height="wrap_content"
+			android:minHeight="24dp"
 			android:paddingLeft="8dp"
 			android:paddingRight="8dp"
+			android:paddingTop="2dp"
+			android:paddingBottom="2dp"
 			android:layout_marginEnd="2dp"
 			android:importantForAccessibility="no"
 			android:textAppearance="@style/m3_label_large"
@@ -53,9 +57,12 @@
 
 		<TextView
 			android:layout_width="wrap_content"
-			android:layout_height="24dp"
+			android:layout_height="wrap_content"
+			android:minHeight="24dp"
 			android:paddingLeft="8dp"
 			android:paddingRight="8dp"
+			android:paddingTop="2dp"
+			android:paddingBottom="2dp"
 			android:layout_marginEnd="2dp"
 			android:importantForAccessibility="no"
 			android:textAppearance="@style/m3_label_large"

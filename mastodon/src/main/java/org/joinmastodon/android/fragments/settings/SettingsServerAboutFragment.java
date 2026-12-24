@@ -130,7 +130,8 @@ public class SettingsServerAboutFragment extends LoaderFragment{
 			heading.setSingleLine();
 			heading.setText(R.string.server_administrator);
 			heading.setGravity(Gravity.CENTER_VERTICAL);
-			LinearLayout.LayoutParams hlp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, V.dp(20));
+			heading.setMinimumHeight(V.dp(20));
+			LinearLayout.LayoutParams hlp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 			hlp.bottomMargin=V.dp(4);
 			hlp.leftMargin=hlp.rightMargin=V.dp(16);
 			scrollingLayout.addView(heading, hlp);

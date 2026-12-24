@@ -4,7 +4,8 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
 	android:id="@+id/nav_unread_chip"
 	android:layout_width="48dp"
-	android:layout_height="48dp"
+	android:layout_height="wrap_content"
+	android:minHeight="48dp"
 	android:clipChildren="false"
 	android:clipToPadding="false">
 
@@ -21,7 +22,8 @@
 	<TextView
 		android:id="@+id/nav_unread_badge"
 		android:layout_width="wrap_content"
-		android:layout_height="18dp"
+		android:layout_height="wrap_content"
+		android:minHeight="18dp"
 		android:layout_gravity="top|end"
 		android:layout_marginTop="4dp"
 		android:layout_marginEnd="2dp"
