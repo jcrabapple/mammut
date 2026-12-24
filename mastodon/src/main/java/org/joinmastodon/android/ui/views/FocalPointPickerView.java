@@ -123,6 +123,9 @@ public class FocalPointPickerView extends ImageView{
 				return true;
 			}
 			case MotionEvent.ACTION_UP -> {
+				ViewParent parent=getParent();
+				if(parent!=null)
+					parent.requestDisallowInterceptTouchEvent(false);
 				updateFocusFromTouch(event.getX(), event.getY());
 				performClick();
 				return true;

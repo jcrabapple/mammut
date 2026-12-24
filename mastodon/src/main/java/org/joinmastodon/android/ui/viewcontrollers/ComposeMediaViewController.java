@@ -636,7 +636,13 @@ public class ComposeMediaViewController{
 					? att.serverAttachment.url
 					: att.serverAttachment.previewUrl;
 		}
-		Drawable placeholder=att.imageView!=null ? att.imageView.getDrawable() : null;
+		Drawable rawDrawable=att.imageView!=null ? att.imageView.getDrawable() : null;
+		Drawable placeholder=null;
+		if(rawDrawable!=null){
+			Drawable.ConstantState state=rawDrawable.getConstantState();
+			if(state!=null)
+				placeholder=state.newDrawable(ctx.getResources()).mutate();
+		}
 		FocalPointPickerDialog.show(ctx, localUri, remoteUrl, placeholder, att.focus, newFocus->{
 			if(destroyed || !attachments.contains(att))
 				return;
@@ -646,6 +652,7 @@ public class ComposeMediaViewController{
 			if(!unchanged){
 				att.focus=new PointF(newFocus.x, newFocus.y);
 				att.focusSaved=false;
+				fragment.updatePublishButtonState();
 			}
 			if(att.imageView!=null){
 				att.imageView.setFocalPoint(att.focus);
@@ -1062,6 +1069,14 @@ public class ComposeMediaViewController{
 	
 	public boolean isEmpty(){
 		return attachments.isEmpty();
+	}
+
+	public boolean hasUnsavedMediaMetadataChanges(){
+		for(DraftMediaAttachment att:attachments){
+			if(!att.focusSaved || !att.descriptionSaved)
+				return true;
+		}
+		return false;
 	}
 
 	public boolean canAddMoreAttachments(){
@@ -1589,14 +1604,17 @@ public class ComposeMediaViewController{
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(Attachment result){
-						attachment.serverAttachment=result;
-						if(Objects.equals(sentFocus, FocalPointMath.formatFocus(attachment.focus)))
-							attachment.focusSaved=true;
 						// Audit R2 F4: decide from presence + attachment state, never
 						// from which views happen to be alive — a stale callback on a
 						// removed attachment is ignored outright, and a detached
 						// fragment gets model state only.
-						switch(planUploadSuccess(attachments.contains(attachment), isFragmentAttached(), !TextUtils.isEmpty(result.url))){
+						UploadSuccessDecision decision=planUploadSuccess(attachments.contains(attachment), isFragmentAttached(), !TextUtils.isEmpty(result.url));
+						if(decision==UploadSuccessDecision.IGNORE)
+							return;
+						attachment.serverAttachment=result;
+						if(Objects.equals(sentFocus, FocalPointMath.formatFocus(attachment.focus)))
+							attachment.focusSaved=true;
+						switch(decision){
 							case FINISH -> finishMediaAttachmentUpload(attachment);
 							case FINISH_DEFERRED -> {
 								attachment.uploadRequest=null;

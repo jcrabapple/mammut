@@ -97,6 +97,7 @@ public class FocalPointImageView extends ImageView{
 
 		if(getScaleType()!=ScaleType.MATRIX)
 			setScaleType(ScaleType.MATRIX);
+		drawable.setBounds(0, 0, dw, dh);
 		cropMatrix.reset();
 		cropMatrix.setScale(transform.scale, transform.scale);
 		cropMatrix.postTranslate(transform.dx, transform.dy);

@@ -2159,6 +2159,8 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			List<String> existingMediaIDs=editingStatus.mediaAttachments.stream().map(a->a.id).collect(Collectors.toList());
 			if(!existingMediaIDs.equals(mediaViewController.getAttachmentIDs()))
 				return true;
+			if(mediaViewController.hasUnsavedMediaMetadataChanges())
+				return true;
 			return pollViewController.isPollChanged();
 		}
 		boolean pollFieldsHaveContent=pollViewController.getNonEmptyOptionsCount()>0;
