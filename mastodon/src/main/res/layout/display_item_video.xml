@@ -4,7 +4,7 @@
 	android:layout_height="wrap_content"
 	xmlns:tools="http://schemas.android.com/tools">
 
-	<ImageView
+	<org.joinmastodon.android.ui.views.FocalPointImageView
 		android:id="@+id/photo"
 		android:layout_width="match_parent"
 		android:layout_height="match_parent"

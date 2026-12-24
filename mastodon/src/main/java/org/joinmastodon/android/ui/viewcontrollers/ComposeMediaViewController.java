@@ -7,6 +7,7 @@ import android.animation.ObjectAnimator;
 import android.content.Context;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.PointF;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -56,11 +57,14 @@ import org.joinmastodon.android.drafts.DraftAttachment;
 import org.joinmastodon.android.drafts.DraftStore;
 import org.joinmastodon.android.model.Attachment;
 import org.joinmastodon.android.model.Instance;
+import org.joinmastodon.android.ui.FocalPointPickerDialog;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.OutlineProviders;
 import org.joinmastodon.android.ui.drawables.EmptyDrawable;
+import org.joinmastodon.android.ui.utils.FocalPointMath;
 import org.joinmastodon.android.ui.utils.ImageDescriptionMetadata;
 import org.joinmastodon.android.ui.utils.UiUtils;
+import org.joinmastodon.android.ui.views.FocalPointImageView;
 import org.joinmastodon.android.ui.views.ReorderableLinearLayout;
 import org.joinmastodon.android.utils.TransferSpeedTracker;
 import org.parceler.Parcel;
@@ -153,6 +157,9 @@ public class ComposeMediaViewController{
 				DraftMediaAttachment da=new DraftMediaAttachment();
 				da.serverAttachment=att;
 				da.description=att.description;
+				if(att.meta!=null && att.meta.focus!=null)
+					da.focus=new PointF(att.meta.focus.x, att.meta.focus.y);
+				da.focusSaved=true;
 				da.uri=att.previewUrl!=null ? Uri.parse(att.previewUrl) : null;
 				da.state=AttachmentUploadState.DONE;
 				attachmentsView.addView(createMediaAttachmentView(da));
@@ -262,7 +269,8 @@ public class ComposeMediaViewController{
 
 	private View createMediaAttachmentView(DraftMediaAttachment draft){
 		View thumb=fragment.getActivity().getLayoutInflater().inflate(R.layout.compose_media_thumb, attachmentsView, false);
-		ImageView img=thumb.findViewById(R.id.thumb);
+		FocalPointImageView img=thumb.findViewById(R.id.thumb);
+		img.setFocalPoint(draft.focus);
 		if(draft.serverAttachment!=null){
 			if(draft.serverAttachment.previewUrl!=null)
 				ViewImageLoader.load(img, draft.serverAttachment.blurhashPlaceholder, new UrlImageLoaderRequest(draft.serverAttachment.previewUrl, V.dp(250), V.dp(250)));
@@ -281,11 +289,14 @@ public class ComposeMediaViewController{
 		draft.subtitleView=thumb.findViewById(R.id.subtitle);
 		draft.removeButton=thumb.findViewById(R.id.delete);
 		draft.editButton=thumb.findViewById(R.id.edit);
+		draft.focalPointButton=thumb.findViewById(R.id.focal_point);
 		draft.dragLayer=thumb.findViewById(R.id.drag_layer);
 
 		draft.removeButton.setTag(draft);
 		draft.removeButton.setOnClickListener(this::onRemoveMediaAttachmentClick);
 		draft.editButton.setTag(draft);
+		draft.focalPointButton.setTag(draft);
+		draft.focalPointButton.setOnClickListener(this::onEditFocalPointClick);
 
 		thumb.setOutlineProvider(OutlineProviders.roundedRect(12));
 		thumb.setClipToOutline(true);
@@ -328,6 +339,7 @@ public class ComposeMediaViewController{
 			draft.titleView.setText(R.string.upload_failed);
 			draft.editButton.setImageResource(R.drawable.ic_restart_alt_24px);
 			draft.editButton.setOnClickListener(this::onRetryOrCancelMediaUploadClick);
+			draft.focalPointButton.setVisibility(View.GONE);
 			draft.progressBar.setVisibility(View.GONE);
 			draft.setUseErrorColors(true);
 		}else if(draft.state==AttachmentUploadState.DONE){
@@ -338,11 +350,14 @@ public class ComposeMediaViewController{
 				// The edit button is hidden; the ALT chip focuses the field. Video/audio
 				// keep the edit button and the description dialog.
 				draft.editButton.setVisibility(View.GONE);
+				draft.focalPointButton.setVisibility(View.VISIBLE);
 			}else{
 				draft.editButton.setOnClickListener(this::onEditMediaDescriptionClick);
+				draft.focalPointButton.setVisibility(View.GONE);
 			}
 		}else{
 			draft.editButton.setVisibility(View.GONE);
+			draft.focalPointButton.setVisibility(View.GONE);
 			draft.removeButton.setImageResource(R.drawable.ic_baseline_close_24);
 			if(draft.state==AttachmentUploadState.PROCESSING){
 				draft.titleView.setText(R.string.upload_processing);
@@ -433,6 +448,8 @@ public class ComposeMediaViewController{
 //			att.retryButton.setContentDescription(fragment.getString(R.string.cancel));
 			V.setVisibilityAnimated(att.progressBar, View.VISIBLE);
 			V.setVisibilityAnimated(att.editButton, View.GONE);
+			if(att.focalPointButton!=null)
+				att.focalPointButton.setVisibility(View.GONE);
 			att.titleView.setText(fragment.getString(R.string.attachment_x_percent_uploaded, 0));
 			att.state=AttachmentUploadState.QUEUED;
 			att.setUseErrorColors(false);
@@ -534,6 +551,8 @@ public class ComposeMediaViewController{
 			attachment.editButton.setImageResource(R.drawable.ic_restart_alt_24px);
 			attachment.editButton.setOnClickListener(ComposeMediaViewController.this::onRetryOrCancelMediaUploadClick);
 		}
+		if(attachment.focalPointButton!=null)
+			attachment.focalPointButton.setVisibility(View.GONE);
 		if(attachment.view!=null)
 			attachment.setUseErrorColors(true);
 		if(attachment.progressBar!=null)
@@ -561,9 +580,13 @@ public class ComposeMediaViewController{
 		if(isImage(attachment)){
 			// MAMMUT: The Caption Track (§3) — one editor for images: the inline field
 			attachment.editButton.setVisibility(View.GONE);
+			if(attachment.focalPointButton!=null)
+				V.setVisibilityAnimated(attachment.focalPointButton, View.VISIBLE);
 		}else{
 			attachment.editButton.setOnClickListener(this::onEditMediaDescriptionClick);
 			V.setVisibilityAnimated(attachment.editButton, View.VISIBLE);
+			if(attachment.focalPointButton!=null)
+				attachment.focalPointButton.setVisibility(View.GONE);
 		}
 		V.setVisibilityAnimated(attachment.progressBar, View.GONE);
 		attachment.setDescriptionToTitle();
@@ -591,6 +614,43 @@ public class ComposeMediaViewController{
 				return true;
 		}
 		return false;
+	}
+
+	private void onEditFocalPointClick(View v){
+		Context ctx=fragment.getActivity();
+		if(ctx==null)
+			return;
+		DraftMediaAttachment att=(DraftMediaAttachment) v.getTag();
+		if(att==null || !isImage(att))
+			return;
+		Uri localUri=null;
+		if(att.uri!=null){
+			String scheme=att.uri.getScheme();
+			if(!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)){
+				localUri=att.uri;
+			}
+		}
+		String remoteUrl=null;
+		if(att.serverAttachment!=null){
+			remoteUrl=!TextUtils.isEmpty(att.serverAttachment.url)
+					? att.serverAttachment.url
+					: att.serverAttachment.previewUrl;
+		}
+		Drawable placeholder=att.imageView!=null ? att.imageView.getDrawable() : null;
+		FocalPointPickerDialog.show(ctx, localUri, remoteUrl, placeholder, att.focus, newFocus->{
+			if(destroyed || !attachments.contains(att))
+				return;
+			boolean wasUnset=att.focus==null;
+			boolean unchanged=(wasUnset && FocalPointMath.isDefaultFocus(newFocus.x, newFocus.y))
+					|| (!wasUnset && Math.abs(att.focus.x-newFocus.x)<0.001f && Math.abs(att.focus.y-newFocus.y)<0.001f);
+			if(!unchanged){
+				att.focus=new PointF(newFocus.x, newFocus.y);
+				att.focusSaved=false;
+			}
+			if(att.imageView!=null){
+				att.imageView.setFocalPoint(att.focus);
+			}
+		});
 	}
 
 	private void onEditMediaDescriptionClick(View v){
@@ -993,7 +1053,9 @@ public class ComposeMediaViewController{
 	public List<CreateStatus.Request.MediaAttribute> getAttachmentAttributes(){
 		List<CreateStatus.Request.MediaAttribute> mediaAttributes = new ArrayList<>();
 		for (DraftMediaAttachment att:attachments){
-			 mediaAttributes.add(new CreateStatus.Request.MediaAttribute(att.serverAttachment.id, att.description, null));
+			if(att.serverAttachment==null)
+				continue;
+			mediaAttributes.add(new CreateStatus.Request.MediaAttribute(att.serverAttachment.id, att.description, FocalPointMath.formatFocus(att.focus)));
 		}
 		return mediaAttributes;
 	}
@@ -1044,6 +1106,7 @@ public class ComposeMediaViewController{
 		final String mimeType;
 		final String description;
 		final String draftFilePath;
+		final String focus;
 
 		DraftAttachmentSnapshot(DraftMediaAttachment owner){
 			this.owner=owner;
@@ -1051,6 +1114,7 @@ public class ComposeMediaViewController{
 			this.mimeType=owner.mimeType;
 			this.description=owner.description;
 			this.draftFilePath=owner.draftFilePath;
+			this.focus=FocalPointMath.formatFocus(owner.focus);
 		}
 	}
 
@@ -1069,6 +1133,7 @@ public class ComposeMediaViewController{
 			DraftAttachment da=new DraftAttachment();
 			da.mimeType=snap.mimeType;
 			da.description=snap.description;
+			da.focus=snap.focus;
 			String existing=snap.draftFilePath;
 			if(existing!=null && new File(existing).exists()){
 				da.filePath=existing;
@@ -1107,6 +1172,8 @@ public class ComposeMediaViewController{
 		draft.draftFilePath=da.filePath;
 		draft.mimeType=da.mimeType;
 		draft.description=da.description;
+		draft.focus=FocalPointMath.parseDraftFocusPoint(da.focus);
+		draft.focusSaved=(draft.focus==null);
 		draft.fileSize=(int)Math.min(f.length(), Integer.MAX_VALUE);
 		draft.state=AttachmentUploadState.QUEUED;
 		attachmentsView.addView(createMediaAttachmentView(draft), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1196,12 +1263,13 @@ public class ComposeMediaViewController{
 	public void saveAltTextsBeforePublishing(Runnable onSuccess, Consumer<ErrorResponse> onError){
 		ArrayList<UpdateAttachment> updateAltTextRequests=new ArrayList<>();
 		for(DraftMediaAttachment att:attachments){
-			if(!att.descriptionSaved && (fragment.editingStatus==null || !fragment.editingStatus.mediaAttachments.contains(att.serverAttachment))){
-				UpdateAttachment req=new UpdateAttachment(att.serverAttachment.id, att.description);
+			if((!att.descriptionSaved || !att.focusSaved) && att.serverAttachment!=null && (fragment.editingStatus==null || !fragment.editingStatus.mediaAttachments.contains(att.serverAttachment))){
+				UpdateAttachment req=new UpdateAttachment(att.serverAttachment.id, att.description, FocalPointMath.formatFocus(att.focus));
 				req.setCallback(new Callback<>(){
 							@Override
 							public void onSuccess(Attachment result){
 								att.descriptionSaved=true;
+								att.focusSaved=true;
 								att.serverAttachment=result;
 								updateAltTextRequests.remove(req);
 								if(updateAltTextRequests.isEmpty())
@@ -1242,6 +1310,8 @@ public class ComposeMediaViewController{
 		public AttachmentUploadState state=AttachmentUploadState.QUEUED;
 		public int fileSize;
 		public boolean descriptionSaved=true;
+		public PointF focus;
+		public boolean focusSaved=true;
 		/** MAMMUT: Composer 2.0 — path of this file's private copy in the draft directory, once saved (non-transient so it survives process death). */
 		public String draftFilePath;
 		public transient int processingPollCount;
@@ -1255,9 +1325,9 @@ public class ComposeMediaViewController{
 
 		public transient View view;
 		public transient ProgressBar progressBar;
-		public transient ImageButton removeButton, editButton;
+		public transient ImageButton removeButton, editButton, focalPointButton;
 		public transient Runnable processingPollingRunnable;
-		public transient ImageView imageView;
+		public transient FocalPointImageView imageView;
 		public transient TextView titleView, subtitleView;
 		public transient TransferSpeedTracker speedTracker=new TransferSpeedTracker();
 		private transient boolean errorColors;
@@ -1495,7 +1565,8 @@ public class ComposeMediaViewController{
 	}
 
 	private void performUpload(DraftMediaAttachment attachment, UploadStaging.StagedUpload staged, int maxSize, String fileName){
-		attachment.uploadRequest=(UploadAttachment) new UploadAttachment(staged, maxSize, attachment.description, staged.transcodedFromHeic ? withJpegExtension(fileName) : fileName)
+		final String sentFocus=FocalPointMath.formatFocus(attachment.focus);
+		attachment.uploadRequest=(UploadAttachment) new UploadAttachment(staged, maxSize, attachment.description, staged.transcodedFromHeic ? withJpegExtension(fileName) : fileName, sentFocus)
 				.setProgressListener(new ProgressListener(){
 					@Override
 					public void onProgress(long transferred, long total){
@@ -1519,6 +1590,8 @@ public class ComposeMediaViewController{
 					@Override
 					public void onSuccess(Attachment result){
 						attachment.serverAttachment=result;
+						if(Objects.equals(sentFocus, FocalPointMath.formatFocus(attachment.focus)))
+							attachment.focusSaved=true;
 						// Audit R2 F4: decide from presence + attachment state, never
 						// from which views happen to be alive — a stale callback on a
 						// removed attachment is ignored outright, and a detached
@@ -1577,6 +1650,8 @@ public class ComposeMediaViewController{
 						V.setVisibilityAnimated(attachment.editButton, View.VISIBLE);
 						attachment.editButton.setImageResource(R.drawable.ic_restart_alt_24px);
 						attachment.editButton.setOnClickListener(ComposeMediaViewController.this::onRetryOrCancelMediaUploadClick);
+						if(attachment.focalPointButton!=null)
+							attachment.focalPointButton.setVisibility(View.GONE);
 						attachment.setUseErrorColors(true);
 						V.setVisibilityAnimated(attachment.progressBar, View.GONE);
 
@@ -1599,6 +1674,8 @@ public class ComposeMediaViewController{
 		V.setVisibilityAnimated(attachment.editButton, View.VISIBLE);
 		attachment.editButton.setImageResource(R.drawable.ic_restart_alt_24px);
 		attachment.editButton.setOnClickListener(ComposeMediaViewController.this::onRetryOrCancelMediaUploadClick);
+		if(attachment.focalPointButton!=null)
+			attachment.focalPointButton.setVisibility(View.GONE);
 		attachment.setUseErrorColors(true);
 		V.setVisibilityAnimated(attachment.progressBar, View.GONE);
 		if(!areThereAnyUploadingAttachments())
