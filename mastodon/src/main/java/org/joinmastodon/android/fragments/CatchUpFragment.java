@@ -1,27 +1,21 @@
 package org.joinmastodon.android.fragments;
 
 import android.app.Activity;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.Button;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import com.squareup.otto.Subscribe;
 
-import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.R;
-import org.joinmastodon.android.api.requests.timelines.GetHomeTimeline;
-import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.api.session.AccountLocalPreferences;
+import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.events.StatusCreatedEvent;
 import org.joinmastodon.android.events.StatusDisplaySettingsChangedEvent;
-import org.joinmastodon.android.model.FilterContext;
 import org.joinmastodon.android.model.Status;
-import org.joinmastodon.android.model.TimelineDefinition;
 import org.joinmastodon.android.ui.CatchUpGrouping;
 import org.joinmastodon.android.ui.displayitems.CatchUpFooterStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.CatchUpHeaderStatusDisplayItem;
@@ -32,12 +26,6 @@ import org.joinmastodon.android.ui.text.HtmlParser;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
-import java.util.stream.Collectors;
-
-import me.grishka.appkit.Nav;
-import me.grishka.appkit.api.Callback;
-import me.grishka.appkit.api.ErrorResponse;
 
 /**
  * MAMMUT: Catch up — the bounded reading view specified in docs/CATCH-UP-SPEC.md.
@@ -54,11 +42,9 @@ import me.grishka.appkit.api.ErrorResponse;
  * request ceiling is exactly 5 (5 pages x 40 posts = the 200 cap) in the worst
  * case, plus one user-initiated request per "Load older posts" tap after that.
  */
-public class CatchUpFragment extends StatusListFragment{
+public class CatchUpFragment extends HomeSnapshotFillFragment{
 	public static final long CATCH_UP_WINDOW_MS=24L*60*60*1000; // 24 hours, epoch-elapsed
 	public static final int CATCH_UP_MAX_POSTS=200;
-	private org.joinmastodon.android.ui.views.CatchUpCardDecoration cardDecoration;
-	private static final int PAGE_SIZE=40;
 	private static final int REQUEST_CEILING=5; // 5 x 40 = 200 = CATCH_UP_MAX_POSTS by construction
 	private static final java.time.format.DateTimeFormatter SINCE_FORMATTER=
 			java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT);
@@ -72,24 +58,11 @@ public class CatchUpFragment extends StatusListFragment{
 	/** How many of the fetched statuses are actually rendered: posts, not boosts or replies. */
 	private int shownCount;
 
-	private long cutoff;
-	private boolean extended; // the user left the window via "Load older posts"
-	private boolean fillRunning, extensionRunning;
 	private boolean boostsCollapsed; // session-only, by design (spec §5)
-	private Runnable pendingRetry; // resumes paging from the last cursor after an inline error
-	/**
-	 * Fill/pagination/marker state machine (R4 F3/F4/F5/F9/F10). Replaced on every
-	 * fill; every cursor, stop-reason and marker decision lives in {@link CatchUpFill}
-	 * so the transitions are unit-testable without Android.
-	 */
-	private CatchUpFill.State fill=CatchUpFill.initialState();
 
 	private TextView scopeLine, filterSummary;
-	private TextView loadingStatus;
-	private ProgressBar loadingProgress;
 	private TextView emptySubtitle;
 	private Button emptySecondaryButton;
-	private Runnable emptyPrimaryAction;
 
 	public CatchUpFragment(){
 		setLayout(R.layout.fragment_catch_up);
@@ -111,14 +84,6 @@ public class CatchUpFragment extends StatusListFragment{
 	@Override
 	public void onViewCreated(View view, Bundle savedInstanceState){
 		super.onViewCreated(view, savedInstanceState);
-		// Cards replace divider lines here: each group is its own surface, and a divider
-		// drawn at a card boundary floats in the gap between them. Clear every decoration
-		// the base fragment installed rather than matching one by class name — a divider
-		// that survives this call is drawn between cards with nothing to explain it.
-		while(list.getItemDecorationCount()>0)
-			list.removeItemDecorationAt(0);
-		cardDecoration=new org.joinmastodon.android.ui.views.CatchUpCardDecoration(view.getContext());
-		list.addItemDecoration(cardDecoration);
 		scopeLine=view.findViewById(R.id.catch_up_scope);
 		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.P)
 			scopeLine.setAccessibilityHeading(true); // spec §8: the screen's first heading
@@ -136,10 +101,6 @@ public class CatchUpFragment extends StatusListFragment{
 			emptySecondaryButton.setText(R.string.catch_up_load_older);
 			emptySecondaryButton.setOnClickListener(v->loadOlderPosts());
 		}
-		// MAMMUT: the spec's refresh story is "reopen the view" (§3); there is no
-		// pull-to-refresh and no preloader-driven background paging in this view.
-		if(refreshLayout!=null)
-			setRefreshEnabled(false);
 		updateScopeAndSummary();
 		// Each time the view is created — first open and every configuration change —
 		// the snapshot is refetched (spec §3: refetching is cheaper than retaining a
@@ -147,32 +108,15 @@ public class CatchUpFragment extends StatusListFragment{
 		startFill();
 	}
 
+// Fill hooks (spec §2-§3)
+
 	@Override
-	public void onDestroyView(){
-		if(currentRequest!=null){
-			currentRequest.cancel();
-			currentRequest=null;
-		}
-		fillRunning=false;
-		extensionRunning=false;
-		dataLoading=false;
-		loadingStatus=null;
-		loadingProgress=null;
-		super.onDestroyView();
+	protected void onResetBeforeFill(){
+		boostsCollapsed=false;
 	}
 
-// Fill (spec §2-§3)
-
-	private void startFill(){
-		if(currentRequest!=null){
-			currentRequest.cancel();
-			currentRequest=null;
-		}
-		data.clear();
-		preloadedData.clear();
-		displayItems.clear();
-		adapter.notifyDataSetChanged();
-		long now=System.currentTimeMillis();
+	@Override
+	protected long computeFillCutoff(long now){
 		long lastAt=AccountSessionManager.get(accountID).getLocalPreferences().catchUpLastAt;
 		// The window starts where the last completed catch-up started. A first run, or a
 		// return after more than a day, falls back to 24 hours: a catch-up is a day's
@@ -181,118 +125,21 @@ public class CatchUpFragment extends StatusListFragment{
 		hasPreviousCatchUp=CatchUpFill.hasPreviousCatchUp(now, lastAt, CATCH_UP_WINDOW_MS);
 		windowStart=CatchUpFill.windowStart(now, lastAt, CATCH_UP_WINDOW_MS);
 		fillStartedAt=now;
-		cutoff=windowStart;
-		fill=CatchUpFill.initialState();
-		extended=false;
-		boostsCollapsed=false;
-		pendingRetry=null;
-		fillRunning=true;
-		loaded=false;
-		dataLoading=true;
-		updateFillProgress();
-		updateScopeAndSummary();
-		showProgress();
-		fetchPage(null, false);
+		return windowStart;
 	}
 
-	private void fetchPage(String maxID, boolean extension){
-		currentRequest=new GetHomeTimeline(maxID, null, PAGE_SIZE, null)
-				.setCallback(new Callback<>(){
-					@Override
-					public void onSuccess(List<Status> page){
-						if(getActivity()==null)
-							return;
-						currentRequest=null;
-						// MAMMUT: the server's own pagination end can only be read from the RAW
-						// page size. Server-side filters (keyword, blur) remove items here, so a
-						// filtered page shorter than PAGE_SIZE must never be mistaken for
-						// "the server has nothing older" — that is the one claim the footer is
-						// allowed to make only when the server licenses it. R4 F4: the raw ids
-						// are also the fill's pagination cursor, captured BEFORE filtering.
-						ArrayList<String> rawIDs=new ArrayList<>(page.size());
-						for(Status s:page)
-							rawIDs.add(s.id);
-						AccountSessionManager.get(accountID).filterStatuses(page, FilterContext.HOME);
-						if(extension){
-							onExtensionPageLoaded(page, rawIDs);
-						}else{
-							onFillPageLoaded(page, rawIDs);
-						}
-					}
-
-					@Override
-					public void onError(ErrorResponse error){
-						if(getActivity()==null)
-							return;
-						currentRequest=null;
-						if(extension){
-							extensionRunning=false;
-							// The failed tap leaves all existing content untouched
-							// (spec §6); the inline row offers the retry.
-							pendingRetry=CatchUpFragment.this::loadOlderPosts;
-							buildList();
-						}else if(data.isEmpty()){
-							// First request failed: no snapshot exists and none is
-							// faked (spec §7). The framework error view's Try again
-							// restarts the whole fill.
-							fillRunning=false;
-							dataLoading=false;
-							CatchUpFragment.this.onError(error);
-						}else{
-							// Error mid-fill: keep what loaded, offer to resume from
-							// the last cursor (spec §7 partially-loaded state).
-							fillRunning=false;
-							dataLoading=false;
-							loaded=true;
-							dataLoaded();
-							pendingRetry=CatchUpFragment.this::retryMidFill;
-							buildList();
-						}
-					}
-				})
-				.exec(accountID);
+	@Override
+	protected int getMaxPosts(){
+		return CATCH_UP_MAX_POSTS;
 	}
 
-	private void onFillPageLoaded(List<Status> page, List<String> rawIDs){
-		ArrayList<CatchUpFill.PageItem> items=new ArrayList<>(page.size());
-		for(Status s:page)
-			items.add(new CatchUpFill.PageItem(s.id, s.createdAt.toEpochMilli()));
-		// Inclusion tests the wrapper's createdAt — a boost of a week-old post inside
-		// the window counts (spec §2). Pages are newest-first, so every wrapper from
-		// the first older-than-cutoff one on is dropped as a boundary straggler.
-		int keep=CatchUpFill.onFillPage(fill, rawIDs, items, cutoff, PAGE_SIZE, CATCH_UP_MAX_POSTS, REQUEST_CEILING);
-		if(keep<page.size())
-			page=new ArrayList<>(page.subList(0, keep));
-		if(!page.isEmpty())
-			ingest(page);
-		if(fill.end==CatchUpFill.End.NONE){
-			updateFillProgress();
-			// R4 F4: the fill cursor is the RAW oldest of the last page, so a page
-			// that filtering emptied still advances — the same page can never repeat.
-			fetchPage(fill.networkCursor, false);
-		}else{
-			if(fill.end==CatchUpFill.End.CAP){
-				// Trim to the cap; the trimmed stragglers stay re-reachable because the
-				// first extension fetch keys on the oldest *kept* wrapper.
-				while(data.size()>CATCH_UP_MAX_POSTS)
-					data.remove(data.size()-1);
-				if(!data.isEmpty())
-					CatchUpFill.noteCapTrim(fill, data.get(data.size()-1).id);
-			}
-			endFill();
-		}
+	@Override
+	protected int getRequestCeiling(){
+		return REQUEST_CEILING;
 	}
 
-	private void ingest(List<Status> page){
-		for(Status s:page){
-			data.add(s);
-			addAccountToKnown(s);
-		}
-		postprocessNewlyLoadedStatuses(page);
-		loadRelationships(page.stream().map(Status::getAccountID).filter(Objects::nonNull).collect(Collectors.toSet()));
-	}
-
-	private void endFill(){
+	@Override
+	protected void onFillCompleted(){
 		// Only a completed, non-cap-truncated fill advances the marker: abandoning the
 		// view mid-fetch, erroring out, or stopping at the cap must never skip posts the
 		// reader never saw (R4 F5 — a CAP-truncated window keeps the old marker, so the
@@ -302,47 +149,21 @@ public class CatchUpFragment extends StatusListFragment{
 			lp.catchUpLastAt=fillStartedAt;
 			lp.save();
 		}
-		fillRunning=false;
-		dataLoading=false;
-		loaded=true;
-		currentRequest=null;
-		CatchUpFill.prepareExtension(fill);
-		dataLoaded();
-		updateScopeAndSummary();
-		buildList();
 	}
 
-// Load older posts (spec §6)
-
-	private void retryMidFill(){
-		if(fillRunning)
-			return;
-		fillRunning=true;
-		pendingRetry=null;
-		buildList();
-		fetchPage(fill.networkCursor, false);
+	@Override
+	protected int getFetchingStringRes(){
+		return R.string.catch_up_fetching;
 	}
 
-	private void loadOlderPosts(){
-		if(extensionRunning || fill.serverEnded)
-			return;
-		extensionRunning=true;
-		pendingRetry=null;
-		buildList(); // swaps the footer for the inline progress row
-		fetchPage(fill.extensionCursor, true);
+	@Override
+	protected int getFetchingProgressPluralsRes(){
+		return R.plurals.catch_up_fetching_progress;
 	}
 
-	private void onExtensionPageLoaded(List<Status> page, List<String> rawIDs){
-		extensionRunning=false;
-		extended=true; // the 24-hour window and the 200 cap no longer gate this view
-		ArrayList<CatchUpFill.PageItem> items=new ArrayList<>(page.size());
-		for(Status s:page)
-			items.add(new CatchUpFill.PageItem(s.id, s.createdAt.toEpochMilli()));
-		CatchUpFill.onExtensionPage(fill, rawIDs, items);
-		if(!page.isEmpty())
-			ingest(page);
-		updateScopeAndSummary();
-		buildList();
+	@Override
+	protected int getErrorHintRes(){
+		return R.string.catch_up_error_unchanged;
 	}
 
 // List construction (spec §4-§6)
@@ -354,7 +175,8 @@ public class CatchUpFragment extends StatusListFragment{
 		return s.reblog==null && s.inReplyToId==null;
 	}
 
-	private void buildList(){
+	@Override
+	protected void buildList(){
 		if(getActivity()==null)
 			return;
 		displayItems.clear();
@@ -491,38 +313,10 @@ public class CatchUpFragment extends StatusListFragment{
 
 
 
-// Header, empty view and error copy (spec §4, §7)
+// Header and empty view (spec §4, §7)
 
-	private void updateFillProgress(){
-		if(getActivity()==null)
-			return;
-		CatchUpFill.FillProgress progress=CatchUpFill.progress(fill, REQUEST_CEILING);
-		if(loadingProgress!=null){
-			loadingProgress.setMax(progress.maxPages);
-			if(progress.determinate){
-				loadingProgress.setIndeterminate(false);
-				loadingProgress.setProgress(progress.pagesFetched);
-				loadingProgress.setVisibility(View.VISIBLE);
-			}else{
-				loadingProgress.setProgress(0);
-				loadingProgress.setVisibility(View.GONE);
-			}
-		}
-		if(loadingStatus!=null){
-			if(progress.determinate){
-				loadingStatus.setText(getResources().getQuantityString(
-						R.plurals.catch_up_fetching_progress,
-						progress.postsScanned,
-						progress.postsScanned,
-						progress.pagesFetched,
-						progress.maxPages));
-			}else{
-				loadingStatus.setText(R.string.catch_up_fetching);
-			}
-		}
-	}
-
-	private void updateScopeAndSummary(){
+	@Override
+	protected void updateScopeAndSummary(){
 		if(scopeLine==null)
 			return;
 		if(extended){
@@ -578,54 +372,6 @@ public class CatchUpFragment extends StatusListFragment{
 		}
 	}
 
-	private String errorLine(){
-		String host=getSession().getInstanceUri().getHost();
-		return getString(R.string.catch_up_error_offline, host);
-	}
-
-	private String errorText(){
-		return errorLine()+"\n"+getString(R.string.catch_up_error_unchanged);
-	}
-
-	@Override
-	public void onError(ErrorResponse error){
-		super.onError(error);
-		// Spec §7: this view never surfaces raw HTTP codes or server exception text.
-		// The 401 reauth path keeps the framework's own copy.
-		if(errorView!=null && !doReauthOnErrorRetry){
-			TextView text=errorView.findViewById(R.id.error_text);
-			if(text!=null)
-				text.setText(errorText());
-		}
-	}
-
-	@Override
-	protected void onEmptyViewBtnClick(){
-		if(emptyPrimaryAction!=null)
-			emptyPrimaryAction.run();
-	}
-
-
-
-// Framework plumbing
-
-	@Override
-	protected void doLoadData(int offset, int count){
-		// Reached from the framework's error-retry path (and any other loadData
-		// caller): the fill is the only load this view knows.
-		startFill();
-	}
-
-	@Override
-	protected FilterContext getFilterContext(){
-		return FilterContext.HOME;
-	}
-
-	@Override
-	public Uri getWebUri(Uri.Builder base){
-		return base.path("/").build();
-	}
-
 	private class CatchUpEventListener extends EventListener{
 		@Subscribe
 		@Override
@@ -647,185 +393,6 @@ public class CatchUpFragment extends StatusListFragment{
 			// statuses already fetched — no refetch, cursors untouched (spec §4).
 			updateScopeAndSummary();
 			buildList();
-		}
-	}
-
-	/**
-	 * MAMMUT: audit R4 F3/F4/F5/F9/F10 — the pure Catch up fill/pagination/marker state
-	 * machine (docs/AUDIT-1.3.5-TRIAGE.md §Fix 5, improvement #1: the pagination/marker
-	 * transitions extracted from the fragment so they are unit-testable). The fragment
-	 * owns requests, ingestion side effects and display; every cursor, stop-reason,
-	 * marker and footer decision lives here.
-	 *
-	 * Two cursors are tracked separately (R4 F4):
-	 *  - {@link State#networkCursor}: the RAW oldest id of the most recent page,
-	 *    captured BEFORE filtering. A page that filtering empties still advances it,
-	 *    so the fill can never re-request the same page (the pre-fix repeating page).
-	 *  - {@link State#extensionCursor}: starts at the oldest kept wrapper, so
-	 *    window-trimmed stragglers stay re-reachable from "Load older posts"; later
-	 *    extension pages advance by their own raw oldest.
-	 */
-	static final class CatchUpFill{
-		enum End{NONE, WINDOW_END, CAP, SERVER_END}
-		/** R4 F6: the footer states a fetched-originals fact scoped by the window — no "what the server has" variant exists. */
-		enum FooterBody{WINDOW, SINCE, CAP, EXTENDED}
-
-		static final class PageItem{
-			final String id;
-			final long createdAtMillis;
-
-			PageItem(String id, long createdAtMillis){
-				this.id=id;
-				this.createdAtMillis=createdAtMillis;
-			}
-		}
-
-		static final class State{
-			int pages;
-			int keptCount;
-			End end=End.NONE;
-			boolean capTruncated;
-			boolean serverEnded;
-			/** Raw oldest id of the most recent page (pre-filter); drives fill pagination and mid-fill retries. */
-			String networkCursor;
-			/** Oldest ingested wrapper; seeds the first extension fetch. */
-			String oldestKeptID;
-			/** Cursor for the next "Load older posts" tap. */
-			String extensionCursor;
-		}
-
-		static State initialState(){
-			return new State();
-		}
-
-		/**
-		 * Accounts for one fill page. {@code rawIDs} lists EVERY id the server
-		 * returned, newest first, before filtering; {@code items} lists the filtered
-		 * page's (id, createdAt) in the same order. Returns how many leading items
-		 * pass the window and must be ingested.
-		 */
-		static int onFillPage(State s, List<String> rawIDs, List<PageItem> items, long cutoff,
-				int pageSize, int maxPosts, int requestCeiling){
-			s.pages++;
-			if(!rawIDs.isEmpty())
-				s.networkCursor=rawIDs.get(rawIDs.size()-1);
-			// Inclusion tests the wrapper's createdAt; pages are newest-first, so every
-			// wrapper from the first older-than-cutoff one on is a boundary straggler.
-			int keep=items.size();
-			for(int i=0;i<items.size();i++){
-				if(items.get(i).createdAtMillis<cutoff){
-					keep=i;
-					break;
-				}
-			}
-			if(keep<items.size()){
-				s.keptCount+=keep;
-				if(keep>0)
-					s.oldestKeptID=items.get(keep-1).id;
-				s.end=End.WINDOW_END;
-				return keep;
-			}
-			s.keptCount+=items.size();
-			if(!items.isEmpty())
-				s.oldestKeptID=items.get(items.size()-1).id;
-			if(rawIDs.size()<pageSize){
-				// Server pagination end: the only condition under which the fill may
-				// stop for a reason other than the window or the cap.
-				s.end=End.SERVER_END;
-				s.serverEnded=true;
-			}else if(s.keptCount>=maxPosts){
-				s.end=End.CAP;
-				s.capTruncated=true;
-			}else if(s.pages>=requestCeiling){
-				// Coincides with the cap by construction: ceiling x pageSize = maxPosts.
-				s.end=End.CAP;
-				s.capTruncated=true;
-			}
-			return keep;
-		}
-
-		/** The fragment trimmed `data` to the cap; the kept-oldest cursor must follow the trim. */
-		static void noteCapTrim(State s, String trimmedOldestKeptID){
-			s.oldestKeptID=trimmedOldestKeptID;
-		}
-
-		/** Called once when the fill ends: the first extension re-reads from the oldest kept wrapper. */
-		static void prepareExtension(State s){
-			s.extensionCursor=s.oldestKeptID;
-		}
-
-		/**
-		 * Accounts for one extension page. An empty raw page is the server's own
-		 * pagination end; anything else advances the extension cursor to the page's
-		 * raw oldest so a page that filtering emptied can never repeat either.
-		 */
-		static void onExtensionPage(State s, List<String> rawIDs, List<PageItem> items){
-			if(rawIDs.isEmpty()){
-				s.serverEnded=true;
-				return;
-			}
-			s.extensionCursor=rawIDs.get(rawIDs.size()-1);
-			if(!items.isEmpty())
-				s.oldestKeptID=items.get(items.size()-1).id;
-		}
-
-		/**
-		 * R4 F5: only a fill that ran to a non-cap stop advanced the whole window the
-		 * reader asked about. A CAP-truncated fill leaves the marker where it was, so
-		 * the unseen remainder of the window is still inside the next catch-up.
-		 */
-		static boolean shouldAdvanceMarker(State s){
-			return s.end!=End.NONE && !s.capTruncated;
-		}
-
-		/** R4 F9: a marker from the future (clock skew, restored backup) is rejected; the window falls back to the 24h floor. */
-		static long windowStart(long now, long lastAt, long windowMs){
-			long floor=now-windowMs;
-			if(lastAt<=0 || lastAt>now || lastAt<=floor)
-				return floor;
-			return lastAt;
-		}
-
-		static boolean hasPreviousCatchUp(long now, long lastAt, long windowMs){
-			long floor=now-windowMs;
-			return lastAt>0 && lastAt<=now && lastAt>floor;
-		}
-
-		/** R4 F6: the footer states what Mammut fetched — scoped by the window when there is one, plain once extended. */
-		static FooterBody footerBody(boolean extended, End end, boolean hasPreviousCatchUp){
-			if(extended)
-				return FooterBody.EXTENDED;
-			if(end==End.CAP)
-				return FooterBody.CAP;
-			return hasPreviousCatchUp ? FooterBody.SINCE : FooterBody.WINDOW;
-		}
-
-		static final class FillProgress{
-			final int pagesFetched;
-			final int maxPages;
-			final int postsScanned;
-			final boolean determinate;
-
-			FillProgress(int pagesFetched, int maxPages, int postsScanned, boolean determinate){
-				this.pagesFetched=pagesFetched;
-				this.maxPages=maxPages;
-				this.postsScanned=postsScanned;
-				this.determinate=determinate;
-			}
-		}
-
-		/** Computes bounded incremental loading progress for both Catch Up and Top Links fills. */
-		static FillProgress progress(State s, int requestCeiling){
-			int ceiling=Math.max(1, requestCeiling);
-			int pages=Math.max(0, Math.min(s.pages, ceiling));
-			int posts=Math.max(0, s.keptCount);
-			boolean determinate=pages>0 && s.end==End.NONE;
-			return new FillProgress(pages, ceiling, posts, determinate);
-		}
-
-		/** R4 F10: a filtered-to-empty "Load older posts" is offered only while the server may still have something older. */
-		static boolean showFilteredEmptyLoadOlder(State s){
-			return !s.serverEnded;
 		}
 	}
 }

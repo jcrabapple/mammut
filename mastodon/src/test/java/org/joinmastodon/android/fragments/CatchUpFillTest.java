@@ -1,10 +1,9 @@
 package org.joinmastodon.android.fragments;
 
-import org.joinmastodon.android.fragments.CatchUpFragment.CatchUpFill;
-import org.joinmastodon.android.fragments.CatchUpFragment.CatchUpFill.End;
-import org.joinmastodon.android.fragments.CatchUpFragment.CatchUpFill.FooterBody;
-import org.joinmastodon.android.fragments.CatchUpFragment.CatchUpFill.PageItem;
-import org.joinmastodon.android.fragments.CatchUpFragment.CatchUpFill.State;
+import org.joinmastodon.android.fragments.CatchUpFill.End;
+import org.joinmastodon.android.fragments.CatchUpFill.FooterBody;
+import org.joinmastodon.android.fragments.CatchUpFill.PageItem;
+import org.joinmastodon.android.fragments.CatchUpFill.State;
 import org.joinmastodon.android.model.Status;
 import org.junit.Test;
 
