@@ -2,6 +2,7 @@ package org.joinmastodon.android.fragments;
 
 import android.app.Activity;
 import android.app.assist.AssistContent;
+import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.TypedArray;
 import android.graphics.Canvas;
@@ -723,12 +724,21 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		parent.getDecoratedBoundsWithMargins(child, tmpRect);
 		tmpRect.offset(0, Math.round(child.getTranslationY()));
 		float y=tmpRect.bottom;
-		int strokeWidth=V.dp(0.5f);
+		int strokeWidth=Math.max(1, Math.round(paint.getStrokeWidth()));
 		if(strokeWidth%2==1){
 			y-=0.5f;
 		}
 		paint.setAlpha(Math.round(255*child.getAlpha()));
 		c.drawLine(0, y, parent.getWidth(), y, paint);
+	}
+
+	private static float resolveTimelineDividerStrokeWidthPx(Context context){
+		TypedArray ta=context.obtainStyledAttributes(new int[]{R.attr.timelineDividerHeight});
+		try{
+			return ta.getDimension(0, V.dp(0.5f));
+		}finally{
+			ta.recycle();
+		}
 	}
 
 	protected boolean needDividerForExtraItem(View child, View bottomSibling, RecyclerView.ViewHolder holder, RecyclerView.ViewHolder siblingHolder){
@@ -1367,9 +1377,10 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 
 		{
 			// MAMMUT: port from upstream master — dividers can be turned off (surface = invisible)
-			dividerPaint.setColor(UiUtils.getThemeColor(getActivity(), GlobalUserPreferences.showDividers ? R.attr.colorM3OutlineVariant : R.attr.colorM3Surface));
+			boolean show=GlobalUserPreferences.showDividers;
+			dividerPaint.setColor(UiUtils.getThemeColor(getActivity(), show ? R.attr.colorTimelineDivider : R.attr.colorM3Surface));
 			dividerPaint.setStyle(Paint.Style.STROKE);
-			dividerPaint.setStrokeWidth(V.dp(0.5f));
+			dividerPaint.setStrokeWidth(show ? resolveTimelineDividerStrokeWidthPx(getActivity()) : V.dp(0.5f));
 		}
 
 		@Override

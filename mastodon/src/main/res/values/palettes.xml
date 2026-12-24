@@ -67,6 +67,8 @@
 		<item name="colorM3OnSurfaceVariant">?colorNeutral700</item>
 		<item name="colorM3Outline">?colorNeutral500</item>
 		<item name="colorM3OutlineVariant">?colorNeutral200</item>
+		<item name="colorTimelineDivider">?colorM3OutlineVariant</item>
+		<item name="timelineDividerHeight">0.5dp</item>
 		<item name="colorM3PressedOverlay">@color/white</item>
 		<item name="colorM3DarkOnSurface">?colorGray100</item>
 		<item name="colorM3PrimaryInverse">?colorPrimary200</item>
@@ -157,6 +159,8 @@
 		<item name="colorM3OnSurfaceVariant">?colorNeutral100</item>
 		<item name="colorM3Outline">?colorGray300</item>
 		<item name="colorM3OutlineVariant">?colorNeutral700</item>
+		<item name="colorTimelineDivider">?colorM3OutlineVariant</item>
+		<item name="timelineDividerHeight">0.5dp</item>
 		<item name="colorM3PressedOverlay">?colorPrimary200</item>
 
 		<item name="colorM3DisabledBackground">#1FE3E3E3</item>
@@ -588,6 +592,21 @@
 		<item name="colorNeutral50">@color/nord_gray_50</item>
 		<item name="colorNeutral25">@color/nord_gray_25</item>
 	</style>
+
+	<style name="ColorPalette.Nord.Dark" parent="">
+		<item name="colorM3OutlineVariant">@color/nord_dark_outline_variant</item>
+		<item name="colorTimelineDivider">@color/nord_dark_timeline_divider</item>
+		<item name="timelineDividerHeight">1dp</item>
+	</style>
+
+	<style name="ColorPalette.Nord.Dark.TrueBlack" parent="">
+		<item name="colorM3OutlineVariant">@color/nord_dark_true_black_outline_variant</item>
+		<item name="colorTimelineDivider">@color/nord_dark_true_black_timeline_divider</item>
+		<item name="timelineDividerHeight">1dp</item>
+	</style>
+
+	<style name="ColorPalette.Nord.AutoLightDark" parent=""/>
+	<style name="ColorPalette.Nord.AutoLightDark.TrueBlack" parent=""/>
 
 	<style name="ColorPalette.White">
 		<item name="colorPrimary25">@color/white_primary_25</item>

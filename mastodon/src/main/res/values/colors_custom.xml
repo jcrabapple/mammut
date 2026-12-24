@@ -420,6 +420,10 @@
 	<color name="nord_gray_50t">#EAEDF2</color>
 	<color name="nord_gray_50">#EAEDF2</color>
 	<color name="nord_gray_25">#f7f8fa</color>
+	<color name="nord_dark_outline_variant">#566278</color>
+	<color name="nord_dark_timeline_divider">#616E88</color>
+	<color name="nord_dark_true_black_outline_variant">#4C566A</color>
+	<color name="nord_dark_true_black_timeline_divider">#4C566A</color>
 
 	<color name="white_primary_25">#F5F5F5</color>
 	<color name="white_primary_50">#EAEAEA</color>

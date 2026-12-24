@@ -163,4 +163,6 @@
 	<attr name="colorNeutral700" format="color" />
 	<attr name="colorNeutral800" format="color" />
 	<attr name="colorNeutral900" format="color" />
+	<attr name="colorTimelineDivider" format="color"/>
+	<attr name="timelineDividerHeight" format="dimension"/>
 </resources>

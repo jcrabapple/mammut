@@ -3,4 +3,6 @@
 	<style name="ColorPalette.AutoLightDark" parent="ColorPalette.Dark" />
 	<style name="ColorPalette.AutoLightDark.TrueBlack" parent="ColorPalette.Dark.TrueBlack" />
 	<style name="ColorPalette.Material3.AutoLightDark" parent="ColorPalette.Material3.Dark"/>
+	<style name="ColorPalette.Nord.AutoLightDark" parent="ColorPalette.Nord.Dark"/>
+	<style name="ColorPalette.Nord.AutoLightDark.TrueBlack" parent="ColorPalette.Nord.Dark.TrueBlack"/>
 </resources>

@@ -26,7 +26,9 @@ public class ColorPalette {
             Map.entry(BROWN, new ColorPalette(R.style.ColorPalette_Brown)),
             Map.entry(RED, new ColorPalette(R.style.ColorPalette_Red)),
             Map.entry(YELLOW, new ColorPalette(R.style.ColorPalette_Yellow)),
-            Map.entry(NORD, new ColorPalette(R.style.ColorPalette_Nord)),
+            Map.entry(NORD, new ColorPalette(R.style.ColorPalette_Nord)
+                    .dark(R.style.ColorPalette_Nord_Dark, R.style.ColorPalette_Nord_AutoLightDark)
+                    .black(R.style.ColorPalette_Nord_Dark_TrueBlack, R.style.ColorPalette_Nord_AutoLightDark_TrueBlack)),
             Map.entry(WHITE, new ColorPalette(R.style.ColorPalette_White)),
             Map.entry(TOKYO_NIGHT, new ColorPalette(R.style.ColorPalette_TokyoNight)),
             Map.entry(MAMMUT, new ColorPalette(R.style.ColorPalette_Mammut))
@@ -51,7 +53,13 @@ public class ColorPalette {
 
     public ColorPalette light(@StyleRes int res) { light = res; return this; }
     public ColorPalette dark(@StyleRes int res, @StyleRes int auto) { dark = res; autoDark = auto; return this; }
-    public ColorPalette black(@StyleRes int res, @StyleRes int auto) { dark = res; autoBlack = auto; return this; }
+    public ColorPalette black(@StyleRes int res, @StyleRes int auto) { black = res; autoBlack = auto; return this; }
+
+    @StyleRes int getBase() { return base; }
+    @StyleRes int getDark() { return dark; }
+    @StyleRes int getAutoDark() { return autoDark; }
+    @StyleRes int getBlack() { return black; }
+    @StyleRes int getAutoBlack() { return autoBlack; }
 
 	public void apply(Context context) {
 		apply(context, GlobalUserPreferences.theme);
