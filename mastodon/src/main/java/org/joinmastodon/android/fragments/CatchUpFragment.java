@@ -155,6 +155,7 @@ public class CatchUpFragment extends StatusListFragment{
 		}
 		fillRunning=false;
 		extensionRunning=false;
+		dataLoading=false;
 		loadingStatus=null;
 		loadingProgress=null;
 		super.onDestroyView();
@@ -264,8 +265,8 @@ public class CatchUpFragment extends StatusListFragment{
 			page=new ArrayList<>(page.subList(0, keep));
 		if(!page.isEmpty())
 			ingest(page);
-		updateFillProgress();
 		if(fill.end==CatchUpFill.End.NONE){
+			updateFillProgress();
 			// R4 F4: the fill cursor is the RAW oldest of the last page, so a page
 			// that filtering emptied still advances — the same page can never repeat.
 			fetchPage(fill.networkCursor, false);

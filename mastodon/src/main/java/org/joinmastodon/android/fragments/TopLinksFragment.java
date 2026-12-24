@@ -180,6 +180,7 @@ public class TopLinksFragment extends StatusListFragment{
 		}
 		fillRunning=false;
 		extensionRunning=false;
+		dataLoading=false;
 		loadingStatus=null;
 		loadingProgress=null;
 		super.onDestroyView();
@@ -278,8 +279,8 @@ public class TopLinksFragment extends StatusListFragment{
 			page=new ArrayList<>(page.subList(0, keep));
 		if(!page.isEmpty())
 			ingest(page);
-		updateFillProgress();
 		if(fill.end==CatchUpFragment.CatchUpFill.End.NONE){
+			updateFillProgress();
 			updateScopeAndSummary();
 			fetchPage(fill.networkCursor, false);
 		}else{
