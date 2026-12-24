@@ -63,6 +63,7 @@ import org.parceler.Parcels;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -933,7 +934,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		relationships.put(id, rel);
 		if(rel!=null)
 			org.joinmastodon.android.api.FediScrobbleClient.recordRelationship(accountID, id, rel.following);
-		onRelationshipsLoaded();
+		onRelationshipsLoaded(id!=null ? Collections.singleton(id) : Collections.emptySet());
 	}
 
 	protected void loadRelationships(Set<String> ids){
@@ -951,11 +952,18 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 					.setCallback(new Callback<>(){
 						@Override
 						public void onSuccess(List<Relationship> result){
+							if(result==null || result.isEmpty()){
+								onRelationshipsLoaded(Collections.emptySet());
+								return;
+							}
+							HashSet<String> updatedIDs=new HashSet<>(result.size());
 							for(Relationship r:result){
 								relationships.put(r.id, r);
 								org.joinmastodon.android.api.FediScrobbleClient.recordRelationship(accountID, r.id, r.following);
+								if(r.id!=null)
+									updatedIDs.add(r.id);
 							}
-							onRelationshipsLoaded();
+							onRelationshipsLoaded(updatedIDs);
 						}
 
 						@Override
@@ -972,6 +980,10 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	}
 
 	protected void onRelationshipsLoaded(){}
+
+	protected void onRelationshipsLoaded(Set<String> updatedAccountIDs){
+		onRelationshipsLoaded();
+	}
 
 	@Nullable
 	protected <I extends StatusDisplayItem> I findItemOfType(String id, Class<I> type){

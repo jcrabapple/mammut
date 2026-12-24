@@ -76,6 +76,7 @@ import org.joinmastodon.android.ui.views.NewPostsButtonContainer;
 import org.joinmastodon.android.updater.GithubSelfUpdater;
 import org.joinmastodon.android.utils.ObjectIdComparator;
 import org.joinmastodon.android.utils.TimelineReasonResolver;
+import org.joinmastodon.android.utils.TimelineReasonUpdater;
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.parceler.Parcels;
 
@@ -84,11 +85,13 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import me.grishka.appkit.Nav;
@@ -139,6 +142,42 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 	private MastodonAPIRequest<List<Status>> markerFetchRequest;
 	private DonationCampaign currentDonationCampaign;
 	private BottomSheet donationSheet;
+	private final TimelineReasonUpdater.PendingUpdateBatch pendingReasonUpdates=new TimelineReasonUpdater.PendingUpdateBatch();
+	private final TimelineReasonUpdater.DisplayItemBridge<StatusDisplayItem> reasonDisplayItemBridge=new TimelineReasonUpdater.DisplayItemBridge<>(){
+		@Override
+		public String getParentID(@NonNull StatusDisplayItem item){
+			return item.parentID;
+		}
+
+		@Override
+		public boolean isFollowedHashtagLine(@NonNull StatusDisplayItem item){
+			return item instanceof ReblogOrReplyLineCustomStatusDisplayItem line && line.followedHashtagLine;
+		}
+
+		@Override
+		public String getFollowedHashtagKey(@NonNull StatusDisplayItem item){
+			return ((ReblogOrReplyLineCustomStatusDisplayItem) item).followedHashtagKey;
+		}
+
+		@Override
+		public StatusDisplayItem getExtra(@NonNull StatusDisplayItem followedHashtagLine){
+			return ((ReblogOrReplyLineCustomStatusDisplayItem) followedHashtagLine).extra;
+		}
+
+		@Override
+		public boolean canWrapAsExtra(@NonNull StatusDisplayItem item){
+			return item instanceof ReblogOrReplyLineCustomStatusDisplayItem;
+		}
+
+		@Override
+		public StatusDisplayItem buildFollowedHashtagLine(@NonNull String parentID, @NonNull List<String> matchedTags, @Nullable StatusDisplayItem extra){
+			ReblogOrReplyLineCustomStatusDisplayItem line=HomeTimelineFragment.this.buildFollowedHashtagLine(parentID, matchedTags);
+			if(line!=null && extra instanceof ReblogOrReplyLineCustomStatusDisplayItem existing){
+				line.extra=existing;
+			}
+			return line;
+		}
+	};
 
 	public HomeTimelineFragment(){
 		setLayout(R.layout.fragment_loader_hiding_toolbar);
@@ -720,7 +759,14 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 	}
 
 	@Override
+	public void onClearItems(){
+		pendingReasonUpdates.clear();
+		super.onClearItems();
+	}
+
+	@Override
 	public void onRefresh(){
+		pendingReasonUpdates.clear();
 		cancelPendingHomeMarkerRestore();
 		if(currentRequest!=null){
 			currentRequest.cancel();
@@ -756,13 +802,18 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 
 	@Override
 	protected void onRelationshipsLoaded(){
-		updateTimelineReasonIndicators();
+		updateTimelineReasonIndicators(null);
+	}
+
+	@Override
+	protected void onRelationshipsLoaded(Set<String> updatedAccountIDs){
+		updateTimelineReasonIndicators(updatedAccountIDs);
 	}
 
 	@Subscribe
 	public void onFollowedHashtagsUpdated(FollowedHashtagsUpdatedEvent ev){
 		if(accountID!=null && accountID.equals(ev.accountID))
-			updateTimelineReasonIndicators();
+			updateTimelineReasonIndicators(null);
 	}
 
 	@Subscribe
@@ -1015,59 +1066,51 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 		return item;
 	}
 
-	private void updateTimelineReasonIndicators(){
-		if(listMode!=ListMode.FOLLOWING || getActivity()==null || adapter==null || displayItems.isEmpty())
+	private void flushPendingTimelineReasonUpdates(){
+		if(!pendingReasonUpdates.hasPending())
 			return;
 		if(list!=null && list.isComputingLayout()){
-			list.post(this::updateTimelineReasonIndicators);
+			list.post(this::flushPendingTimelineReasonUpdates);
 			return;
 		}
-		int i=0;
-		while(i<displayItems.size()){
-			String parentID=displayItems.get(i).parentID;
-			int start=i;
-			while(i<displayItems.size() && Objects.equals(displayItems.get(i).parentID, parentID)){
-				i++;
+		Set<String> pending=pendingReasonUpdates.consumePending();
+		updateTimelineReasonIndicators(pending);
+	}
+
+	private void updateTimelineReasonIndicators(@Nullable Set<String> updatedAccountIDs){
+		if(listMode!=ListMode.FOLLOWING || getActivity()==null || adapter==null || displayItems.isEmpty() || accountID==null)
+			return;
+		if(updatedAccountIDs!=null && updatedAccountIDs.isEmpty() && !pendingReasonUpdates.hasPending())
+			return;
+		if(list!=null && list.isComputingLayout()){
+			if(pendingReasonUpdates.recordDeferred(updatedAccountIDs)){
+				list.post(this::flushPendingTimelineReasonUpdates);
 			}
-			Status s=getStatusByID(parentID);
-			if(s==null)
-				continue;
-			List<String> matchedTags=findFollowedHashtagsForPost(s);
-			String desiredKey=matchedTags.isEmpty() ? null : TimelineReasonResolver.formatFollowedHashtagsSummary(matchedTags);
-			StatusDisplayItem first=displayItems.get(start);
-			if(first instanceof ReblogOrReplyLineCustomStatusDisplayItem line && line.followedHashtagLine){
-				if(Objects.equals(line.followedHashtagKey, desiredKey))
-					continue;
-				if(desiredKey==null){
-					if(line.extra!=null){
-						displayItems.set(start, line.extra);
-						adapter.notifyItemChanged(start);
-					}else{
-						displayItems.remove(start);
-						adapter.notifyItemRemoved(start);
-						i--;
-					}
-				}else{
-					ReblogOrReplyLineCustomStatusDisplayItem replacement=buildFollowedHashtagLine(s.id, matchedTags);
-					if(replacement!=null){
-						replacement.extra=line.extra;
-						displayItems.set(start, replacement);
-						adapter.notifyItemChanged(start);
-					}
-				}
-			}else if(desiredKey!=null){
-				ReblogOrReplyLineCustomStatusDisplayItem hashtagLine=buildFollowedHashtagLine(s.id, matchedTags);
-				if(hashtagLine==null)
-					continue;
-				if(first instanceof ReblogOrReplyLineCustomStatusDisplayItem existing){
-					hashtagLine.extra=existing;
-					displayItems.set(start, hashtagLine);
-					adapter.notifyItemChanged(start);
-				}else{
-					displayItems.add(start, hashtagLine);
-					adapter.notifyItemInserted(start);
-					i++;
-				}
+			return;
+		}
+		if(pendingReasonUpdates.hasPending()){
+			pendingReasonUpdates.recordDeferred(updatedAccountIDs);
+			updatedAccountIDs=pendingReasonUpdates.consumePending();
+		}
+		if(updatedAccountIDs!=null && updatedAccountIDs.isEmpty())
+			return;
+		AccountSession session=AccountSessionManager.get(accountID);
+		String selfID=session.self.id;
+		Set<String> followedHashtags=session.getFollowedHashtags();
+		Map<String, Status> statusByID=TimelineReasonUpdater.indexStatuses(data, preloadedData);
+		List<TimelineReasonUpdater.AdapterOp> ops=TimelineReasonUpdater.reconcileDisplayItems(
+				displayItems,
+				statusByID,
+				selfID,
+				relationships,
+				followedHashtags,
+				updatedAccountIDs,
+				reasonDisplayItemBridge);
+		for(TimelineReasonUpdater.AdapterOp op:ops){
+			switch(op.type){
+				case CHANGED -> adapter.notifyItemChanged(op.position);
+				case INSERTED -> adapter.notifyItemInserted(op.position);
+				case REMOVED -> adapter.notifyItemRemoved(op.position);
 			}
 		}
 	}
