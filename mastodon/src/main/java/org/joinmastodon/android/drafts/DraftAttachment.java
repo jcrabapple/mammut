@@ -17,7 +17,7 @@ public class DraftAttachment{
 	/** Caption Track text; may be empty, never a metadata suggestion on restore */
 	@SerializedName("description")
 	public String description;
-	/** Focal point, "-1,-1" when unset */
+	/** Focal point in Mastodon "x,y" format; null (or legacy "-1,-1") when unset */
 	@SerializedName("focus")
-	public String focus="-1,-1";
+	public String focus;
 }

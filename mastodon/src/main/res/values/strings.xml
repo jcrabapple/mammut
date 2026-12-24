@@ -1480,4 +1480,8 @@
 <string name="search_help_keyword_rule">A filter without a word is rejected: cat has:media</string>
 	<string name="nav_notifications_marked_read">Notifications marked as read</string>
 	<string name="nav_notifications_mark_read_failed">Couldn’t mark notifications as read</string>
+	<string name="set_focal_point">Set focal point</string>
+	<string name="focal_point_picker_title">Set focal point</string>
+	<string name="focal_point_picker_hint">Tap or drag to choose what stays centered in timeline previews.</string>
+	<string name="focal_point_reset">Reset</string>
 </resources>

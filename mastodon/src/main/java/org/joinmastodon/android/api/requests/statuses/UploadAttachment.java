@@ -3,6 +3,8 @@ package org.joinmastodon.android.api.requests.statuses;
 import android.net.Uri;
 import android.text.TextUtils;
 
+import androidx.annotation.Nullable;
+
 import org.joinmastodon.android.api.FileRequestBody;
 import org.joinmastodon.android.api.MastodonAPIRequest;
 import org.joinmastodon.android.api.ProgressListener;
@@ -29,15 +31,22 @@ public class UploadAttachment extends MastodonAPIRequest<Attachment>{
 	private int maxImageSize;
 	private String description;
 	private String fileName;
+	@Nullable
+	private String focus;
 	private final Object bodyLock=new Object();
 	private ResizedImageRequestBody resizedBody;
 
 	public UploadAttachment(UploadStaging.StagedUpload staged, int maxImageSize, String description, String fileName){
+		this(staged, maxImageSize, description, fileName, null);
+	}
+
+	public UploadAttachment(UploadStaging.StagedUpload staged, int maxImageSize, String description, String fileName, @Nullable String focus){
 		super(HttpMethod.POST, "/media", Attachment.class);
 		this.staged=staged;
 		this.maxImageSize=maxImageSize;
 		this.description=description;
 		this.fileName=fileName;
+		this.focus=focus;
 	}
 
 	public UploadAttachment setProgressListener(ProgressListener progressListener){
@@ -94,6 +103,8 @@ public class UploadAttachment extends MastodonAPIRequest<Attachment>{
 				.addFormDataPart("file", fileName, fileBody);
 		if(!TextUtils.isEmpty(description))
 			builder.addFormDataPart("description", description);
+		if(!TextUtils.isEmpty(focus))
+			builder.addFormDataPart("focus", focus);
 		return builder.build();
 	}
 }

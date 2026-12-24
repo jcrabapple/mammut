@@ -13,7 +13,7 @@
 		android:visibility="gone"
 		android:background="?colorM3OnSurface"/>
 
-	<ImageView
+	<org.joinmastodon.android.ui.views.FocalPointImageView
 		android:id="@+id/thumb"
 		android:layout_width="match_parent"
 		android:layout_height="match_parent"
@@ -76,6 +76,21 @@
 		android:tint="?colorM3OnSurfaceVariant"
 		android:backgroundTint="?colorM3OnSurfaceVariant"
 		android:background="@drawable/bg_round_ripple"/>
+
+	<ImageButton
+		android:id="@+id/focal_point"
+		android:layout_width="48dp"
+		android:layout_height="48dp"
+		android:layout_toStartOf="@id/delete"
+		android:layout_alignParentBottom="true"
+		android:layout_marginEnd="8dp"
+		android:layout_marginBottom="8dp"
+		android:src="@drawable/ic_focal_point_24px"
+		android:contentDescription="@string/set_focal_point"
+		android:tint="?colorM3OnSurfaceVariant"
+		android:backgroundTint="?colorM3OnSurfaceVariant"
+		android:background="@drawable/bg_round_ripple"
+		android:visibility="gone"/>
 
 	<ProgressBar
 		android:id="@+id/progress"

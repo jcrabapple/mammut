@@ -20,6 +20,7 @@ import org.joinmastodon.android.ui.PhotoLayoutHelper;
 import org.joinmastodon.android.ui.displayitems.MediaGridStatusDisplayItem;
 import org.joinmastodon.android.ui.drawables.BlurhashCrossfadeDrawable;
 import org.joinmastodon.android.ui.drawables.PlayIconDrawable;
+import org.joinmastodon.android.ui.views.FocalPointImageView;
 import org.joinmastodon.android.ui.views.MediaGridLayout;
 
 import me.grishka.appkit.utils.V;
@@ -27,7 +28,7 @@ import me.grishka.appkit.utils.V;
 public class MediaAttachmentViewController{
 	public final View view;
 	public final MediaGridStatusDisplayItem.GridItemType type;
-	public final ImageView photo;
+	public final FocalPointImageView photo;
 	public final View altButton;
 	// MAMMUT: phase 2 port from upstream master
 	public final View noAltButton;
@@ -111,6 +112,7 @@ public class MediaAttachmentViewController{
 		crossfadeDrawable.setSize(attachment.getWidth(), attachment.getHeight());
 		crossfadeDrawable.setBlurhashDrawable(attachment.blurhashPlaceholder);
 		crossfadeDrawable.setCrossfadeAlpha(0f);
+		photo.setFocalPoint(attachment.meta!=null ? attachment.meta.focus : null);
 		photo.setImageDrawable(null);
 		photo.setImageDrawable(crossfadeDrawable);
 		photo.setContentDescription(TextUtils.isEmpty(attachment.description) ? context.getString(R.string.media_no_description) : attachment.description);
@@ -141,6 +143,7 @@ public class MediaAttachmentViewController{
 			photo.setImageDrawable(null);
 			photo.setImageDrawable(crossfadeDrawable);
 		}
+		photo.setFocalPoint(attachment!=null && attachment.meta!=null ? attachment.meta.focus : null);
 		if(failedOverlay!=null && failedOverlay.getVisibility()!=View.GONE){
 			V.setVisibilityAnimated(failedOverlay, View.GONE);
 		}
