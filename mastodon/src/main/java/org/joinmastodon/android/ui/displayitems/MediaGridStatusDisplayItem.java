@@ -356,6 +356,7 @@ public class MediaGridStatusDisplayItem extends StatusDisplayItem{
 		private void bindCaptionTrack(){
 			captions.removeAllViews();
 			if((item.forceInlineAlt || GlobalUserPreferences.showInlineAltText) && item.sensitiveRevealed){
+				final Status boundStatus=item.status;
 				int totalAttachments=item.attachments.size();
 				boolean showLabel=shouldShowCaptionIndexLabel(totalAttachments);
 				String labelPattern=showLabel ? activity.getString(R.string.sk_caption_attachment_label) : null;
@@ -384,7 +385,7 @@ public class MediaGridStatusDisplayItem extends StatusDisplayItem{
 					}
 					String attachmentID=att.id;
 					String description=att.description;
-					boolean expanded=attachmentID!=null && item.status.expandedInlineAltAttachments.contains(attachmentID);
+					boolean expanded=attachmentID!=null && boundStatus.expandedInlineAltAttachments.contains(attachmentID);
 					captionText.setText(description);
 					applyCaptionExpansion(captionText, toggle, expanded);
 					boolean truncated=isCaptionTruncated(captionText, description, 2);
@@ -395,30 +396,36 @@ public class MediaGridStatusDisplayItem extends StatusDisplayItem{
 						int oldWidth=oldRight-oldLeft;
 						if(newWidth<=0 || newWidth==oldWidth)
 							return;
-						boolean isExpanded=(attachmentID!=null && item.status.expandedInlineAltAttachments.contains(attachmentID))
-								|| captionText.getMaxLines()==Integer.MAX_VALUE;
-						boolean nowTruncated;
-						Layout textLayout=captionText.getLayout();
-						if(!isExpanded && textLayout!=null){
-							int lineCount=textLayout.getLineCount();
-							nowTruncated=lineCount>2 || (lineCount>0 && textLayout.getEllipsisCount(lineCount-1)>0);
-						}else{
-							nowTruncated=isCaptionTruncatedForViewWidth(captionText, description, 2, newWidth);
-						}
-						int targetVisibility=isExpanded || nowTruncated ? View.VISIBLE : View.GONE;
-						if(toggle.getVisibility()!=targetVisibility){
-							toggle.setVisibility(targetVisibility);
-							if(toggle.isInLayout())
-								toggle.post(toggle::requestLayout);
-						}
+						band.post(()->{
+							if(band.getParent()!=captions)
+								return;
+							int currentWidth=captionText.getWidth();
+							if(currentWidth<=0)
+								return;
+							boolean isExpanded=(attachmentID!=null && boundStatus.expandedInlineAltAttachments.contains(attachmentID))
+									|| captionText.getMaxLines()==Integer.MAX_VALUE;
+							boolean nowTruncated;
+							Layout textLayout=captionText.getLayout();
+							if(!isExpanded && textLayout!=null){
+								int lineCount=textLayout.getLineCount();
+								nowTruncated=lineCount>2 || (lineCount>0 && textLayout.getEllipsisCount(lineCount-1)>0);
+							}else{
+								nowTruncated=isCaptionTruncatedForViewWidth(captionText, description, 2, currentWidth);
+							}
+							int targetVisibility=isExpanded || nowTruncated ? View.VISIBLE : View.GONE;
+							if(toggle.getVisibility()!=targetVisibility)
+								toggle.setVisibility(targetVisibility);
+						});
 					});
 					toggle.setOnClickListener(v->{
-						boolean nowExpanded=attachmentID==null || !item.status.expandedInlineAltAttachments.contains(attachmentID);
+						boolean nowExpanded=attachmentID!=null
+								? !boundStatus.expandedInlineAltAttachments.contains(attachmentID)
+								: captionText.getMaxLines()!=Integer.MAX_VALUE;
 						if(attachmentID!=null){
 							if(nowExpanded)
-								item.status.expandedInlineAltAttachments.add(attachmentID);
+								boundStatus.expandedInlineAltAttachments.add(attachmentID);
 							else
-								item.status.expandedInlineAltAttachments.remove(attachmentID);
+								boundStatus.expandedInlineAltAttachments.remove(attachmentID);
 						}
 						applyCaptionExpansion(captionText, toggle, nowExpanded);
 						toggle.setVisibility(nowExpanded || isCaptionTruncated(captionText, description, 2) ? View.VISIBLE : View.GONE);
