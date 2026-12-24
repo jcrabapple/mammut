@@ -61,6 +61,9 @@ public class Status extends BaseModel implements DisplayItemsParent, Searchable 
 	public Account rebloggedBy;
 	// MAMMUT: phase 2 port from upstream master — client-side long-post collapse state
 	public transient boolean textExpanded, textExpandable;
+	private transient int textExpandableMeasuredWidth=-1;
+	private transient float textExpandableMeasuredTextSize;
+	private transient boolean textExpandableMeasuredTranslated;
 	public long favouritesCount;
 	public long repliesCount;
 	public long quotesCount;
@@ -227,6 +230,22 @@ public class Status extends BaseModel implements DisplayItemsParent, Searchable 
 
 	public Status getContentStatus(){
 		return reblog!=null ? reblog : this;
+	}
+
+	public boolean hasMeasuredTextExpandable(int widthPx, float textSizePx, boolean translated){
+		return widthPx>0
+				&& textExpandableMeasuredWidth==widthPx
+				&& Float.compare(textExpandableMeasuredTextSize, textSizePx)==0
+				&& textExpandableMeasuredTranslated==translated;
+	}
+
+	public void recordTextExpandableMeasurement(int widthPx, float textSizePx, boolean translated, boolean expandable){
+		if(widthPx<=0)
+			return;
+		textExpandable=expandable;
+		textExpandableMeasuredWidth=widthPx;
+		textExpandableMeasuredTextSize=textSizePx;
+		textExpandableMeasuredTranslated=translated;
 	}
 
 	public String getStrippedText(){
