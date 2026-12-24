@@ -28,6 +28,7 @@ import org.joinmastodon.android.api.requests.markers.SaveMarkers;
 import org.joinmastodon.android.api.requests.oauth.RevokeOauthToken;
 import org.joinmastodon.android.api.requests.tags.GetFollowedTags;
 import org.joinmastodon.android.events.FollowedHashtagsUpdatedEvent;
+import org.joinmastodon.android.events.HomeMarkerUpdatedEvent;
 import org.joinmastodon.android.events.NotificationsMarkerUpdatedEvent;
 import org.joinmastodon.android.model.Account;
 import org.joinmastodon.android.model.Application;
@@ -250,11 +251,12 @@ public class AccountSession{
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(TimelineMarkers result){
+						applyServerHomeMarker(result);
 						// MAMMUT: audit R3 F7 — always complete: a missing notifications marker
 						// (new account, pre-4.3 instance) or a failed request must fall back to
 						// the locally saved marker, then to the "0" sentinel, so the unread
 						// counter publishes a count instead of waiting forever
-						String serverId=result.notifications!=null ? result.notifications.lastReadId : null;
+						String serverId=result!=null && result.notifications!=null ? result.notifications.lastReadId : null;
 						String lastKnown=getLastKnownNotificationsMarker();
 						String id=MarkerResolution.resolve(serverId, lastKnown);
 						if(serverId!=null && !serverId.isEmpty() && lastKnown!=null && ObjectIdComparator.INSTANCE.compare(serverId, lastKnown)<0){
@@ -274,6 +276,35 @@ public class AccountSession{
 				.exec(getID());
 	}
 
+	public void reloadHomeMarker(Consumer<String> callback){
+		new GetMarkers()
+				.setCallback(new Callback<>(){
+					@Override
+					public void onSuccess(TimelineMarkers result){
+						String resolved=applyServerHomeMarker(result);
+						if(callback!=null)
+							callback.accept(resolved);
+					}
+
+					@Override
+					public void onError(ErrorResponse error){
+						if(callback!=null)
+							callback.accept(getLastKnownHomeMarker());
+					}
+				})
+				.exec(getID());
+	}
+
+	private String applyServerHomeMarker(TimelineMarkers result){
+		String serverId=result!=null && result.home!=null ? result.home.lastReadId : null;
+		String lastKnown=getLastKnownHomeMarker();
+		if(HomeMarkerResolution.isNewer(serverId, lastKnown)){
+			setHomeMarker(serverId);
+			return serverId;
+		}
+		return lastKnown;
+	}
+
 	/**
 	 * MAMMUT: audit R3 F7 — pure marker resolution: the server's last-read id wins,
 	 * a moved-back server marker is clamped to the locally known one, and an absent
@@ -290,6 +321,76 @@ public class AccountSession{
 			}
 			return lastKnown!=null ? lastKnown : "0";
 		}
+	}
+
+	public static class HomeMarkerResolution{
+		public enum Action{
+			NONE,
+			SCROLL_TO_INDEX,
+			FETCH_MARKER_WINDOW
+		}
+
+		public static final class Result{
+			public final Action action;
+			public final int targetIndex;
+			public final String markerId;
+
+			public Result(Action action, int targetIndex, String markerId){
+				this.action=action;
+				this.targetIndex=targetIndex;
+				this.markerId=markerId;
+			}
+		}
+
+		public static boolean isNewer(String candidateId, String currentId){
+			if(candidateId==null || candidateId.isEmpty())
+				return false;
+			if(currentId==null || currentId.isEmpty())
+				return true;
+			return ObjectIdComparator.INSTANCE.compare(candidateId, currentId)>0;
+		}
+
+		public static Result resolve(String serverMarkerId, String localTopPostId, List<String> loadedPostIds){
+			if(!isNewer(serverMarkerId, localTopPostId))
+				return new Result(Action.NONE, -1, serverMarkerId);
+			if(loadedPostIds==null || loadedPostIds.isEmpty())
+				return new Result(Action.FETCH_MARKER_WINDOW, -1, serverMarkerId);
+
+			String newestId=null;
+			for(String id:loadedPostIds){
+				if(id!=null && !id.isEmpty()){
+					newestId=id;
+					break;
+				}
+			}
+			if(newestId==null)
+				return new Result(Action.FETCH_MARKER_WINDOW, -1, serverMarkerId);
+
+			if(ObjectIdComparator.INSTANCE.compare(serverMarkerId, newestId)>0)
+				return new Result(Action.FETCH_MARKER_WINDOW, -1, serverMarkerId);
+
+			for(int i=0; i<loadedPostIds.size(); i++){
+				String id=loadedPostIds.get(i);
+				if(id==null || id.isEmpty())
+					continue;
+				int cmp=ObjectIdComparator.INSTANCE.compare(id, serverMarkerId);
+				if(cmp<=0)
+					return new Result(Action.SCROLL_TO_INDEX, i, serverMarkerId);
+			}
+
+			return new Result(Action.FETCH_MARKER_WINDOW, -1, serverMarkerId);
+		}
+	}
+
+	public String getLastKnownHomeMarker(){
+		return getRawLocalPreferences().getString("homeMarker", null);
+	}
+
+	public void setHomeMarker(String id){
+		if(!HomeMarkerResolution.isNewer(id, getLastKnownHomeMarker()))
+			return;
+		getRawLocalPreferences().edit().putString("homeMarker", id).apply();
+		E.post(new HomeMarkerUpdatedEvent(getID(), id));
 	}
 
 	public String getLastKnownNotificationsMarker(){

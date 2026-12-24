@@ -48,9 +48,11 @@ import org.joinmastodon.android.api.requests.markers.SaveMarkers;
 import org.joinmastodon.android.api.requests.timelines.GetHomeTimeline;
 import org.joinmastodon.android.api.requests.timelines.GetListTimeline;
 import org.joinmastodon.android.api.requests.timelines.GetPublicTimeline;
+import org.joinmastodon.android.api.session.AccountSession;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.events.DismissDonationCampaignBannerEvent;
 import org.joinmastodon.android.events.FollowedHashtagsUpdatedEvent;
+import org.joinmastodon.android.events.HomeMarkerUpdatedEvent;
 import org.joinmastodon.android.events.SelfUpdateStateChangedEvent;
 import org.joinmastodon.android.fragments.settings.SettingsMainFragment;
 import org.joinmastodon.android.model.CacheablePaginatedResponse;
@@ -72,6 +74,7 @@ import org.joinmastodon.android.ui.views.FixedAspectRatioImageView;
 import org.joinmastodon.android.ui.views.NestedRecyclerScrollView;
 import org.joinmastodon.android.ui.views.NewPostsButtonContainer;
 import org.joinmastodon.android.updater.GithubSelfUpdater;
+import org.joinmastodon.android.utils.ObjectIdComparator;
 import org.joinmastodon.android.utils.TimelineReasonResolver;
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.parceler.Parcels;
@@ -126,6 +129,12 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 
 	private String maxID;
 	private String lastSavedMarkerID;
+	private String pendingHomeMarker;
+	private String localMarkerReferenceID;
+	private String lastFetchedMarkerWindowID;
+	private boolean homeMarkerRestoreAllowed;
+	private boolean userScrolledManually;
+	private MastodonAPIRequest<List<Status>> markerFetchRequest;
 	private DonationCampaign currentDonationCampaign;
 	private BottomSheet donationSheet;
 
@@ -163,6 +172,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 
 	@Override
 	public void onDestroy(){
+		cancelPendingHomeMarkerRestore();
 		super.onDestroy();
 		E.unregister(this);
 	}
@@ -204,6 +214,8 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 		}, AccountSessionManager.get(accountID).canAccessLocalTimeline());
 		setHasOptionsMenu(true);
 		loadData();
+		if(listMode==ListMode.FOLLOWING)
+			requestHomeMarkerSync();
 		AccountSessionManager.get(accountID).getCacheController().getLists(new Callback<>(){
 			@Override
 			public void onSuccess(List<FollowList> result){
@@ -226,12 +238,16 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 							public void onSuccess(CacheablePaginatedResponse<List<Status>> result){
 								if(getActivity()==null || listMode!=ListMode.FOLLOWING)
 									return;
+								boolean wasRefreshing=refreshing;
 								if(refreshing)
 									list.scrollToPosition(0);
 								onDataLoaded(result.items, !result.items.isEmpty());
 								maxID=result.maxID;
-								if(result.isFromCache() && GlobalUserPreferences.loadNewPosts)
+								if(result.isFromCache() && GlobalUserPreferences.loadNewPosts){
 									loadNewPosts();
+								}else if(offset==0 && !wasRefreshing){
+									maybeRestoreHomeMarker();
+								}
 							}
 
 							@Override
@@ -300,6 +316,14 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			private HashSet<GapStatusDisplayItem> gaps=new HashSet<>();
 
 			@Override
+			public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState){
+				if(newState==RecyclerView.SCROLL_STATE_DRAGGING){
+					userScrolledManually=true;
+					cancelPendingHomeMarkerRestore();
+				}
+			}
+
+			@Override
 			public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy){
 				if(newPostsBtnShown && list.getChildAdapterPosition(list.getChildAt(0))<=getMainAdapterOffset()){
 					hideNewPostsButton();
@@ -352,6 +376,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 		}
 		if(currentDonationCampaign!=null)
 			showDonationBanner(currentDonationCampaign);
+		maybeRestoreHomeMarker();
 	}
 
 	@Override
@@ -411,15 +436,20 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 				loadNewPosts();
 			}
 		}
+		if(listMode==ListMode.FOLLOWING){
+			requestHomeMarkerSync();
+		}
 	}
 
 	@Override
 	protected void onHidden(){
 		super.onHidden();
+		cancelPendingHomeMarkerRestore();
 		if(!data.isEmpty() && listMode==ListMode.FOLLOWING){
-			String topPostID=displayItems.get(Math.max(0, list.getChildAdapterPosition(list.getChildAt(0))-getMainAdapterOffset())).parentID;
-			if(!topPostID.equals(lastSavedMarkerID)){
+			String topPostID=getCurrentTopPostID();
+			if(topPostID!=null && !topPostID.equals(lastSavedMarkerID)){
 				lastSavedMarkerID=topPostID;
+				AccountSessionManager.get(accountID).setHomeMarker(topPostID);
 				new SaveMarkers(topPostID, null)
 						.setCallback(new Callback<>(){
 							@Override
@@ -460,8 +490,12 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 					public void onSuccess(List<Status> result){
 						currentRequest=null;
 						dataLoading=false;
-						if(result.isEmpty() || getActivity()==null)
+						if(getActivity()==null)
 							return;
+						if(result.isEmpty()){
+							maybeRestoreHomeMarker();
+							return;
+						}
 						Status last=result.get(result.size()-1);
 						List<Status> toAdd;
 						if(!data.isEmpty() && last.id.equals(data.get(0).id)){ // This part intersects with the existing one
@@ -482,12 +516,14 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 							if(needCache)
 								AccountSessionManager.getInstance().getAccount(accountID).getCacheController().putHomeTimeline(new ArrayList<>(toAdd), false);
 						}
+						maybeRestoreHomeMarker();
 					}
 
 					@Override
 					public void onError(ErrorResponse error){
 						currentRequest=null;
 						dataLoading=false;
+						maybeRestoreHomeMarker();
 					}
 				});
 	}
@@ -683,6 +719,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 
 	@Override
 	public void onRefresh(){
+		cancelPendingHomeMarkerRestore();
 		if(currentRequest!=null){
 			currentRequest.cancel();
 			currentRequest=null;
@@ -724,6 +761,187 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 	public void onFollowedHashtagsUpdated(FollowedHashtagsUpdatedEvent ev){
 		if(accountID!=null && accountID.equals(ev.accountID))
 			updateTimelineReasonIndicators();
+	}
+
+	@Subscribe
+	public void onHomeMarkerUpdated(HomeMarkerUpdatedEvent ev){
+		if(accountID==null || !accountID.equals(ev.accountID) || listMode!=ListMode.FOLLOWING)
+			return;
+		if(!homeMarkerRestoreAllowed || userScrolledManually || ev.marker==null || ev.marker.isEmpty())
+			return;
+		if(AccountSession.HomeMarkerResolution.isNewer(ev.marker, pendingHomeMarker)){
+			pendingHomeMarker=ev.marker;
+		}
+		maybeRestoreHomeMarker();
+	}
+
+	private void requestHomeMarkerSync(){
+		if(listMode!=ListMode.FOLLOWING || accountID==null)
+			return;
+		userScrolledManually=false;
+		homeMarkerRestoreAllowed=true;
+		lastFetchedMarkerWindowID=null;
+		localMarkerReferenceID=captureLocalMarkerReference();
+		AccountSessionManager.get(accountID).reloadHomeMarker(marker->{
+			if(getActivity()==null || listMode!=ListMode.FOLLOWING || !homeMarkerRestoreAllowed || userScrolledManually)
+				return;
+			if(marker!=null && !marker.isEmpty() && AccountSession.HomeMarkerResolution.isNewer(marker, pendingHomeMarker)){
+				pendingHomeMarker=marker;
+			}
+			maybeRestoreHomeMarker();
+		});
+	}
+
+	private void cancelPendingHomeMarkerRestore(){
+		homeMarkerRestoreAllowed=false;
+		pendingHomeMarker=null;
+		lastFetchedMarkerWindowID=null;
+		if(markerFetchRequest!=null){
+			markerFetchRequest.cancel();
+			markerFetchRequest=null;
+		}
+	}
+
+	private String captureLocalMarkerReference(){
+		String topPostID=getCurrentTopPostID();
+		String lastKnown=AccountSessionManager.get(accountID).getLastKnownHomeMarker();
+		if(topPostID==null)
+			return lastKnown;
+		if(lastKnown==null)
+			return topPostID;
+		return ObjectIdComparator.INSTANCE.compare(topPostID, lastKnown)>=0 ? topPostID : lastKnown;
+	}
+
+	private String getCurrentTopPostID(){
+		if(list==null || displayItems.isEmpty() || list.getChildCount()==0)
+			return null;
+		View topChild=list.getChildAt(0);
+		if(topChild==null)
+			return null;
+		int adapterPos=list.getChildAdapterPosition(topChild);
+		if(adapterPos==RecyclerView.NO_POSITION)
+			return null;
+		int itemPos=Math.max(0, Math.min(displayItems.size()-1, adapterPos-getMainAdapterOffset()));
+		return displayItems.get(itemPos).parentID;
+	}
+
+	private int findDisplayItemIndexForStatus(String statusId){
+		if(statusId==null)
+			return -1;
+		for(int i=0; i<displayItems.size(); i++){
+			if(statusId.equals(displayItems.get(i).parentID))
+				return i;
+		}
+		return -1;
+	}
+
+	private void maybeRestoreHomeMarker(){
+		if(getActivity()==null || listMode!=ListMode.FOLLOWING || !homeMarkerRestoreAllowed || userScrolledManually || dataLoading || markerFetchRequest!=null)
+			return;
+		if(pendingHomeMarker==null || pendingHomeMarker.isEmpty())
+			return;
+		if(list==null || !(list.getLayoutManager() instanceof LinearLayoutManager llm))
+			return;
+		if(list.isComputingLayout()){
+			list.post(this::maybeRestoreHomeMarker);
+			return;
+		}
+		List<String> loadedPostIds=new ArrayList<>(data.size());
+		for(Status s:data){
+			loadedPostIds.add(s.id);
+		}
+		AccountSession.HomeMarkerResolution.Result resolution=AccountSession.HomeMarkerResolution.resolve(pendingHomeMarker, localMarkerReferenceID, loadedPostIds);
+		switch(resolution.action){
+			case NONE -> {
+				pendingHomeMarker=null;
+				homeMarkerRestoreAllowed=false;
+			}
+			case SCROLL_TO_INDEX -> {
+				int displayIndex=-1;
+				String targetPostId=null;
+				for(int i=resolution.targetIndex; i<data.size(); i++){
+					String candidateId=data.get(i).id;
+					int idx=findDisplayItemIndexForStatus(candidateId);
+					if(idx>=0){
+						displayIndex=idx;
+						targetPostId=candidateId;
+						break;
+					}
+				}
+				if(displayIndex>=0){
+					llm.scrollToPositionWithOffset(displayIndex+getMainAdapterOffset(), 0);
+					if(displayIndex==0 && newPostsBtnShown)
+						hideNewPostsButton();
+					localMarkerReferenceID=targetPostId;
+				}
+				pendingHomeMarker=null;
+				homeMarkerRestoreAllowed=false;
+			}
+			case FETCH_MARKER_WINDOW -> {
+				if(pendingHomeMarker.equals(lastFetchedMarkerWindowID)){
+					pendingHomeMarker=null;
+					homeMarkerRestoreAllowed=false;
+					return;
+				}
+				boolean newerThanCached=data.isEmpty() || ObjectIdComparator.INSTANCE.compare(pendingHomeMarker, data.get(0).id)>0;
+				if(!newerThanCached){
+					pendingHomeMarker=null;
+					homeMarkerRestoreAllowed=false;
+					return;
+				}
+				fetchHomeMarkerWindow(pendingHomeMarker);
+			}
+		}
+	}
+
+	private void fetchHomeMarkerWindow(String markerId){
+		lastFetchedMarkerWindowID=markerId;
+		markerFetchRequest=new GetHomeTimeline(null, null, 20, null)
+				.setCallback(new Callback<>(){
+					@Override
+					public void onSuccess(List<Status> result){
+						markerFetchRequest=null;
+						if(getActivity()==null || listMode!=ListMode.FOLLOWING || !homeMarkerRestoreAllowed || userScrolledManually)
+							return;
+						if(result==null || result.isEmpty()){
+							pendingHomeMarker=null;
+							homeMarkerRestoreAllowed=false;
+							return;
+						}
+						Set<String> existingPostIDs=data.stream().map(s->s.id).collect(Collectors.toSet());
+						boolean intersectsExisting=false;
+						for(Status s:result){
+							if(existingPostIDs.contains(s.id)){
+								intersectsExisting=true;
+								break;
+							}
+						}
+						List<Status> toAdd=new ArrayList<>();
+						for(Status s:result){
+							if(!existingPostIDs.contains(s.id))
+								toAdd.add(s);
+						}
+						if(!toAdd.isEmpty()){
+							if(!data.isEmpty() && !intersectsExisting){
+								toAdd.get(toAdd.size()-1).hasGapAfter=true;
+							}
+							AccountSessionManager.get(accountID).filterStatuses(toAdd, FilterContext.HOME);
+							if(!toAdd.isEmpty()){
+								prependItems(toAdd, true);
+								AccountSessionManager.getInstance().getAccount(accountID).getCacheController().putHomeTimeline(new ArrayList<>(toAdd), false);
+							}
+						}
+						maybeRestoreHomeMarker();
+					}
+
+					@Override
+					public void onError(ErrorResponse error){
+						markerFetchRequest=null;
+						pendingHomeMarker=null;
+						homeMarkerRestoreAllowed=false;
+					}
+				})
+				.exec(accountID);
 	}
 
 	private List<String> findFollowedHashtagsForPost(Status s){
@@ -925,6 +1143,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 	}
 
 	private void onNewPostsBtnClick(View v){
+		cancelPendingHomeMarkerRestore();
 		if(newPostsBtnShown){
 			hideNewPostsButton();
 			smoothScrollRecyclerViewToTop(list);
@@ -947,6 +1166,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 
 	@Override
 	public void onDestroyView(){
+		cancelPendingHomeMarkerRestore();
 		super.onDestroyView();
 		donationBanner=null;
 		donationBannerDismissing=false;
@@ -993,6 +1213,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 
 	@Override
 	public void reload(){
+		cancelPendingHomeMarkerRestore();
 		if(currentRequest!=null){
 			currentRequest.cancel();
 			currentRequest=null;
@@ -1037,6 +1258,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 
 	@Override
 	public void scrollToTop(){
+		cancelPendingHomeMarkerRestore();
 		if(list.getChildCount()==0)
 			return;
 		scrollWrapper.smoothScrollTo(0, 0);
