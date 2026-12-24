@@ -5,7 +5,6 @@ import android.content.ClipData;
 import android.content.Intent;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.widget.Toast;
@@ -15,6 +14,7 @@ import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.fragments.ComposeFragment;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.utils.UiUtils;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -68,14 +68,14 @@ public class ExternalShareActivity extends FragmentStackActivity{
 		}
 		List<Uri> mediaUris;
 		if(Intent.ACTION_SEND.equals(intent.getAction())){
-			Uri singleUri=getStreamExtra(intent);
+			Uri singleUri=BundleIntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri.class);
 			mediaUris=singleUri!=null ? Collections.singletonList(singleUri) : null;
 		}else if(Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())){
 			// R1 F4/S1.1: EXTRA_STREAM is the primary multi-share channel —
 			// many senders populate only it and leave ClipData empty. It
 			// wins when both are present; ClipData is the fallback, not a
 			// merge.
-			mediaUris=ShareBoundary.preferExtraStream(getStreamExtras(intent), getClipDataUris(intent));
+			mediaUris=ShareBoundary.preferExtraStream(BundleIntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri.class), getClipDataUris(intent));
 		}else{
 			Toast.makeText(this, "Unexpected intent action: "+intent.getAction(), Toast.LENGTH_SHORT).show();
 			finish();
@@ -95,22 +95,6 @@ public class ExternalShareActivity extends FragmentStackActivity{
 		Fragment fragment=new ComposeFragment();
 		fragment.setArguments(args);
 		showFragmentClearingBackStack(fragment);
-	}
-
-	private static Uri getStreamExtra(Intent intent){
-		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.TIRAMISU)
-			return intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class);
-		@SuppressWarnings("deprecation")
-		Uri uri=intent.getParcelableExtra(Intent.EXTRA_STREAM);
-		return uri;
-	}
-
-	private static List<Uri> getStreamExtras(Intent intent){
-		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.TIRAMISU)
-			return intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri.class);
-		@SuppressWarnings("deprecation")
-		ArrayList<Uri> uris=intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
-		return uris;
 	}
 
 	private static List<Uri> getClipDataUris(Intent intent){

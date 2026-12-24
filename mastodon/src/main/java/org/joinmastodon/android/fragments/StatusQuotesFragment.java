@@ -2,6 +2,7 @@ package org.joinmastodon.android.fragments;
 
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcelable;
 
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.requests.statuses.GetStatusQuotes;
@@ -9,6 +10,7 @@ import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.model.FilterContext;
 import org.joinmastodon.android.model.HeaderPaginationList;
 import org.joinmastodon.android.model.Status;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import me.grishka.appkit.api.SimpleCallback;
@@ -19,7 +21,7 @@ public class StatusQuotesFragment extends StatusListFragment{
 	@Override
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
-		status=Parcels.unwrap(getArguments().getParcelable("status"));
+		status=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "status", Parcelable.class));
 		setTitle(getResources().getQuantityString(R.plurals.x_quotes, (int)status.quotesCount, status.quotesCount));
 		loadData();
 	}

@@ -2,6 +2,7 @@ package org.joinmastodon.android.fragments;
 
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcelable;
 
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.requests.accounts.GetAccountStatuses;
@@ -9,6 +10,7 @@ import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.model.Account;
 import org.joinmastodon.android.model.FilterContext;
 import org.joinmastodon.android.model.Status;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.util.List;
@@ -21,7 +23,7 @@ public class PinnedPostsListFragment extends StatusListFragment{
 	@Override
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
-		account=Parcels.unwrap(getArguments().getParcelable("profileAccount"));
+		account=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "profileAccount", Parcelable.class));
 		setTitle(R.string.posts);
 		loadData();
 	}

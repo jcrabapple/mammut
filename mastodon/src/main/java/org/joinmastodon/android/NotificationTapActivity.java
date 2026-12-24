@@ -3,9 +3,11 @@ package org.joinmastodon.android;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.util.Log;
 
 import org.joinmastodon.android.model.Notification;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import androidx.annotation.Nullable;
@@ -44,7 +46,7 @@ public class NotificationTapActivity extends Activity{
 			Notification notification=null;
 			if(src.hasExtra("notification")){
 				try{
-					notification=Parcels.unwrap(src.getParcelableExtra("notification"));
+					notification=Parcels.unwrap(BundleIntentCompat.getParcelableExtra(src, "notification", Parcelable.class));
 				}catch(RuntimeException x){
 					Log.w(TAG, "Ignoring unreadable notification parcel", x);
 				}

@@ -2,6 +2,7 @@ package org.joinmastodon.android.fragments;
 
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcelable;
 
 import org.joinmastodon.android.api.requests.accounts.GetAccountStatuses;
 import org.joinmastodon.android.api.session.AccountSessionManager;
@@ -9,6 +10,7 @@ import org.joinmastodon.android.model.Account;
 import org.joinmastodon.android.model.FilterContext;
 import org.joinmastodon.android.model.Hashtag;
 import org.joinmastodon.android.model.Status;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.util.List;
@@ -24,8 +26,8 @@ public class HashtagFeaturedTimelineFragment extends StatusListFragment{
 	@Override
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
-		targetAccount=Parcels.unwrap(getArguments().getParcelable("targetAccount"));
-		hashtag=Parcels.unwrap(getArguments().getParcelable("hashtag"));
+		targetAccount=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "targetAccount", Parcelable.class));
+		hashtag=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "hashtag", Parcelable.class));
 		setTitle("#"+hashtag.name);
 		loadData();
 	}

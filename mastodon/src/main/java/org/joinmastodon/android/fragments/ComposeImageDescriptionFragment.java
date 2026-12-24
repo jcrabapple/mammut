@@ -33,6 +33,7 @@ import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.photoviewer.PhotoViewer;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.FixedAspectRatioImageView;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 
 import java.util.Collections;
 
@@ -88,7 +89,7 @@ public class ComposeImageDescriptionFragment extends MastodonToolbarFragment{
 			image.setAspectRatio(Math.max(1f, (float)width/height));
 		}
 		image.setOnClickListener(v->openPhotoViewer());
-		Uri uri=getArguments().getParcelable("uri");
+		Uri uri=BundleIntentCompat.getParcelable(getArguments(), "uri", Uri.class);
 		Attachment.Type type=Attachment.Type.valueOf(getArguments().getString("attachmentType"));
 		if(type==Attachment.Type.IMAGE)
 			ViewImageLoader.load(image, null, new UrlImageLoaderRequest(uri, 1000, 1000));
@@ -188,7 +189,7 @@ public class ComposeImageDescriptionFragment extends MastodonToolbarFragment{
 		Activity activity=getActivity();
 		if(activity==null || generatingAltText)
 			return;
-		Uri uri=getArguments().getParcelable("uri");
+		Uri uri=BundleIntentCompat.getParcelable(getArguments(), "uri", Uri.class);
 		String remoteUrl=uri!=null && ("https".equalsIgnoreCase(uri.getScheme())) ? uri.toString() : null;
 		Uri localUri=remoteUrl==null ? uri : null;
 		generatingAltText=true;
@@ -292,7 +293,7 @@ public class ComposeImageDescriptionFragment extends MastodonToolbarFragment{
 		fakeAttachment.type=Attachment.Type.valueOf(getArguments().getString("attachmentType"));
 		int width=getArguments().getInt("width", 0);
 		int height=getArguments().getInt("height", 0);
-		Uri uri=getArguments().getParcelable("uri");
+		Uri uri=BundleIntentCompat.getParcelable(getArguments(), "uri", Uri.class);
 		fakeAttachment.url=uri.toString();
 		fakeAttachment.meta=new Attachment.Metadata();
 		fakeAttachment.meta.width=width;

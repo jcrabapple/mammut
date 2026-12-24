@@ -1,6 +1,7 @@
 package org.joinmastodon.android.fragments.report;
 
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.view.View;
 
 import com.squareup.otto.Subscribe;
@@ -9,6 +10,7 @@ import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.events.FinishReportFragmentsEvent;
 import org.joinmastodon.android.model.Instance;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import me.grishka.appkit.Nav;
@@ -38,7 +40,7 @@ public class ReportRuleChoiceFragment extends BaseReportChoiceFragment{
 		args.putParcelable("reportAccount", Parcels.wrap(reportAccount));
 		args.putString("reason", getArguments().getString("reason"));
 		args.putStringArrayList("ruleIDs", selectedIDs);
-		args.putParcelable("relationship", getArguments().getParcelable("relationship"));
+		args.putParcelable("relationship", BundleIntentCompat.getParcelable(getArguments(), "relationship", Parcelable.class));
 		Nav.go(getActivity(), ReportAddPostsChoiceFragment.class, args);
 	}
 

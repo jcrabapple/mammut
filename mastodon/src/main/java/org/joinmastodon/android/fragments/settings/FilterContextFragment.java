@@ -6,6 +6,7 @@ import org.joinmastodon.android.R;
 import org.joinmastodon.android.model.FilterContext;
 import org.joinmastodon.android.model.viewmodel.CheckableListItem;
 import org.joinmastodon.android.model.viewmodel.ListItem;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 
 import java.util.Arrays;
 import java.util.EnumSet;
@@ -18,7 +19,7 @@ public class FilterContextFragment extends BaseSettingsFragment<FilterContext>{
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
 		setTitle(R.string.settings_filter_context);
-		context=(EnumSet<FilterContext>) getArguments().getSerializable("context");
+		context=BundleIntentCompat.getEnumSet(getArguments(), "context", FilterContext.class);
 		onDataLoaded(Arrays.stream(FilterContext.values()).map(c->{
 			CheckableListItem<FilterContext> item=new CheckableListItem<>(c.getDisplayNameRes(), 0, CheckableListItem.Style.CHECKBOX, context.contains(c), this::toggleCheckableItem);
 			item.parentObject=c;

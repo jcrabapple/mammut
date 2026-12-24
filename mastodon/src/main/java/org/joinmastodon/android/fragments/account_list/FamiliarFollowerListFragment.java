@@ -2,12 +2,14 @@ package org.joinmastodon.android.fragments.account_list;
 
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcelable;
 
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.requests.accounts.GetAccountFamiliarFollowers;
 import org.joinmastodon.android.model.Account;
 import org.joinmastodon.android.model.FamiliarFollowers;
 import org.joinmastodon.android.model.viewmodel.AccountViewModel;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.util.List;
@@ -22,7 +24,7 @@ public class FamiliarFollowerListFragment extends BaseAccountListFragment{
 	@Override
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
-		account=Parcels.unwrap(getArguments().getParcelable("targetAccount"));
+		account=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "targetAccount", Parcelable.class));
 		setTitle("@"+account.acct);
 		int count=getArguments().getInt("count");
 		setSubtitle(getResources().getQuantityString(R.plurals.x_followers_you_know, count, count));

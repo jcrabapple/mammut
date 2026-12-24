@@ -31,6 +31,7 @@ import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.os.Environment;
 import android.os.SystemClock;
 import android.provider.MediaStore;
@@ -77,6 +78,7 @@ import org.joinmastodon.android.ui.drawables.FancyQrCodeDrawable;
 import org.joinmastodon.android.ui.drawables.RadialParticleSystemDrawable;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.FixedAspectRatioFrameLayout;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.io.File;
@@ -125,7 +127,7 @@ public class ProfileQrCodeFragment extends AppKitFragment{
 		setStyle(STYLE_NO_FRAME, 0);
 		setHasOptionsMenu(true);
 		accountID=getArguments().getString("account");
-		account=Parcels.unwrap(getArguments().getParcelable("targetAccount"));
+		account=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "targetAccount", Parcelable.class));
 		setCancelable(false);
 		scannerIntent=BarcodeScanner.createIntent(Barcode.FORMAT_QR_CODE, false, true);
 	}

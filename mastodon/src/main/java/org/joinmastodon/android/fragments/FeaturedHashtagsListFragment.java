@@ -4,6 +4,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.view.View;
 
 import org.joinmastodon.android.R;
@@ -13,6 +14,7 @@ import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.ui.displayitems.HashtagStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.StatusDisplayItem;
 import org.joinmastodon.android.ui.utils.UiUtils;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.util.Collections;
@@ -30,8 +32,8 @@ public class FeaturedHashtagsListFragment extends BaseStatusListFragment<Hashtag
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
 		accountID=getArguments().getString("account");
-		account=Parcels.unwrap(getArguments().getParcelable("profileAccount"));
-		onDataLoaded(getArguments().getParcelableArrayList("hashtags").stream().map(p->(Hashtag)Parcels.unwrap(p)).collect(Collectors.toList()), false);
+		account=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "profileAccount", Parcelable.class));
+		onDataLoaded(BundleIntentCompat.getParcelableArrayList(getArguments(), "hashtags", Parcelable.class).stream().map(p->(Hashtag)Parcels.unwrap(p)).collect(Collectors.toList()), false);
 		setTitle(R.string.hashtags);
 	}
 

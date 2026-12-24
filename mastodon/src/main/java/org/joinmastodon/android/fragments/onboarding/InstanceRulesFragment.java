@@ -2,6 +2,7 @@ package org.joinmastodon.android.fragments.onboarding;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.text.Html;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -15,6 +16,7 @@ import org.joinmastodon.android.model.Instance;
 import org.joinmastodon.android.ui.adapters.InstanceRulesAdapter;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.utils.ElevationOnScrollListener;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -45,7 +47,7 @@ public class InstanceRulesFragment extends ToolbarFragment{
 	public void onAttach(Activity activity){
 		super.onAttach(activity);
 		setNavigationBarColor(UiUtils.getThemeColor(activity, R.attr.colorM3Surface));
-		instance=Parcels.unwrap(getArguments().getParcelable("instance"));
+		instance=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "instance", Parcelable.class));
 		setTitle(R.string.instance_rules_title);
 	}
 

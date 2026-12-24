@@ -16,6 +16,7 @@ import android.graphics.drawable.LayerDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.Spanned;
@@ -103,6 +104,7 @@ import org.joinmastodon.android.ui.sheets.ComposerVisibilitySheet;
 import org.joinmastodon.android.ui.sheets.ListItemsSheet;
 import org.joinmastodon.android.ui.text.ComposeAutocompleteSpan;
 import org.joinmastodon.android.ui.text.ComposeHashtagOrMentionSpan;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.joinmastodon.android.ui.text.HtmlParser;
 import org.joinmastodon.android.ui.text.LengthLimitHighlighter;
 import org.joinmastodon.android.ui.text.MammutTypeface;
@@ -323,7 +325,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		AccountSessionManager asm=AccountSessionManager.getInstance();
 		instance=asm.getInstanceInfo(instanceDomain);
 		if(getArguments().containsKey("editStatus")){
-			editingStatus=Parcels.unwrap(getArguments().getParcelable("editStatus"));
+			editingStatus=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "editStatus", Parcelable.class));
 		}
 		if(instance==null){
 			Nav.finish(this);
@@ -349,7 +351,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			threadAnchorId=savedInstanceState.getString("threadAnchorId");
 			// R1 F6: the quote policy chosen for this composition, like the
 			// visibility block below, wins over account defaults.
-			StatusQuotePolicy savedQuotePolicy=(StatusQuotePolicy)savedInstanceState.getSerializable("quotePolicy");
+			StatusQuotePolicy savedQuotePolicy=BundleIntentCompat.getSerializable(savedInstanceState, "quotePolicy", StatusQuotePolicy.class);
 			if(savedQuotePolicy!=null)
 				statusQuotePolicy=savedQuotePolicy;
 		}else if(getArguments().containsKey("draftId")){
@@ -383,10 +385,10 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 
 		setTitle(editingStatus==null ? R.string.new_post : R.string.edit_post);
 		if(savedInstanceState!=null)
-			postLang=Parcels.unwrap(savedInstanceState.getParcelable("postLang"));
+			postLang=Parcels.unwrap(BundleIntentCompat.getParcelable(savedInstanceState, "postLang", Parcelable.class));
 
 		if(getArguments().containsKey("quote"))
-			quotedStatus=Parcels.unwrap(getArguments().getParcelable("quote"));
+			quotedStatus=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "quote", Parcelable.class));
 	}
 
 	@Override
@@ -1064,7 +1066,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 					ignoreSelectionChanges=false;
 					initialText=prefilledText;
 				}
-				ArrayList<Uri> mediaUris=getArguments().getParcelableArrayList("mediaAttachments");
+				ArrayList<Uri> mediaUris=BundleIntentCompat.getParcelableArrayList(getArguments(), "mediaAttachments", Uri.class);
 				if(draftToRestore==null && mediaUris!=null && !mediaUris.isEmpty()){
 					for(Uri uri:mediaUris){
 						mediaViewController.addMediaAttachment(uri, null);
@@ -2208,7 +2210,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			for(ThreadSegment ts:extraSegments)
 				ts.mediaController.setAltTextByID(attID, text);
 		}else if(reqCode==AUTOCOMPLETE_ACCOUNT_RESULT && success){
-			Account acc=Parcels.unwrap(result.getParcelable("selectedAccount"));
+			Account acc=Parcels.unwrap(BundleIntentCompat.getParcelable(result, "selectedAccount", Parcelable.class));
 			if(currentAutocompleteSpan==null)
 				return;
 			Editable e=mainEditText.getText();
@@ -2457,7 +2459,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 
 	private void loadDefaultStatusVisibility(Bundle savedInstanceState){
 		if(getArguments().containsKey("replyTo")){
-			replyTo=Parcels.unwrap(getArguments().getParcelable("replyTo"));
+			replyTo=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "replyTo", Parcelable.class));
 			statusVisibility=replyTo.visibility;
 			// MAMMUT: port from upstream master — optionally relax public replies to unlisted
 			if(statusVisibility==StatusPrivacy.PUBLIC && GlobalUserPreferences.defaultToUnlistedReplies)
@@ -2466,7 +2468,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 
 		// A saved privacy setting from a previous compose session wins over the reply visibility
 		if(savedInstanceState!=null){
-			statusVisibility=(StatusPrivacy) savedInstanceState.getSerializable("visibility");
+			statusVisibility=BundleIntentCompat.getSerializable(savedInstanceState, "visibility", StatusPrivacy.class);
 		}
 
 		Preferences prevPrefs=AccountSessionManager.getInstance().getAccount(accountID).preferences;
@@ -2499,12 +2501,12 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		// A saved privacy/quote setting from a previous compose session wins over account defaults
 		if(savedInstanceState!=null){
 			if(!userChangedVisibility && !restoredDraftVisibility){
-				StatusPrivacy savedVis=(StatusPrivacy) savedInstanceState.getSerializable("visibility");
+				StatusPrivacy savedVis=BundleIntentCompat.getSerializable(savedInstanceState, "visibility", StatusPrivacy.class);
 				if(savedVis!=null)
 					statusVisibility=savedVis;
 			}
 			if(!userChangedQuotePolicy && !restoredDraftQuotePolicy){
-				StatusQuotePolicy savedQuotePolicy=(StatusQuotePolicy)savedInstanceState.getSerializable("quotePolicy");
+				StatusQuotePolicy savedQuotePolicy=BundleIntentCompat.getSerializable(savedInstanceState, "quotePolicy", StatusQuotePolicy.class);
 				if(savedQuotePolicy!=null)
 					statusQuotePolicy=savedQuotePolicy;
 			}

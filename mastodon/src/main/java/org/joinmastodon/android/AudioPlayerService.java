@@ -23,11 +23,13 @@ import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.Parcelable;
 import android.util.Log;
 
 import org.joinmastodon.android.model.Attachment;
 import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.ui.text.HtmlParser;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.parceler.Parcels;
 
@@ -146,8 +148,8 @@ public class AudioPlayerService extends Service{
 			stopSelf();
 			return START_NOT_STICKY;
 		}
-		status=Parcels.unwrap(intent.getParcelableExtra("status"));
-		attachment=Parcels.unwrap(intent.getParcelableExtra("attachment"));
+		status=Parcels.unwrap(BundleIntentCompat.getParcelableExtra(intent, "status", Parcelable.class));
+		attachment=Parcels.unwrap(BundleIntentCompat.getParcelableExtra(intent, "attachment", Parcelable.class));
 		if(status==null || status.account==null || attachment==null || attachment.url==null){
 			stopSelf();
 			return START_NOT_STICKY;

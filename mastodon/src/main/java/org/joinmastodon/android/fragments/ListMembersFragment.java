@@ -3,6 +3,7 @@ package org.joinmastodon.android.fragments;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.view.ActionMode;
 import android.view.LayoutInflater;
 import android.view.Menu;
@@ -34,6 +35,7 @@ import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.utils.ActionModeHelper;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.viewholders.AccountViewHolder;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.util.Collection;
@@ -73,7 +75,7 @@ public class ListMembersFragment extends PaginatedAccountListFragment implements
 	@Override
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
-		followList=Parcels.unwrap(getArguments().getParcelable("list"));
+		followList=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "list", Parcelable.class));
 		setTitle(R.string.list_members);
 		setHasOptionsMenu(true);
 		E.register(this);

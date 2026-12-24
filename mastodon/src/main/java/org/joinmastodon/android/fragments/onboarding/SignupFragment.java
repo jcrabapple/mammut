@@ -4,6 +4,7 @@ import android.app.AlertDialog;
 import android.app.ProgressDialog;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.os.LocaleList;
 import android.text.Editable;
 import android.text.SpannableStringBuilder;
@@ -44,6 +45,7 @@ import org.jsoup.nodes.Element;
 import org.jsoup.nodes.Node;
 import org.jsoup.nodes.TextNode;
 import org.jsoup.select.NodeVisitor;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.time.Instant;
@@ -98,7 +100,7 @@ public class SignupFragment extends ToolbarFragment{
 	public void onCreate(Bundle savedInstanceState){
 		super.onCreate(savedInstanceState);
 		setRetainInstance(true);
-		instance=Parcels.unwrap(getArguments().getParcelable("instance"));
+		instance=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "instance", Parcelable.class));
 		createAppAndGetToken();
 		setTitle(R.string.signup_title);
 		serverSupportedTimezones=Arrays.stream(getResources().getStringArray(R.array.server_supported_timezones)).collect(Collectors.toSet());

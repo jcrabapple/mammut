@@ -21,6 +21,7 @@ import android.graphics.drawable.LayerDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.text.InputType;
 import android.text.Spannable;
 import android.text.SpannableString;
@@ -97,6 +98,7 @@ import org.joinmastodon.android.ui.views.ProgressBarButton;
 import org.joinmastodon.android.utils.ElevationOnScrollListener;
 import org.joinmastodon.android.fragments.account_list.MutedAccountsListFragment;
 import org.joinmastodon.android.fragments.account_list.BlockedAccountsListFragment;
+import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
 import java.time.LocalDateTime;
@@ -205,7 +207,7 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 
 		accountID=getArguments().getString("account");
 		if(getArguments().containsKey("profileAccount")){
-			account=Parcels.unwrap(getArguments().getParcelable("profileAccount"));
+			account=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "profileAccount", Parcelable.class));
 			profileAccountID=account.id;
 			isOwnProfile=AccountSessionManager.getInstance().isSelf(accountID, account);
 			loaded=true;
