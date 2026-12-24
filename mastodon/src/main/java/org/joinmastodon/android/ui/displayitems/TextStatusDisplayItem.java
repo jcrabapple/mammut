@@ -76,6 +76,12 @@ public class TextStatusDisplayItem extends StatusDisplayItem{
 		return status.translationState==Status.TranslationState.SHOWN ? translationEmojiHelper : emojiHelper;
 	}
 
+	public static boolean shouldMeasureTextExpandable(Status contentStatus, int parentWidth, int measureWidth, float textSizePx, boolean translated){
+		if(parentWidth<=0)
+			return !contentStatus.hasRecordedTextExpandableMeasurement();
+		return !contentStatus.hasMeasuredTextExpandable(measureWidth, textSizePx, translated);
+	}
+
 	public static class Holder extends StatusDisplayItem.Holder<TextStatusDisplayItem> implements ImageLoaderViewHolder{
 		private final LinkedTextView text;
 		private final ViewStub translationFooterStub;
@@ -138,15 +144,23 @@ public class TextStatusDisplayItem extends StatusDisplayItem{
 			// incredibly ugly workaround for https://github.com/sk22/megalodon/issues/520
 			// attempts to use OnPreDrawListener, OnGlobalLayoutListener and .post have failed -
 			// the view didn't want to reliably update after calling .setVisibility etc :(
-			if(!contentStatus.textExpandable){
-				int width=parent.getWidth()!=0 ? parent.getWidth() : item.fullWidth ? 4096 : 3072;
+			if(!TextUtils.isEmpty(contentStatus.spoilerText)){
+				item.callbacks.onEnableExpandable(Holder.this, false);
+			}else{
+				int parentWidth=parent.getWidth();
+				int width=parentWidth>0 ? parentWidth : (item.fullWidth ? 4096 : 3072);
 				int measureWidth=Math.max(1, width-itemView.getPaddingLeft()-itemView.getPaddingRight());
-				text.measure(
-						View.MeasureSpec.makeMeasureSpec(measureWidth, View.MeasureSpec.EXACTLY),
-						View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-				boolean tooBig=text.getMeasuredHeight()>textMaxHeight;
-				boolean expandable=tooBig && TextUtils.isEmpty(contentStatus.spoilerText);
-				item.callbacks.onEnableExpandable(Holder.this, expandable);
+				float textSizePx=text.getTextSize();
+				boolean translated=item.status.translationState==Status.TranslationState.SHOWN;
+				if(shouldMeasureTextExpandable(contentStatus, parentWidth, measureWidth, textSizePx, translated)){
+					text.measure(
+							View.MeasureSpec.makeMeasureSpec(measureWidth, View.MeasureSpec.EXACTLY),
+							View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+					boolean expandable=text.getMeasuredHeight()>textMaxHeight;
+					item.callbacks.onEnableExpandable(Holder.this, expandable);
+					if(parentWidth>0)
+						contentStatus.recordTextExpandableMeasurement(measureWidth, textSizePx, translated, expandable);
+				}
 			}
 
 			applyExpandedState(contentStatus);
