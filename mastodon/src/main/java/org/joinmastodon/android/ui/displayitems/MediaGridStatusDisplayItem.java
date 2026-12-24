@@ -35,6 +35,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -100,6 +101,28 @@ public class MediaGridStatusDisplayItem extends StatusDisplayItem{
 		PHOTO,
 		VIDEO,
 		GIFV
+	}
+
+	static int computeCaptionTextWidth(int parentWidth, int displayWidth, int wrapperHorizontalPadding, int captionHorizontalPadding){
+		int containerWidth=parentWidth>0 ? parentWidth : displayWidth;
+		if(containerWidth<=0)
+			return 0;
+		int width=containerWidth-Math.max(0, wrapperHorizontalPadding)-Math.max(0, captionHorizontalPadding);
+		return Math.max(0, width);
+	}
+
+	static boolean shouldShowCaptionIndexLabel(int totalAttachments){
+		return totalAttachments>1;
+	}
+
+	static boolean shouldShowCaptionDivider(int renderedBandCount){
+		return renderedBandCount>0;
+	}
+
+	static String formatCaptionIndexLabel(String formatPattern, int attachmentIndex, int totalAttachments){
+		if(formatPattern==null || !shouldShowCaptionIndexLabel(totalAttachments) || attachmentIndex<0 || attachmentIndex>=totalAttachments)
+			return null;
+		return String.format(Locale.getDefault(), formatPattern, attachmentIndex+1);
 	}
 
 	public static class Holder extends StatusDisplayItem.Holder<MediaGridStatusDisplayItem> implements ImageLoaderViewHolder{
@@ -333,19 +356,62 @@ public class MediaGridStatusDisplayItem extends StatusDisplayItem{
 		private void bindCaptionTrack(){
 			captions.removeAllViews();
 			if((item.forceInlineAlt || GlobalUserPreferences.showInlineAltText) && item.sensitiveRevealed){
-				for(Attachment att:item.attachments){
+				int totalAttachments=item.attachments.size();
+				boolean showLabel=shouldShowCaptionIndexLabel(totalAttachments);
+				String labelPattern=showLabel ? activity.getString(R.string.sk_caption_attachment_label) : null;
+				int renderedBands=0;
+				for(int index=0; index<totalAttachments; index++){
+					Attachment att=item.attachments.get(index);
 					if(TextUtils.isEmpty(att.description))
 						continue;
 					View band=activity.getLayoutInflater().inflate(R.layout.media_caption_band, captions, false);
+					View divider=band.findViewById(R.id.caption_divider);
+					TextView label=band.findViewById(R.id.caption_label);
 					TextView captionText=band.findViewById(R.id.caption_text);
 					TextView toggle=band.findViewById(R.id.caption_toggle);
+					if(shouldShowCaptionDivider(renderedBands))
+						divider.setVisibility(View.VISIBLE);
+					String indexLabel=formatCaptionIndexLabel(labelPattern, index, totalAttachments);
+					if(indexLabel!=null){
+						label.setText(indexLabel);
+						label.setVisibility(View.VISIBLE);
+						captionText.setPaddingRelative(
+								captionText.getPaddingStart(),
+								V.dp(2),
+								captionText.getPaddingEnd(),
+								captionText.getPaddingBottom()
+						);
+					}
 					String attachmentID=att.id;
+					String description=att.description;
 					boolean expanded=attachmentID!=null && item.status.expandedInlineAltAttachments.contains(attachmentID);
-					captionText.setText(att.description);
+					captionText.setText(description);
 					applyCaptionExpansion(captionText, toggle, expanded);
-					boolean truncated=isCaptionTruncated(captionText, att.description, 2);
+					boolean truncated=isCaptionTruncated(captionText, description, 2);
 					// Never truncate silently: the affordance shows whenever more text exists
 					toggle.setVisibility(expanded || truncated ? View.VISIBLE : View.GONE);
+					captionText.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom)->{
+						int newWidth=right-left;
+						int oldWidth=oldRight-oldLeft;
+						if(newWidth<=0 || newWidth==oldWidth)
+							return;
+						boolean isExpanded=(attachmentID!=null && item.status.expandedInlineAltAttachments.contains(attachmentID))
+								|| captionText.getMaxLines()==Integer.MAX_VALUE;
+						boolean nowTruncated;
+						Layout textLayout=captionText.getLayout();
+						if(!isExpanded && textLayout!=null){
+							int lineCount=textLayout.getLineCount();
+							nowTruncated=lineCount>2 || (lineCount>0 && textLayout.getEllipsisCount(lineCount-1)>0);
+						}else{
+							nowTruncated=isCaptionTruncatedForViewWidth(captionText, description, 2, newWidth);
+						}
+						int targetVisibility=isExpanded || nowTruncated ? View.VISIBLE : View.GONE;
+						if(toggle.getVisibility()!=targetVisibility){
+							toggle.setVisibility(targetVisibility);
+							if(toggle.isInLayout())
+								toggle.post(toggle::requestLayout);
+						}
+					});
 					toggle.setOnClickListener(v->{
 						boolean nowExpanded=attachmentID==null || !item.status.expandedInlineAltAttachments.contains(attachmentID);
 						if(attachmentID!=null){
@@ -355,9 +421,10 @@ public class MediaGridStatusDisplayItem extends StatusDisplayItem{
 								item.status.expandedInlineAltAttachments.remove(attachmentID);
 						}
 						applyCaptionExpansion(captionText, toggle, nowExpanded);
-						toggle.setVisibility(nowExpanded || isCaptionTruncated(captionText, att.description, 2) ? View.VISIBLE : View.GONE);
+						toggle.setVisibility(nowExpanded || isCaptionTruncated(captionText, description, 2) ? View.VISIBLE : View.GONE);
 					});
 					captions.addView(band);
+					renderedBands++;
 				}
 			}
 			captions.setVisibility(captions.getChildCount()>0 ? View.VISIBLE : View.GONE);
@@ -373,8 +440,25 @@ public class MediaGridStatusDisplayItem extends StatusDisplayItem{
 		// lay the text out at the caption's real width and compare line counts. Wraps (never
 		// clips) under font scaling because the band is wrap_content height in both states.
 		private boolean isCaptionTruncated(TextView captionText, String text, int maxLines){
-			int width=recyclerParent.getWidth()!=0 ? recyclerParent.getWidth() : item.fullWidth ? 4096 : 3072;
-			width-=wrapper.getPaddingStart()+wrapper.getPaddingEnd();
+			int captionPadding=captionText.getPaddingStart()+captionText.getPaddingEnd();
+			int width;
+			if(captionText.getWidth()>0){
+				width=computeCaptionTextWidth(captionText.getWidth(), 0, 0, captionPadding);
+			}else{
+				int displayWidth=activity.getResources().getDisplayMetrics().widthPixels;
+				int wrapperPadding=wrapper.getPaddingStart()+wrapper.getPaddingEnd();
+				width=computeCaptionTextWidth(recyclerParent.getWidth(), displayWidth, wrapperPadding, captionPadding);
+			}
+			return isCaptionTruncatedAtContentWidth(captionText, text, maxLines, width);
+		}
+
+		private boolean isCaptionTruncatedForViewWidth(TextView captionText, String text, int maxLines, int viewWidth){
+			int captionPadding=captionText.getPaddingStart()+captionText.getPaddingEnd();
+			int width=computeCaptionTextWidth(viewWidth, 0, 0, captionPadding);
+			return isCaptionTruncatedAtContentWidth(captionText, text, maxLines, width);
+		}
+
+		private boolean isCaptionTruncatedAtContentWidth(TextView captionText, String text, int maxLines, int width){
 			if(width<=0)
 				return false;
 			StaticLayout layout=StaticLayout.Builder.obtain(text, 0, text.length(), captionText.getPaint(), width)
