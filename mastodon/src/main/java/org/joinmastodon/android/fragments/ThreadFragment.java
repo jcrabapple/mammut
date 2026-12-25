@@ -53,6 +53,7 @@ import org.joinmastodon.android.ui.displayitems.UnrollBranchMarkerStatusDisplayI
 import org.joinmastodon.android.ui.displayitems.UnrollFooterStatusDisplayItem;
 import org.joinmastodon.android.ui.text.HtmlParser;
 import org.joinmastodon.android.ui.utils.UiUtils;
+import org.joinmastodon.android.ui.utils.UnreadConversationsStore;
 import org.joinmastodon.android.ui.utils.UnreadNotificationStore;
 import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
@@ -117,6 +118,10 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 		if(navMenuController!=null)
 			navMenuController.setUnreadCount(count, more);
 	};
+	private final UnreadConversationsStore.Listener unreadConversationsListener=(count, more)->{
+		if(navMenuController!=null)
+			navMenuController.setUnreadConversationsCount(count, more);
+	};
 	private int savedFirstVisibleOffset=0;
 	private boolean highlightDecorationAdded=false;
 	private NewRepliesHighlightDecoration highlightDecoration=new NewRepliesHighlightDecoration();
@@ -157,6 +162,7 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 		// push arrived; the scoped listener keeps the badge live until destroy.
 		if(unreadBadgeState.shouldSubscribe()){
 			UnreadNotificationStore.addListener(unreadBadgeListener, accountID);
+			UnreadConversationsStore.addListener(unreadConversationsListener, accountID);
 			unreadBadgeState.onSubscribed();
 		}
 	}
@@ -168,6 +174,7 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 		}
 		if(unreadBadgeState.shouldUnsubscribe()){
 			UnreadNotificationStore.removeListener(unreadBadgeListener);
+			UnreadConversationsStore.removeListener(unreadConversationsListener);
 			unreadBadgeState.onUnsubscribed();
 		}
 		super.onDestroy();

@@ -250,6 +250,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	 */
 	private boolean restoredDraftVisibility;
 	private boolean restoredDraftQuotePolicy;
+	private boolean explicitVisibilityArg;
 	private boolean userChangedVisibility;
 	private boolean userChangedQuotePolicy;
 	/**
@@ -2458,6 +2459,13 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	}
 
 	private void loadDefaultStatusVisibility(Bundle savedInstanceState){
+		StatusPrivacy argVisibility=getArguments().containsKey("visibility")
+				? BundleIntentCompat.getSerializable(getArguments(), "visibility", StatusPrivacy.class)
+				: null;
+		if(argVisibility!=null){
+			statusVisibility=argVisibility;
+			explicitVisibilityArg=true;
+		}
 		if(getArguments().containsKey("replyTo")){
 			replyTo=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "replyTo", Parcelable.class));
 			statusVisibility=replyTo.visibility;
@@ -2480,16 +2488,29 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		});
 	}
 
+	static StatusPrivacy resolveVisibilityWithAccountDefault(
+			StatusPrivacy currentVisibility,
+			StatusPrivacy accountDefaultVisibility,
+			boolean explicitVisibilityArg,
+			boolean restoredDraftVisibility,
+			boolean userChangedVisibility){
+		if(explicitVisibilityArg || restoredDraftVisibility || userChangedVisibility)
+			return currentVisibility;
+		if(accountDefaultVisibility!=null && currentVisibility!=null && accountDefaultVisibility.isLessVisibleThan(currentVisibility))
+			return accountDefaultVisibility;
+		return currentVisibility;
+	}
+
 	private void applyPreferencesForPostVisibility(Preferences prefs, Bundle savedInstanceState){
-		if(!restoredDraftVisibility && !userChangedVisibility){
+		if(!restoredDraftVisibility && !userChangedVisibility && !explicitVisibilityArg){
 			if(quotedStatus!=null && quotedStatus.visibility==StatusPrivacy.UNLISTED){
 				statusVisibility=StatusPrivacy.UNLISTED;
 			}
 			// Only override the reply visibility if our preference is more private.
 			// MAMMUT: Composer 2.0 — a resumed draft's visibility wins over defaults.
-			if(prefs.postingDefaultVisibility!=null && prefs.postingDefaultVisibility.isLessVisibleThan(statusVisibility)){
-				statusVisibility=prefs.postingDefaultVisibility;
-			}
+			statusVisibility=resolveVisibilityWithAccountDefault(
+					statusVisibility, prefs.postingDefaultVisibility,
+					explicitVisibilityArg, restoredDraftVisibility, userChangedVisibility);
 		}
 
 		// Wave 3 Q-C9 (audit R1 F6): apply account default quote policy BEFORE savedInstanceState

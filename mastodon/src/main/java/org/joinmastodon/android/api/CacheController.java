@@ -20,6 +20,7 @@ import org.joinmastodon.android.api.requests.timelines.GetHomeTimeline;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.model.Account;
 import org.joinmastodon.android.model.CacheablePaginatedResponse;
+import org.joinmastodon.android.model.Conversation;
 import org.joinmastodon.android.model.FilterContext;
 import org.joinmastodon.android.model.FollowList;
 import org.joinmastodon.android.model.Notification;
@@ -51,7 +52,7 @@ import me.grishka.appkit.utils.WorkerThread;
 
 public class CacheController{
 	private static final String TAG="CacheController";
-	private static final int DB_VERSION=5;
+	static final int DB_VERSION=6;
 	private static final String MISC_KEY_NOTIFICATIONS_ALL_FILTER="notifications_all_filter";
 	public static final WorkerThread databaseThread=new WorkerThread("databaseThread");
 	public static final Handler uiHandler=new Handler(Looper.getMainLooper());
@@ -680,6 +681,145 @@ public class CacheController{
 		}
 	}
 
+	public void getCachedConversations(Callback<List<Conversation>> callback){
+		cancelDelayedClose();
+		databaseThread.postRunnable(()->{
+			try{
+				SQLiteDatabase db=getOrOpenDatabase();
+				ArrayList<Conversation> result=new ArrayList<>();
+				try(Cursor cursor=db.query("conversations", new String[]{"json", "unread"}, null, null, null, null, "`time` DESC, `id` DESC")){
+					while(cursor.moveToNext()){
+						try{
+							Conversation c=MastodonAPIController.gson.fromJson(cursor.getString(0), Conversation.class);
+							if(c==null)
+								continue;
+							c.unread=cursor.getInt(1)!=0;
+							c.postprocess();
+							result.add(c);
+						}catch(IOException | RuntimeException x){
+							Log.w(TAG, "getCachedConversations: corrupted conversation object in database", x);
+						}
+					}
+				}
+				uiHandler.post(()->callback.onSuccess(result));
+			}catch(RuntimeException x){
+				Log.w(TAG, x);
+				uiHandler.post(()->callback.onError(new MastodonErrorResponse(x.getLocalizedMessage(), 500, x)));
+			}finally{
+				closeDelayed();
+			}
+		}, 0);
+	}
+
+	public void putConversations(List<Conversation> conversations, boolean clear){
+		List<Conversation> snapshot=conversations==null ? Collections.emptyList() : new ArrayList<>(conversations);
+		runOnDbThread(db->{
+			db.beginTransaction();
+			try{
+				if(clear)
+					db.delete("conversations", null, null);
+				ContentValues values=new ContentValues(4);
+				for(Conversation c:snapshot){
+					if(c==null || c.id==null)
+						continue;
+					values.put("id", c.id);
+					values.put("json", MastodonAPIController.gson.toJson(c));
+					values.put("unread", c.unread ? 1 : 0);
+					values.put("time", ConversationsCacheHelper.sortEpochSeconds(c));
+					db.insertWithOnConflict("conversations", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+				}
+				db.setTransactionSuccessful();
+			}finally{
+				db.endTransaction();
+			}
+		});
+	}
+
+	public void updateConversation(Conversation conversation){
+		if(conversation==null || conversation.id==null)
+			return;
+		putConversations(Collections.singletonList(conversation), false);
+	}
+
+	public void markConversationRead(String conversationID){
+		if(conversationID==null)
+			return;
+		runOnDbThread(db->{
+			db.beginTransaction();
+			try{
+				String existingJson=null;
+				try(Cursor cursor=db.query("conversations", new String[]{"json"}, "`id`=?", new String[]{conversationID}, null, null, null)){
+					if(cursor.moveToFirst())
+						existingJson=cursor.getString(0);
+				}
+				ContentValues values=new ContentValues(2);
+				values.put("unread", 0);
+				if(existingJson!=null){
+					values.put("json", ConversationsCacheHelper.markJsonUnreadFalse(existingJson));
+				}
+				db.update("conversations", values, "`id`=?", new String[]{conversationID});
+				db.setTransactionSuccessful();
+			}finally{
+				db.endTransaction();
+			}
+		});
+	}
+
+	public void deleteConversation(String conversationID){
+		if(conversationID==null)
+			return;
+		runOnDbThread(db->db.delete("conversations", "`id`=?", new String[]{conversationID}));
+	}
+
+	public void getUnreadConversationsCount(Consumer<Integer> callback){
+		runOnDbThread(db->{
+			int count=0;
+			try(Cursor cursor=db.rawQuery("SELECT COUNT(*) FROM `conversations` WHERE `unread`!=0", null)){
+				if(cursor.moveToFirst())
+					count=cursor.getInt(0);
+			}
+			int finalCount=count;
+			uiHandler.post(()->callback.accept(finalCount));
+		}, err->uiHandler.post(()->callback.accept(0)));
+	}
+
+	/**
+	 * Pure-Java helpers for conversations caching so schema and unread-mutation logic
+	 * remain unit-testable on the JVM without Android SQLite.
+	 */
+	public static final class ConversationsCacheHelper{
+		public static final String CREATE_CONVERSATIONS_TABLE_SQL="""
+						CREATE TABLE `conversations` (
+							`id` VARCHAR(25) NOT NULL PRIMARY KEY,
+							`json` TEXT NOT NULL,
+							`unread` INTEGER NOT NULL DEFAULT 0,
+							`time` INTEGER NOT NULL
+						)""";
+
+		private ConversationsCacheHelper(){}
+
+		public static long sortEpochSeconds(Conversation c){
+			return c==null ? 0L : c.getSortEpochSeconds();
+		}
+
+		public static int countUnread(List<Conversation> conversations){
+			if(conversations==null || conversations.isEmpty())
+				return 0;
+			int count=0;
+			for(Conversation c:conversations){
+				if(c!=null && c.unread)
+					count++;
+			}
+			return count;
+		}
+
+		public static String markJsonUnreadFalse(String json){
+			if(json==null)
+				return null;
+			return json.replace("\"unread\":true", "\"unread\":false");
+		}
+	}
+
 	private class DatabaseHelper extends SQLiteOpenHelper{
 
 		public DatabaseHelper(){
@@ -699,6 +839,7 @@ public class CacheController{
 			createNotificationsTables(db, "mentions");
 			createRecentSearchesTable(db);
 			createMiscTable(db);
+			createConversationsTable(db);
 		}
 
 		@Override
@@ -716,6 +857,13 @@ public class CacheController{
 				createNotificationsTables(db, "all");
 				createNotificationsTables(db, "mentions");
 			}
+			if(oldVersion<6){
+				createConversationsTable(db);
+			}
+		}
+
+		private void createConversationsTable(SQLiteDatabase db){
+			db.execSQL(ConversationsCacheHelper.CREATE_CONVERSATIONS_TABLE_SQL);
 		}
 
 		private void createRecentSearchesTable(SQLiteDatabase db){

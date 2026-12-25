@@ -91,6 +91,11 @@ public class NavMenuController implements NavMenuView.OnMenuActionListener{
 			view.setUnreadCount(count, more);
 	}
 
+	public void setUnreadConversationsCount(int count, boolean more){
+		if(view!=null)
+			view.setUnreadConversationsCount(count, more);
+	}
+
 	/**
 	 * Points the scroll rule at the currently visible list. Re-called by the host
 	 * whenever the visible destination (or pager page) changes. Passing null disables

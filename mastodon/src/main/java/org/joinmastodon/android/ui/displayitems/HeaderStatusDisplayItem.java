@@ -34,6 +34,7 @@ import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.events.StatusUpdatedEvent;
 import org.joinmastodon.android.fragments.AddAccountToListsFragment;
 import org.joinmastodon.android.fragments.ComposeFragment;
+import org.joinmastodon.android.fragments.ConversationsListFragment;
 import org.joinmastodon.android.fragments.NotificationsListFragment;
 import org.joinmastodon.android.fragments.ProfileFragment;
 import org.joinmastodon.android.fragments.ThreadFragment;
@@ -253,6 +254,9 @@ public class HeaderStatusDisplayItem extends StatusDisplayItem{
 				}else if(id==R.id.mute_conversation){
 					// MAMMUT: port from upstream master — confirm, toast and broadcast the change
 					UiUtils.confirmToggleMuteConversation(activity, item.accountID, item.status, ()->{});
+				}else if(id==R.id.delete_conversation){
+					if(item.callbacks instanceof ConversationsListFragment clf)
+						clf.confirmDeleteConversation(item.parentID);
 				}else if(id==R.id.change_quote_policy){
 					ComposerVisibilitySheet sheet=new ComposerVisibilitySheet(activity, item.status.visibility, item.status.quoteApproval.toQuotePolicy(),
 							false, false, StatusPrivacy.PUBLIC, item.accountID, (s, visibility, policy)->{
@@ -408,6 +412,7 @@ public class HeaderStatusDisplayItem extends StatusDisplayItem{
 			MenuItem sendToReadLater=menu.findItem(R.id.send_to_read_later);
 			MenuItem pin=menu.findItem(R.id.pin);
 			MenuItem muteConversation=menu.findItem(R.id.mute_conversation);
+			MenuItem deleteConversation=menu.findItem(R.id.delete_conversation);
 			MenuItem removeQuote=menu.findItem(R.id.remove_quote);
 			MenuItem shareAsImage=menu.findItem(R.id.share_as_image);
 			MenuItem saveImage=menu.findItem(R.id.save_image);
@@ -465,12 +470,15 @@ public class HeaderStatusDisplayItem extends StatusDisplayItem{
 					removeQuote.setVisible(false);
 				}
 			}
-			if(item.status.muted!=null){
-				muteConversation.setVisible(isOwnPost || item.callbacks instanceof NotificationsListFragment);
-				muteConversation.setTitle(item.status.muted ? R.string.unmute_conversation : R.string.mute_conversation);
+			boolean isConversations=item.callbacks instanceof ConversationsListFragment;
+			if(item.status!=null && (item.status.muted!=null || isConversations)){
+				muteConversation.setVisible(isOwnPost || item.callbacks instanceof NotificationsListFragment || isConversations);
+				muteConversation.setTitle(Boolean.TRUE.equals(item.status.muted) ? R.string.unmute_conversation : R.string.mute_conversation);
 			}else{
 				muteConversation.setVisible(false);
 			}
+			if(deleteConversation!=null)
+				deleteConversation.setVisible(isConversations);
 			menu.findItem(R.id.add_to_list).setVisible(relationship!=null && relationship.following);
 		}
 	}
