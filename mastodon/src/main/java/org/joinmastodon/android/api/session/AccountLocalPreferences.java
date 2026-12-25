@@ -16,11 +16,14 @@ import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.model.ContentType;
 import org.joinmastodon.android.model.Emoji;
+import org.joinmastodon.android.model.NotificationType;
+import org.joinmastodon.android.model.NotificationTypeFilter;
 import org.joinmastodon.android.model.PushSubscription;
 import org.joinmastodon.android.model.TimelineDefinition;
 
 import java.lang.reflect.Type;
 import java.util.ArrayList;
+import java.util.EnumSet;
 
 public class AccountLocalPreferences{
 	private final SharedPreferences prefs;
@@ -55,6 +58,8 @@ public class AccountLocalPreferences{
 	private final static Type recentCustomEmojiType=new TypeToken<ArrayList<Emoji>>() {}.getType();
 	private final static Type notificationFiltersType = new TypeToken<PushSubscription.Alerts>() {}.getType();
 	public PushSubscription.Alerts notificationFilters;
+	private final static Type excludedNotificationTypesType=new TypeToken<EnumSet<NotificationType>>() {}.getType();
+	public EnumSet<NotificationType> excludedNotificationTypes;
 
 
 	public AccountLocalPreferences(SharedPreferences prefs, AccountSession session){
@@ -81,6 +86,8 @@ public class AccountLocalPreferences{
 		color=prefs.contains("color") ? enumOr(ColorPreference.class, prefs.getString("color", null), null) : null;
 		recentCustomEmoji=fromJson(prefs.getString("recentCustomEmoji", null), recentCustomEmojiType, new ArrayList<>());
 		notificationFilters=fromJson(prefs.getString("notificationFilters", gson.toJson(PushSubscription.Alerts.ofAll())), notificationFiltersType, PushSubscription.Alerts.ofAll());
+		excludedNotificationTypes=NotificationTypeFilter.sanitizeExcluded(
+				fromJson(prefs.getString("excludedNotificationTypes", null), excludedNotificationTypesType, EnumSet.noneOf(NotificationType.class)));
 		catchUpLastAt=longOr(prefs, "catchUpLastAt", 0);
 
 	}
@@ -115,6 +122,7 @@ public class AccountLocalPreferences{
 				.putString("color", color!=null ? color.name() : null)
 				.putString("recentCustomEmoji", gson.toJson(recentCustomEmoji))
 				.putString("notificationFilters", gson.toJson(notificationFilters))
+				.putString("excludedNotificationTypes", gson.toJson(NotificationTypeFilter.sanitizeExcluded(excludedNotificationTypes), excludedNotificationTypesType))
 				.putLong("catchUpLastAt", catchUpLastAt)
 
 				.apply();

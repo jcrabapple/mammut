@@ -23,9 +23,12 @@ import org.joinmastodon.android.E;
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.requests.notifications.GetNotificationsPolicy;
 import org.joinmastodon.android.api.requests.notifications.SetNotificationsPolicy;
+import org.joinmastodon.android.api.session.AccountLocalPreferences;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.events.PollUpdatedEvent;
 import org.joinmastodon.android.events.RemoveAccountPostsEvent;
+import org.joinmastodon.android.model.NotificationType;
+import org.joinmastodon.android.model.NotificationTypeFilter;
 import org.joinmastodon.android.model.NotificationsPolicy;
 import org.joinmastodon.android.model.PaginatedResponse;
 import org.joinmastodon.android.model.Status;
@@ -44,6 +47,7 @@ import org.joinmastodon.android.ui.views.NestedRecyclerScrollView;
 import org.joinmastodon.android.utils.ObjectIdComparator;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -69,6 +73,7 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 	private View mentionsTab, allTab;
 	private String unreadMarker, realUnreadMarker;
 	private MenuItem markAllReadItem;
+	private MenuItem filterTypesItem;
 	// MAMMUT: port from upstream master — pending follow requests entry point
 	private MenuItem followRequestsItem;
 	private boolean hasPendingFollowRequests;
@@ -114,9 +119,12 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 			endMark.setVisibility(View.GONE);
 		if(offset==0)
 			reloadPolicy();
+		EnumSet<NotificationType> includeTypes=onlyMentions
+				? EnumSet.of(NotificationType.MENTION)
+				: NotificationTypeFilter.toIncludedTypes(AccountSessionManager.get(accountID).getLocalPreferences().excludedNotificationTypes);
 		AccountSessionManager.getInstance()
 				.getAccount(accountID).getCacheController()
-				.getNotifications(offset>0 ? maxID : null, count, onlyMentions, refreshing && !reloadingFromCache, new SimpleCallback<>(this){
+				.getNotifications(offset>0 ? maxID : null, count, onlyMentions, includeTypes, refreshing && !reloadingFromCache, new SimpleCallback<>(this){
 					@Override
 					public void onSuccess(PaginatedResponse<List<NotificationViewModel>> result){
 						if(getActivity()==null)
@@ -281,6 +289,8 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 		if(getParentFragment() instanceof HomeFragment)
 			inflater.inflate(R.menu.nav_toolbar, menu);
 		markAllReadItem=menu.findItem(R.id.mark_all_read);
+		filterTypesItem=menu.findItem(R.id.filter_types);
+		updateFilterTypesMenuItem();
 		MenuItem filters=menu.findItem(R.id.filters);
 		filters.setVisible(lastPolicy!=null);
 		// MAMMUT: port from upstream master
@@ -291,7 +301,7 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 		if(followRequestsItem!=null){
 			followRequestsItem.setVisible(hasPendingFollowRequests);
 		}
-		UiUtils.enableOptionsMenuIcons(getActivity(), menu, R.id.follow_requests, R.id.mark_all_read, R.id.nav_search);
+		UiUtils.enableOptionsMenuIcons(getActivity(), menu, R.id.filter_types, R.id.follow_requests, R.id.mark_all_read, R.id.nav_search);
 		refreshFollowRequestsBadge();
 	}
 
@@ -305,6 +315,8 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 		}
 		if(id==R.id.mark_all_read){
 			markAsRead(true);
+		}else if(id==R.id.filter_types){
+			showNotificationTypeFilterDialog();
 		}else if(id==R.id.filters){
 			showFiltersAlert();
 		}else if(id==R.id.clear_notifications){
@@ -454,6 +466,100 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 					}
 				})
 				.exec(accountID);
+	}
+
+	private void updateFilterTypesMenuItem(){
+		if(filterTypesItem==null)
+			return;
+		boolean hasActiveFilter=NotificationTypeFilter.hasActiveFilter(
+				AccountSessionManager.get(accountID).getLocalPreferences().excludedNotificationTypes);
+		filterTypesItem.setIcon(hasActiveFilter
+				? R.drawable.ic_filter_notifications_24_badged
+				: R.drawable.ic_fluent_filter_24_regular);
+	}
+
+	private int getNotificationTypeLabelRes(NotificationType type){
+		return switch(type){
+			case FAVORITE -> R.string.notification_type_favorite;
+			case REBLOG -> R.string.notification_type_reblog;
+			case FOLLOW -> R.string.notification_type_follow;
+			case FOLLOW_REQUEST -> R.string.sk_follow_requests;
+			case POLL -> R.string.notification_type_poll;
+			case STATUS -> R.string.notification_type_status;
+			case UPDATE -> R.string.sk_notification_type_update;
+			case QUOTE -> R.string.notification_type_quote;
+			case QUOTED_UPDATE -> R.string.mo_notification_type_quoted_update;
+			case MENTION -> R.string.notification_type_mention;
+			default -> R.string.notifications;
+		};
+	}
+
+	private void showNotificationTypeFilterDialog(){
+		AccountLocalPreferences lp=AccountSessionManager.get(accountID).getLocalPreferences();
+		EnumSet<NotificationType> currentExcluded=NotificationTypeFilter.sanitizeExcluded(lp.excludedNotificationTypes);
+		GenericListItemsViewController<NotificationType> controller=new GenericListItemsViewController<>(getActivity());
+		ArrayList<CheckableListItem<NotificationType>> checkItems=new ArrayList<>(NotificationTypeFilter.TOGGLEABLE_TYPES.size());
+		Button[] saveBtnHolder=new Button[1];
+		Runnable updateSaveEnabled=()->{
+			if(saveBtnHolder[0]==null)
+				return;
+			boolean anyChecked=false;
+			for(CheckableListItem<NotificationType> checkItem:checkItems){
+				if(checkItem.checked){
+					anyChecked=true;
+					break;
+				}
+			}
+			saveBtnHolder[0].setEnabled(anyChecked);
+		};
+		Consumer<CheckableListItem<NotificationType>> toggler=item->{
+			item.toggle();
+			controller.rebindItem(item);
+			updateSaveEnabled.run();
+		};
+		ArrayList<ListItem<NotificationType>> items=new ArrayList<>(NotificationTypeFilter.TOGGLEABLE_TYPES.size());
+		for(NotificationType type:NotificationTypeFilter.TOGGLEABLE_TYPES){
+			CheckableListItem<NotificationType> item=new CheckableListItem<>(
+					getString(getNotificationTypeLabelRes(type)),
+					null,
+					CheckableListItem.Style.CHECKBOX,
+					!currentExcluded.contains(type),
+					toggler,
+					type);
+			checkItems.add(item);
+			items.add(item);
+		}
+		controller.setItems(items);
+		AlertDialog dlg=new M3AlertDialogBuilder(getActivity())
+				.setTitle(R.string.mo_filter_notifications)
+				.setView(controller.getView())
+				.setNegativeButton(R.string.cancel, null)
+				.setPositiveButton(R.string.save, null)
+				.show();
+		Button saveBtn=dlg.getButton(Dialog.BUTTON_POSITIVE);
+		saveBtnHolder[0]=saveBtn;
+		updateSaveEnabled.run();
+		saveBtn.setOnClickListener(v->{
+			EnumSet<NotificationType> newExcluded=EnumSet.noneOf(NotificationType.class);
+			for(CheckableListItem<NotificationType> checkItem:checkItems){
+				if(!checkItem.checked){
+					newExcluded.add(checkItem.parentObject);
+				}
+			}
+			if(!NotificationTypeFilter.hasAnyToggleableIncluded(newExcluded))
+				return;
+			lp.excludedNotificationTypes=newExcluded;
+			lp.save();
+			updateFilterTypesMenuItem();
+			dlg.dismiss();
+			if(!newExcluded.equals(currentExcluded) && !onlyMentions){
+				maxID=null;
+				showProgress();
+				refreshing=true;
+				reloadingFromCache=false;
+				loadData(0, 20);
+			}
+		});
 	}
 
 	private void showFiltersAlert(){

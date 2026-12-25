@@ -402,6 +402,7 @@ public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
 			m.put("color", PrefRule.enumValue(AccountLocalPreferences.ColorPreference.class));
 			m.put("recentCustomEmoji", PrefRule.string());
 			m.put("notificationFilters", PrefRule.string());
+			m.put("excludedNotificationTypes", PrefRule.string());
 			m.put("catchUpLastAt", PrefRule.aLong());
 			m.put("notificationsPauseTime", PrefRule.aLong());
 			m.put("notificationsMarker", PrefRule.string());
