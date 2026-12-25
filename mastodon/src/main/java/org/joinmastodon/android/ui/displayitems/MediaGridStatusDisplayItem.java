@@ -157,7 +157,10 @@ public class MediaGridStatusDisplayItem extends StatusDisplayItem{
 			wrapper.addView(content);
 			wrapper.setClipToPadding(false);
 
-			gridContainer=new FrameLayout(activity);
+			// MAMMUT: gridContainer must measure only its first child (MediaGridLayout) so
+			// sensitiveOverlay's BlurHashDrawable background (whose intrinsic height is the
+			// attachment's raw pixel height) cannot stretch the card taller than the media grid.
+			gridContainer=new FrameLayoutThatOnlyMeasuresFirstChild(activity);
 			content.addView(gridContainer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
 			layout=new MediaGridLayout(activity);
