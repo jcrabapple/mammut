@@ -3,14 +3,19 @@ package org.joinmastodon.android.ui.utils;
 import org.joinmastodon.android.GlobalUserPreferences.PostDividerStyle;
 import org.joinmastodon.android.GlobalUserPreferences.PostSpacing;
 import org.joinmastodon.android.ui.utils.PostSeparationPolicy.AlternatingPostParityTracker;
+import org.joinmastodon.android.ui.utils.PostSeparationPolicy.PostBlockCache;
 import org.junit.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class PostSeparationPolicyTest{
@@ -127,5 +132,160 @@ public class PostSeparationPolicyTest{
 		tracker.syncBlockOrder(List.of("b", "a"));
 		assertFalse(tracker.isTinted("b"));
 		assertTrue(tracker.isTinted("a"));
+	}
+
+	private static final class FakeDisplayItem{
+		final String parentID;
+		final boolean separable;
+
+		FakeDisplayItem(String parentID, boolean separable){
+			this.parentID=parentID;
+			this.separable=separable;
+		}
+	}
+
+	@Test
+	public void postBlockCacheSkipsSteadyStateScrollFramesUntilMarkedDirty(){
+		PostBlockCache cache=new PostBlockCache();
+		AlternatingPostParityTracker tracker=new AlternatingPostParityTracker();
+		List<FakeDisplayItem> items=List.of(
+				new FakeDisplayItem("p1", true),
+				new FakeDisplayItem("p1", true),
+				new FakeDisplayItem("p2", true),
+				new FakeDisplayItem("gap", false),
+				new FakeDisplayItem("p3", true)
+		);
+		AtomicInteger separableChecks=new AtomicInteger();
+		AtomicInteger separationChecks=new AtomicInteger();
+
+		assertTrue("Cache should start dirty", cache.isDirty());
+		assertTrue("Initial draw must sync", cache.syncIfDirty(
+				items,
+				true,
+				item->{
+					separableChecks.incrementAndGet();
+					return item.separable;
+				},
+				(prev, next)->{
+					separationChecks.incrementAndGet();
+					return !Objects.equals(prev.parentID, next.parentID);
+				},
+				item->item.parentID,
+				tracker
+		));
+		assertFalse("Cache should be clean after initial sync", cache.isDirty());
+		assertEquals(5, separableChecks.get());
+		assertEquals("p1", cache.getBlockKey(0));
+		assertEquals("p1", cache.getBlockKey(1));
+		assertEquals("p2", cache.getBlockKey(2));
+		assertNull(cache.getBlockKey(3));
+		assertEquals("p3", cache.getBlockKey(4));
+
+		// Steady-state scroll frames must do zero scans and zero predicate calls
+		separableChecks.set(0);
+		separationChecks.set(0);
+		for(int frame=0;frame<60;frame++){
+			assertFalse(cache.syncIfDirty(
+					items,
+					true,
+					item->{
+						separableChecks.incrementAndGet();
+						return item.separable;
+					},
+					(prev, next)->{
+						separationChecks.incrementAndGet();
+						return !Objects.equals(prev.parentID, next.parentID);
+					},
+					item->item.parentID,
+					tracker
+			));
+		}
+		assertEquals(0, separableChecks.get());
+		assertEquals(0, separationChecks.get());
+
+		// Marking dirty triggers exactly one resync on the next draw
+		cache.markDirty();
+		assertTrue(cache.isDirty());
+		assertTrue(cache.syncIfDirty(
+				items,
+				true,
+				item->{
+					separableChecks.incrementAndGet();
+					return item.separable;
+				},
+				(prev, next)->!Objects.equals(prev.parentID, next.parentID),
+				item->item.parentID,
+				tracker
+		));
+		assertFalse(cache.isDirty());
+		assertEquals(5, separableChecks.get());
+	}
+
+	@Test
+	public void postBlockCacheMutationsMatchUnconditionalResyncParity(){
+		PostBlockCache dirtyFlagCache=new PostBlockCache();
+		AlternatingPostParityTracker dirtyFlagTracker=new AlternatingPostParityTracker();
+
+		PostBlockCache baselineCache=new PostBlockCache();
+		AlternatingPostParityTracker baselineTracker=new AlternatingPostParityTracker();
+
+		List<FakeDisplayItem> items=new ArrayList<>(List.of(
+				new FakeDisplayItem("p1", true),
+				new FakeDisplayItem("p1", true),
+				new FakeDisplayItem("gap", false),
+				new FakeDisplayItem("p2", true),
+				new FakeDisplayItem("p3", true)
+		));
+
+		Runnable assertIdentical=()->{
+			dirtyFlagCache.markDirty();
+			assertTrue(dirtyFlagCache.syncIfDirty(items, true, i->i.separable, (a, b)->!Objects.equals(a.parentID, b.parentID), i->i.parentID, dirtyFlagTracker));
+			baselineCache.markDirty();
+			assertTrue(baselineCache.syncIfDirty(items, true, i->i.separable, (a, b)->!Objects.equals(a.parentID, b.parentID), i->i.parentID, baselineTracker));
+
+			assertEquals(baselineCache.size(), dirtyFlagCache.size());
+			for(int i=0;i<items.size();i++){
+				String expectedKey=baselineCache.getBlockKey(i);
+				String actualKey=dirtyFlagCache.getBlockKey(i);
+				assertEquals(expectedKey, actualKey);
+				assertEquals(baselineTracker.isTinted(expectedKey), dirtyFlagTracker.isTinted(actualKey));
+			}
+		};
+
+		// Initial load
+		assertIdentical.run();
+		boolean p1Parity=dirtyFlagTracker.isTinted("p1");
+		boolean p2Parity=dirtyFlagTracker.isTinted("p2");
+		boolean p3Parity=dirtyFlagTracker.isTinted("p3");
+
+		// Prepend new post
+		items.add(0, new FakeDisplayItem("p0", true));
+		assertIdentical.run();
+		assertEquals(p1Parity, dirtyFlagTracker.isTinted("p1"));
+		assertEquals(p2Parity, dirtyFlagTracker.isTinted("p2"));
+
+		// Append paginated post
+		items.add(new FakeDisplayItem("p4", true));
+		assertIdentical.run();
+		assertEquals(p3Parity, dirtyFlagTracker.isTinted("p3"));
+
+		// Fill gap (replace gap with two posts)
+		items.remove(3); // gap
+		items.add(3, new FakeDisplayItem("p1b", true));
+		items.add(4, new FakeDisplayItem("p1c", true));
+		assertIdentical.run();
+		assertEquals(p1Parity, dirtyFlagTracker.isTinted("p1"));
+		assertEquals(p2Parity, dirtyFlagTracker.isTinted("p2"));
+
+		// Remove a status
+		items.remove(items.size()-1);
+		assertIdentical.run();
+
+		// Clear items
+		items.clear();
+		dirtyFlagTracker.clear();
+		baselineTracker.clear();
+		assertIdentical.run();
+		assertTrue(dirtyFlagCache.isEmpty());
 	}
 }

@@ -111,6 +111,38 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	private final PostSeparationPolicy.AlternatingPostParityTracker postParityTracker=new PostSeparationPolicy.AlternatingPostParityTracker();
 	private final PostSeparationEventListener postSeparationEventListener=new PostSeparationEventListener();
 	private boolean postSeparationListenerRegistered;
+	private final RecyclerView.AdapterDataObserver postBlocksAdapterObserver=new RecyclerView.AdapterDataObserver(){
+		private void markDirty(){
+			if(statusListItemDecoration!=null)
+				statusListItemDecoration.markPostBlocksDirty();
+		}
+
+		@Override
+		public void onChanged(){
+			markDirty();
+		}
+
+		@Override
+		public void onItemRangeChanged(int positionStart, int itemCount){
+			markDirty();
+		}
+
+		@Override
+		public void onItemRangeInserted(int positionStart, int itemCount){
+			markDirty();
+		}
+
+		@Override
+		public void onItemRangeRemoved(int positionStart, int itemCount){
+			markDirty();
+		}
+
+		@Override
+		public void onItemRangeMoved(int fromPosition, int toPosition, int itemCount){
+			markDirty();
+		}
+	};
+	private RecyclerView.Adapter<?> postBlocksObservedAdapter;
 
 	// MOSHIDON: truly fabulous
 	protected ImageButton fab;
@@ -337,10 +369,19 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		displayItems.clear();
 		knownStatuses.clear();
 		postParityTracker.clear();
+		if(statusListItemDecoration!=null)
+			statusListItemDecoration.markPostBlocksDirty();
 		for(APIRequest<?> req:requestsToCancelWhenListClears){
 			req.cancel();
 		}
 		requestsToCancelWhenListClears.clear();
+	}
+
+	@Override
+	public void updateList(){
+		if(statusListItemDecoration!=null)
+			statusListItemDecoration.markPostBlocksDirty();
+		super.updateList();
 	}
 
 	protected void prependItems(List<T> items, boolean notify){
@@ -482,8 +523,11 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	}
 
 	protected void refreshPostSeparation(){
-		if(statusListItemDecoration!=null && getActivity()!=null)
-			statusListItemDecoration.refreshThemeAndPreferences();
+		if(statusListItemDecoration!=null){
+			statusListItemDecoration.markPostBlocksDirty();
+			if(getActivity()!=null)
+				statusListItemDecoration.refreshThemeAndPreferences();
+		}
 		if(list!=null){
 			list.invalidateItemDecorations();
 			list.invalidate();
@@ -665,6 +709,12 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		});
 		statusListItemDecoration=new StatusListItemDecoration();
 		list.addItemDecoration(statusListItemDecoration);
+		if(adapter!=null){
+			if(postBlocksObservedAdapter!=null)
+				postBlocksObservedAdapter.unregisterAdapterDataObserver(postBlocksAdapterObserver);
+			adapter.registerAdapterDataObserver(postBlocksAdapterObserver);
+			postBlocksObservedAdapter=adapter;
+		}
 		TypedArray ta=getContext().obtainStyledAttributes(new int[]{android.R.attr.selectableItemBackground});
 		Drawable defaultSelector=ta.getDrawable(0);
 		ta.recycle();
@@ -1223,6 +1273,10 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	@Override
 	public void onDestroyView(){
 		clearListSelectorHighlight();
+		if(postBlocksObservedAdapter!=null){
+			postBlocksObservedAdapter.unregisterAdapterDataObserver(postBlocksAdapterObserver);
+			postBlocksObservedAdapter=null;
+		}
 		listSelector=null;
 		statusListItemDecoration=null;
 		cancelActiveTranslations();
@@ -1480,8 +1534,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		private final Paint alternatingBgPaint=new Paint();
 		private final Drawable quoteBorder=getResources().getDrawable(R.drawable.bg_inline_status, getActivity().getTheme()).mutate();
 		private final ArrayList<StatusDisplayItem.Holder<?>> itemsTopToBottom=new ArrayList<>();
-		private final ArrayList<String> blockKeysScratch=new ArrayList<>();
-		private final ArrayList<String> blockKeyByItemIndex=new ArrayList<>();
+		private final PostSeparationPolicy.PostBlockCache postBlockCache=new PostSeparationPolicy.PostBlockCache();
 
 		private GlobalUserPreferences.PostDividerStyle dividerStyle=GlobalUserPreferences.PostDividerStyle.NONE;
 		private GlobalUserPreferences.PostSpacing postSpacing=GlobalUserPreferences.PostSpacing.DEFAULT;
@@ -1494,7 +1547,12 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 			refreshThemeAndPreferences();
 		}
 
+		void markPostBlocksDirty(){
+			postBlockCache.markDirty();
+		}
+
 		void refreshThemeAndPreferences(){
+			markPostBlocksDirty();
 			Activity activity=getActivity();
 			if(activity==null)
 				return;
@@ -1532,35 +1590,22 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		}
 
 		private void syncPostBlocks(){
-			blockKeysScratch.clear();
-			blockKeyByItemIndex.clear();
-			if(!supportsPostSeparation() || displayItems.isEmpty())
-				return;
-			String currentBlockKey=null;
-			StatusDisplayItem prevItem=null;
-			for(int i=0;i<displayItems.size();i++){
-				StatusDisplayItem item=displayItems.get(i);
-				if(!isSeparablePostItem(item)){
-					currentBlockKey=null;
-					prevItem=null;
-					blockKeyByItemIndex.add(null);
-					continue;
-				}
-				if(currentBlockKey==null || prevItem==null || shouldSeparatePosts(prevItem, item)){
-					currentBlockKey=item.parentID!=null ? item.parentID : ("idx_"+i);
-					blockKeysScratch.add(currentBlockKey);
-				}
-				blockKeyByItemIndex.add(currentBlockKey);
-				prevItem=item;
-			}
-			postParityTracker.syncBlockOrder(blockKeysScratch);
+			postBlockCache.syncIfDirty(
+					displayItems,
+					supportsPostSeparation(),
+					BaseStatusListFragment.this::isSeparablePostItem,
+					BaseStatusListFragment.this::shouldSeparatePosts,
+					item->item.parentID,
+					postParityTracker
+			);
 		}
 
 		private void drawAlternatingPostBackgrounds(Canvas c, RecyclerView parent){
 			if(!supportsPostSeparation() || !alternatingBackgrounds || itemsTopToBottom.isEmpty())
 				return;
-			syncPostBlocks();
-			if(blockKeyByItemIndex.isEmpty())
+			if(postBlockCache.isDirty())
+				syncPostBlocks();
+			if(postBlockCache.isEmpty())
 				return;
 
 			int mainOffset=getMainAdapterOffset();
@@ -1578,9 +1623,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 				StatusDisplayItem.Holder<?> vh=itemsTopToBottom.get(i);
 				int adapterPos=vh.getAbsoluteAdapterPosition();
 				int itemIndex=adapterPos>=0 ? adapterPos-mainOffset : -1;
-				String blockKey=(itemIndex>=0 && itemIndex<blockKeyByItemIndex.size())
-						? blockKeyByItemIndex.get(itemIndex)
-						: null;
+				String blockKey=postBlockCache.getBlockKey(itemIndex);
 				boolean tinted=blockKey!=null && postParityTracker.isTinted(blockKey);
 
 				if(activeBlockKey!=null && (!tinted || !activeBlockKey.equals(blockKey))){
@@ -1619,10 +1662,10 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		}
 
 		private void drawTintedBlockRect(Canvas c, RecyclerView parent, String blockKey, float top, float bottom, float alpha, int firstItemIndex, int lastItemIndex){
-			if(firstItemIndex>0 && firstItemIndex<blockKeyByItemIndex.size() && blockKey.equals(blockKeyByItemIndex.get(firstItemIndex-1))){
+			if(firstItemIndex>0 && firstItemIndex<postBlockCache.size() && blockKey.equals(postBlockCache.getBlockKey(firstItemIndex-1))){
 				top=Math.min(top, 0f);
 			}
-			if(lastItemIndex>=0 && lastItemIndex+1<blockKeyByItemIndex.size() && blockKey.equals(blockKeyByItemIndex.get(lastItemIndex+1))){
+			if(lastItemIndex>=0 && lastItemIndex+1<postBlockCache.size() && blockKey.equals(postBlockCache.getBlockKey(lastItemIndex+1))){
 				bottom=Math.max(bottom, parent.getHeight());
 			}
 			if(bottom>top){
