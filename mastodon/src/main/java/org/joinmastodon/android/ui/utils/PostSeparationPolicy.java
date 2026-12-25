@@ -7,6 +7,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.function.BiPredicate;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Pure policy helpers for accessibility timeline post separation (dividers, spacing,
@@ -127,6 +130,81 @@ public final class PostSeparationPolicy{
 
 		public void clear(){
 			tintedByBlockKey.clear();
+		}
+	}
+
+	/**
+	 * Caches logical post block keys per display-item index and guards full-list
+	 * resyncs behind a {@code postBlocksDirty} flag so steady-state scroll frames
+	 * do not rescan {@code displayItems} or invoke {@link AlternatingPostParityTracker#syncBlockOrder}.
+	 */
+	public static final class PostBlockCache{
+		private final ArrayList<String> blockKeysScratch=new ArrayList<>();
+		private final ArrayList<String> blockKeyByItemIndex=new ArrayList<>();
+		private boolean postBlocksDirty=true;
+
+		public void markDirty(){
+			postBlocksDirty=true;
+		}
+
+		public boolean isDirty(){
+			return postBlocksDirty;
+		}
+
+		public boolean isEmpty(){
+			return blockKeyByItemIndex.isEmpty();
+		}
+
+		public int size(){
+			return blockKeyByItemIndex.size();
+		}
+
+		public String getBlockKey(int itemIndex){
+			return (itemIndex>=0 && itemIndex<blockKeyByItemIndex.size())
+					? blockKeyByItemIndex.get(itemIndex)
+					: null;
+		}
+
+		/**
+		 * Rebuilds the cached block-key index when {@code postBlocksDirty} is {@code true}
+		 * and clears the dirty flag. Returns {@code true} if a sync ran, or {@code false}
+		 * if the cache was already clean.
+		 */
+		public <T> boolean syncIfDirty(
+				List<T> items,
+				boolean supportsPostSeparation,
+				Predicate<T> isSeparable,
+				BiPredicate<T, T> shouldSeparate,
+				Function<T, String> parentIdExtractor,
+				AlternatingPostParityTracker parityTracker
+		){
+			if(!postBlocksDirty)
+				return false;
+			blockKeysScratch.clear();
+			blockKeyByItemIndex.clear();
+			postBlocksDirty=false;
+			if(!supportsPostSeparation || items==null || items.isEmpty())
+				return true;
+			String currentBlockKey=null;
+			T prevItem=null;
+			for(int i=0;i<items.size();i++){
+				T item=items.get(i);
+				if(!isSeparable.test(item)){
+					currentBlockKey=null;
+					prevItem=null;
+					blockKeyByItemIndex.add(null);
+					continue;
+				}
+				if(currentBlockKey==null || prevItem==null || shouldSeparate.test(prevItem, item)){
+					String parentID=parentIdExtractor.apply(item);
+					currentBlockKey=parentID!=null ? parentID : ("idx_"+i);
+					blockKeysScratch.add(currentBlockKey);
+				}
+				blockKeyByItemIndex.add(currentBlockKey);
+				prevItem=item;
+			}
+			parityTracker.syncBlockOrder(blockKeysScratch);
+			return true;
 		}
 	}
 }
