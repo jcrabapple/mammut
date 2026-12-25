@@ -103,6 +103,8 @@ public class NavMenuView extends FrameLayout{
 	private boolean fabHidden;
 	private int unreadCount;
 	private boolean unreadMore;
+	private int unreadConversationsCount;
+	private boolean unreadConversationsMore;
 
 	private final ArrayList<Animator> currentAnims=new ArrayList<>();
 	private final Rect fabHitRect=new Rect();
@@ -383,6 +385,12 @@ public class NavMenuView extends FrameLayout{
 		updateFabDescription();
 	}
 
+	public void setUnreadConversationsCount(int count, boolean more){
+		unreadConversationsCount=count;
+		unreadConversationsMore=more;
+		updateRowBadges();
+	}
+
 	/**
 	 * Shows the FAB again, e.g. on destination change or when returning from the composer.
 	 */
@@ -607,18 +615,24 @@ public class NavMenuView extends FrameLayout{
 
 	@SuppressLint("SetTextI18n")
 	private void updateRowBadges(){
-		TextView badge=rowBadges.get(NavDestination.NOTIFICATIONS);
-		View row=rows.get(NavDestination.NOTIFICATIONS);
+		updateRowBadge(NavDestination.NOTIFICATIONS, unreadCount, unreadMore, R.plurals.nav_cd_notifications_unread);
+		updateRowBadge(NavDestination.DIRECT_MESSAGES, unreadConversationsCount, unreadConversationsMore, R.plurals.nav_cd_direct_messages_unread);
+	}
+
+	@SuppressLint("SetTextI18n")
+	private void updateRowBadge(NavDestination dest, int count, boolean moreFlag, int unreadPluralsRes){
+		TextView badge=rowBadges.get(dest);
+		View row=rows.get(dest);
 		if(badge==null || row==null)
 			return;
-		if(unreadCount<=0){
+		if(count<=0){
 			badge.setVisibility(GONE);
-			row.setContentDescription(getContext().getString(NavDestination.NOTIFICATIONS.getContentDescriptionRes()));
+			row.setContentDescription(getContext().getString(dest.getContentDescriptionRes()));
 		}else{
-			boolean more=unreadMore || unreadCount>99;
-			badge.setText(more ? (Math.min(unreadCount, 99)+"+") : String.valueOf(unreadCount));
+			boolean more=moreFlag || count>99;
+			badge.setText(more ? (Math.min(count, 99)+"+") : String.valueOf(count));
 			badge.setVisibility(VISIBLE);
-			row.setContentDescription(getContext().getResources().getQuantityString(R.plurals.nav_cd_notifications_unread, unreadCount, unreadCount));
+			row.setContentDescription(getContext().getResources().getQuantityString(unreadPluralsRes, count, count));
 		}
 	}
 

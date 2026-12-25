@@ -545,16 +545,18 @@ public class UiUtils{
 
 	// MAMMUT: port from upstream master — mute/unmute a conversation with confirmation
 	public static void confirmToggleMuteConversation(Activity activity, String accountID, Status status, Runnable resultCallback){
+		boolean currentlyMuted=Boolean.TRUE.equals(status.muted);
 		showConfirmationAlert(activity,
-				status.muted ? R.string.mo_unmute_conversation : R.string.mo_mute_conversation,
-				status.muted ? R.string.mo_confirm_to_unmute_conversation : R.string.mo_confirm_to_mute_conversation,
-				status.muted ? R.string.do_unmute : R.string.do_mute,
-				()->new SetStatusConversationMuted(status.id, !status.muted)
+				currentlyMuted ? R.string.mo_unmute_conversation : R.string.mo_mute_conversation,
+				currentlyMuted ? R.string.mo_confirm_to_unmute_conversation : R.string.mo_confirm_to_mute_conversation,
+				currentlyMuted ? R.string.do_unmute : R.string.do_mute,
+				()->new SetStatusConversationMuted(status.id, !currentlyMuted)
 						.setCallback(new Callback<Status>(){
 							@Override
 							public void onSuccess(Status result){
+								status.muted=result.muted;
 								resultCallback.run();
-								Snackbar.showMessage(activity, result.muted ? R.string.mo_muted_conversation_successfully : R.string.mo_unmuted_conversation_successfully, Snackbar.DURATION_SHORT);
+								Snackbar.showMessage(activity, Boolean.TRUE.equals(result.muted) ? R.string.mo_muted_conversation_successfully : R.string.mo_unmuted_conversation_successfully, Snackbar.DURATION_SHORT);
 								E.post(new StatusMuteChangedEvent(result));
 							}
 
@@ -563,7 +565,7 @@ public class UiUtils{
 								error.showToast(activity);
 							}
 						})
-						.wrapProgress(activity, status.muted ? R.string.mo_unmuting : R.string.mo_muting, false)
+						.wrapProgress(activity, currentlyMuted ? R.string.mo_unmuting : R.string.mo_muting, false)
 						.exec(accountID));
 	}
 

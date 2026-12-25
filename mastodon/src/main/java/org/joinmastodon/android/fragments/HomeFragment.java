@@ -26,6 +26,7 @@ import org.joinmastodon.android.model.TimelineDefinition;
 import org.joinmastodon.android.ui.NavDestination;
 import org.joinmastodon.android.ui.NavMenuController;
 import org.joinmastodon.android.ui.utils.NavToolbarUtils;
+import org.joinmastodon.android.ui.utils.UnreadConversationsStore;
 import org.joinmastodon.android.ui.utils.UnreadNotificationCounter;
 import org.joinmastodon.android.ui.utils.UnreadNotificationStore;
 
@@ -42,6 +43,7 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 	private FrameLayout mainContainer;
 	private HomeTabFragment homeTabFragment;
 	private NotificationsListFragment notificationsFragment;
+	private ConversationsListFragment conversationsFragment;
 	private NavMenuController navMenuController;
 	private NavDestination currentDestination=NavDestination.HOME;
 	private boolean backCallbackRegistered;
@@ -62,6 +64,7 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 		super.onCreate(savedInstanceState);
 		accountID=getArguments().getString("account");
 		UnreadNotificationStore.addListener(unreadListener, accountID);
+		UnreadConversationsStore.addListener(unreadConversationsListener, accountID);
 		setTitle(R.string.app_name);
 
 		// MAMMUT: do NOT retain this fragment. Retaining it across activity.recreate()
@@ -78,6 +81,8 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 		}else if("notifications".equals(getArguments().getString("tab"))){
 			// MainActivity notification-tap entry point
 			currentDestination=NavDestination.NOTIFICATIONS;
+		}else if("direct_messages".equals(getArguments().getString("tab"))){
+			currentDestination=NavDestination.DIRECT_MESSAGES;
 		}
 
 		if(savedInstanceState==null){
@@ -89,6 +94,8 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 			args.putBoolean("noAutoLoad", true);
 			notificationsFragment=new NotificationsListFragment();
 			notificationsFragment.setArguments(new Bundle(args));
+			conversationsFragment=new ConversationsListFragment();
+			conversationsFragment.setArguments(new Bundle(args));
 			homeTabFragment.addPageChangeListener(homePageChangeListener);
 		}
 
@@ -98,6 +105,7 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 	@Override
 	public void onDestroy(){
 		UnreadNotificationStore.removeListener(unreadListener);
+		UnreadConversationsStore.removeListener(unreadConversationsListener);
 		super.onDestroy();
 		E.unregister(this);
 	}
@@ -131,7 +139,9 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 				tx.add(me.grishka.appkit.R.id.fragment_wrap, homeTabFragment);
 			if(!notificationsFragment.isAdded())
 				tx.add(me.grishka.appkit.R.id.fragment_wrap, notificationsFragment);
-			tx.hide(homeTabFragment).hide(notificationsFragment).show(current).commit();
+			if(!conversationsFragment.isAdded())
+				tx.add(me.grishka.appkit.R.id.fragment_wrap, conversationsFragment);
+			tx.hide(homeTabFragment).hide(notificationsFragment).hide(conversationsFragment).show(current).commit();
 			maybeTriggerLoading(current);
 		}
 
@@ -183,6 +193,7 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 			return;
 		homeTabFragment=(HomeTabFragment) getChildFragmentManager().getFragment(savedInstanceState, "homeTabFragment");
 		notificationsFragment=(NotificationsListFragment) getChildFragmentManager().getFragment(savedInstanceState, "notificationsFragment");
+		conversationsFragment=(ConversationsListFragment) getChildFragmentManager().getFragment(savedInstanceState, "conversationsFragment");
 		android.app.FragmentTransaction tx=getChildFragmentManager().beginTransaction();
 		if(homeTabFragment==null){
 			Bundle args=new Bundle();
@@ -199,6 +210,14 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 			notificationsFragment.setArguments(args);
 			tx.add(me.grishka.appkit.R.id.fragment_wrap, notificationsFragment);
 		}
+		if(conversationsFragment==null){
+			Bundle args=new Bundle();
+			args.putString("account", accountID);
+			args.putBoolean("noAutoLoad", true);
+			conversationsFragment=new ConversationsListFragment();
+			conversationsFragment.setArguments(args);
+			tx.add(me.grishka.appkit.R.id.fragment_wrap, conversationsFragment);
+		}
 		// R4 F1: register the page listener on the restored instance — the deduping
 		// registry keeps this to exactly one callback even if the view is recreated
 		// again without re-running onCreate.
@@ -208,6 +227,7 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 			current=homeTabFragment;
 		tx.hide(homeTabFragment)
 				.hide(notificationsFragment)
+				.hide(conversationsFragment)
 				.show(current)
 				.commit();
 		maybeTriggerLoading(current);
@@ -253,6 +273,8 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 			homeTabFragment.onApplyWindowInsets(topOnlyInsets);
 		if(notificationsFragment!=null)
 			notificationsFragment.onApplyWindowInsets(topOnlyInsets);
+		if(conversationsFragment!=null)
+			conversationsFragment.onApplyWindowInsets(topOnlyInsets);
 	}
 
 	// MAMMUT: on a retained recreation (e.g. the FAB-side toggle restarts the activity) the
@@ -268,6 +290,7 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 		WindowInsets topOnly=lastInsets.replaceSystemWindowInsets(0, top, 0, 0);
 		reapplyChildTopInset(homeTabFragment, topOnly, top);
 		reapplyChildTopInset(notificationsFragment, topOnly, top);
+		reapplyChildTopInset(conversationsFragment, topOnly, top);
 	}
 
 	private void reapplyChildTopInset(AppKitFragment child, WindowInsets topOnly, int top){
@@ -283,8 +306,16 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 
 	private Fragment fragmentForDestination(NavDestination destination){
 		// HOME, LOCAL and FEDERATED are pages of the home pager — one surface, one
-		// current timeline. Only notifications is a separate screen.
-		return destination==NavDestination.NOTIFICATIONS ? notificationsFragment : homeTabFragment;
+		// current timeline. Notifications and Direct Messages are separate screens.
+		return switch(destination){
+			case NOTIFICATIONS -> notificationsFragment;
+			case DIRECT_MESSAGES -> conversationsFragment;
+			default -> homeTabFragment;
+		};
+	}
+
+	private static boolean isStandaloneDestination(NavDestination destination){
+		return destination==NavDestination.NOTIFICATIONS || destination==NavDestination.DIRECT_MESSAGES;
 	}
 
 	private static TimelineDefinition.TimelineType timelineTypeFor(NavDestination destination){
@@ -306,7 +337,7 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 	/** MAMMUT: a swipe changed the visible timeline, so the menu must follow it. */
 	private void onHomePageChanged(){
 		updateScrollTarget();
-		if(navMenuController==null || homeTabFragment==null || currentDestination==NavDestination.NOTIFICATIONS)
+		if(navMenuController==null || homeTabFragment==null || isStandaloneDestination(currentDestination))
 			return;
 		NavDestination now=destinationFor(homeTabFragment.getCurrentTimelineType());
 		if(now!=currentDestination){
@@ -323,8 +354,8 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 	public void setDestination(NavDestination destination){
 		if(destination==currentDestination){
 			navMenuController.closeMenu();
-			Fragment current=destination==NavDestination.NOTIFICATIONS
-					? notificationsFragment
+			Fragment current=isStandaloneDestination(destination)
+					? fragmentForDestination(destination)
 					: homeTabFragment.getCurrentFragment();
 			if(current instanceof ScrollableToTop scrollable)
 				scrollable.scrollToTop();
@@ -333,7 +364,7 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 		navMenuController.closeMenu();
 		Fragment current=fragmentForDestination(currentDestination);
 		Fragment newFragment=fragmentForDestination(destination);
-		if(destination==NavDestination.NOTIFICATIONS){
+		if(isStandaloneDestination(destination)){
 			getChildFragmentManager().beginTransaction().hide(current).show(newFragment).commit();
 		}else{
 			// Show the pager, then select the page this destination names. An account
@@ -346,6 +377,7 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 				destination=NavDestination.HOME;
 			}
 		}
+		reapplyChildInsets();
 		maybeTriggerLoading(newFragment);
 		currentDestination=destination;
 		navMenuController.setDestination(destination);
@@ -375,7 +407,7 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 	}
 
 	private void updateScrollTarget(){
-		if(navMenuController==null || !isAdded() || homeTabFragment==null || notificationsFragment==null)
+		if(navMenuController==null || !isAdded() || homeTabFragment==null || notificationsFragment==null || conversationsFragment==null)
 			return;
 		Fragment f=fragmentForDestination(currentDestination);
 		if(f==homeTabFragment)
@@ -434,12 +466,14 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 		// save runs — only persist what actually exists.
 		if(homeTabFragment!=null && homeTabFragment.isAdded()) getChildFragmentManager().putFragment(outState, "homeTabFragment", homeTabFragment);
 		if(notificationsFragment!=null && notificationsFragment.isAdded()) getChildFragmentManager().putFragment(outState, "notificationsFragment", notificationsFragment);
+		if(conversationsFragment!=null && conversationsFragment.isAdded()) getChildFragmentManager().putFragment(outState, "conversationsFragment", conversationsFragment);
 	}
 
 	@Override
 	protected void onShown(){
 		super.onShown();
 		reloadNotificationsForUnreadCount();
+		UnreadConversationsStore.refresh(accountID);
 		navMenuController.showFab();
 		updateScrollTarget();
 	}
@@ -452,6 +486,11 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 	private final UnreadNotificationStore.Listener unreadListener=(count, more)->{
 		if(navMenuController!=null)
 			navMenuController.setUnreadCount(count, more);
+	};
+
+	private final UnreadConversationsStore.Listener unreadConversationsListener=(count, more)->{
+		if(navMenuController!=null)
+			navMenuController.setUnreadConversationsCount(count, more);
 	};
 
 	@Subscribe
@@ -468,6 +507,8 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 			return;
 		if(notificationsFragment!=null && notificationsFragment.loaded)
 			notificationsFragment.rebuildAllDisplayItems();
+		if(conversationsFragment!=null && conversationsFragment.loaded)
+			conversationsFragment.rebuildAllDisplayItems();
 	}
 
 	@Override

@@ -16,14 +16,28 @@
 	<string name="nav_subtitle_federated">The known fediverse</string>
 	<string name="nav_destination_notifications">Notifications</string>
 	<string name="nav_subtitle_notifications">Mentions &amp; activity</string>
+	<string name="nav_destination_direct_messages">Direct messages</string>
+	<string name="nav_subtitle_direct_messages">Private conversations</string>
 	<string name="nav_thread">Conversation</string>
 	<string name="nav_subtitle_thread_origin">From %s</string>
 	<string name="nav_cd_home_timeline">Home timeline</string>
 	<string name="nav_cd_local_timeline">Local timeline</string>
 	<string name="nav_cd_federated_timeline">Federated timeline</string>
+	<string name="nav_cd_direct_messages">Direct messages</string>
 	<string name="nav_cd_compose">Compose new post</string>
 	<plurals name="nav_cd_notifications_unread">
 		<item quantity="one">Notifications, %d unread</item>
 		<item quantity="other">Notifications, %d unread</item>
 	</plurals>
+	<plurals name="nav_cd_direct_messages_unread">
+		<item quantity="one">Direct messages, %d unread</item>
+		<item quantity="other">Direct messages, %d unread</item>
+	</plurals>
+	<string name="new_direct_message">New direct message</string>
+	<string name="delete_conversation">Delete conversation</string>
+	<string name="confirm_delete_conversation">Remove this conversation from your inbox? The posts themselves will remain for other participants.</string>
+	<string name="conversation_deleted">Conversation deleted</string>
+	<string name="direct_messages_empty">No direct messages yet</string>
+	<string name="conversation_participants_fallback">Direct message</string>
+	<string name="conversation_unread_label">Unread · %s</string>
 </resources>

@@ -8,13 +8,14 @@ import androidx.annotation.DrawableRes;
 import androidx.annotation.StringRes;
 
 /**
- * MAMMUT: the four root destinations reachable from the navigation FAB.
+ * MAMMUT: the root destinations reachable from the navigation FAB.
  */
 public enum NavDestination{
 	HOME,
 	LOCAL,
 	FEDERATED,
-	NOTIFICATIONS;
+	NOTIFICATIONS,
+	DIRECT_MESSAGES;
 
 	@StringRes
 	public int getTitleRes(){
@@ -23,6 +24,7 @@ public enum NavDestination{
 			case LOCAL -> R.string.nav_destination_local;
 			case FEDERATED -> R.string.nav_destination_federated;
 			case NOTIFICATIONS -> R.string.notifications;
+			case DIRECT_MESSAGES -> R.string.nav_destination_direct_messages;
 		};
 	}
 
@@ -33,6 +35,7 @@ public enum NavDestination{
 			case LOCAL -> R.string.nav_subtitle_local;
 			case FEDERATED -> R.string.nav_subtitle_federated;
 			case NOTIFICATIONS -> R.string.nav_subtitle_notifications;
+			case DIRECT_MESSAGES -> R.string.nav_subtitle_direct_messages;
 		};
 	}
 
@@ -43,6 +46,7 @@ public enum NavDestination{
 			case LOCAL -> R.drawable.ic_nav_local_24;
 			case FEDERATED -> R.drawable.ic_nav_federated_24;
 			case NOTIFICATIONS -> R.drawable.ic_nav_notifications_24;
+			case DIRECT_MESSAGES -> R.drawable.ic_nav_direct_messages_24;
 		};
 	}
 
@@ -53,6 +57,7 @@ public enum NavDestination{
 			case LOCAL -> R.string.nav_cd_local_timeline;
 			case FEDERATED -> R.string.nav_cd_federated_timeline;
 			case NOTIFICATIONS -> R.string.notifications;
+			case DIRECT_MESSAGES -> R.string.nav_cd_direct_messages;
 		};
 	}
 
