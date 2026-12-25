@@ -1,31 +1,24 @@
 package org.joinmastodon.android.fragments.discover;
 
 import android.net.Uri;
-import android.os.Bundle;
 import android.util.Log;
 
 import org.joinmastodon.android.api.requests.trends.GetTrendingStatuses;
 import org.joinmastodon.android.api.session.AccountSessionManager;
-import org.joinmastodon.android.fragments.StatusListFragment;
-import org.joinmastodon.android.model.FilterContext;
 import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.ui.utils.DiscoverInfoBannerHelper;
 
 import java.util.List;
 
-import androidx.recyclerview.widget.RecyclerView;
 import me.grishka.appkit.api.SimpleCallback;
-import me.grishka.appkit.utils.MergeRecyclerAdapter;
 
-public class DiscoverPostsFragment extends StatusListFragment{
+public class DiscoverPostsFragment extends BaseDiscoverTimelineFragment{
 	private static final String TAG="DiscoverPostsFragment";
-	private DiscoverInfoBannerHelper bannerHelper;
 	private int realOffset=0;
 
 	@Override
-	public void onCreate(Bundle savedInstanceState){
-		super.onCreate(savedInstanceState);
-		bannerHelper=new DiscoverInfoBannerHelper(DiscoverInfoBannerHelper.BannerType.TRENDING_POSTS, accountID);
+	protected DiscoverInfoBannerHelper.BannerType getBannerType(){
+		return DiscoverInfoBannerHelper.BannerType.TRENDING_POSTS;
 	}
 
 	@Override
@@ -39,7 +32,7 @@ public class DiscoverPostsFragment extends StatusListFragment{
 					public void onSuccess(List<Status> result){
 						boolean hasMore=!result.isEmpty();
 						realOffset+=result.size();
-						AccountSessionManager.get(accountID).filterStatuses(result, FilterContext.PUBLIC);
+						AccountSessionManager.get(accountID).filterStatuses(result, getFilterContext());
 						Log.i(TAG, "trending statuses: "+result.size()+" items after filtering");
 						onDataLoaded(result, hasMore);
 						bannerHelper.onBannerBecameVisible();
@@ -51,19 +44,6 @@ public class DiscoverPostsFragment extends StatusListFragment{
 						super.onError(error);
 					}
 				}).exec(accountID);
-	}
-
-	@Override
-	protected RecyclerView.Adapter getAdapter(){
-		MergeRecyclerAdapter adapter=new MergeRecyclerAdapter();
-		bannerHelper.maybeAddBanner(list, adapter);
-		adapter.addAdapter(super.getAdapter());
-		return adapter;
-	}
-
-	@Override
-	protected FilterContext getFilterContext() {
-		return FilterContext.PUBLIC;
 	}
 
 	@Override
