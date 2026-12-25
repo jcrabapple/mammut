@@ -8,9 +8,11 @@ import android.text.TextUtils;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 
+import org.joinmastodon.android.E;
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.FediScrobbleClient;
+import org.joinmastodon.android.events.StatusDisplaySettingsChangedEvent;
 import org.joinmastodon.android.model.viewmodel.CheckableListItem;
 import org.joinmastodon.android.model.viewmodel.ListItem;
 import org.joinmastodon.android.model.viewmodel.SectionHeaderListItem;
@@ -70,6 +72,7 @@ public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
 	protected void onHidden(){
 		super.onHidden();
 		persistToggles();
+		E.post(new StatusDisplaySettingsChangedEvent(accountID));
 	}
 
 	private void persistToggles(){
@@ -150,6 +153,7 @@ public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
 					FediScrobbleClient.clearCaches();
 					instanceItem.subtitle=getInstanceSummary();
 					rebindItem(instanceItem);
+					E.post(new StatusDisplaySettingsChangedEvent(accountID));
 				})
 				.setNegativeButton(R.string.cancel, null)
 				.create();
@@ -161,6 +165,7 @@ public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
 				FediScrobbleClient.clearCaches();
 				instanceItem.subtitle=getInstanceSummary();
 				rebindItem(instanceItem);
+				E.post(new StatusDisplaySettingsChangedEvent(accountID));
 				dlg.dismiss();
 				return;
 			}
@@ -174,6 +179,7 @@ public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
 			FediScrobbleClient.clearCaches();
 			instanceItem.subtitle=getInstanceSummary();
 			rebindItem(instanceItem);
+			E.post(new StatusDisplaySettingsChangedEvent(accountID));
 			dlg.dismiss();
 		}));
 		dlg.show();

@@ -49,7 +49,7 @@ import me.grishka.appkit.FragmentStackActivity;
 import me.grishka.appkit.utils.V;
 
 public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
-	private ListItem<Void> themeItem, colorItem, typefaceItem, postSeparationItem, fediScrobbleItem;
+	private ListItem<Void> themeItem, colorItem, typefaceItem, postSeparationItem;
 	private CheckableListItem<Void> trueBlackModeItem, enhanceTextSizeItem;
 	private CheckableListItem<Void> fabLeftItem, hideFabItem, marqueeItem;
 	private AccountLocalPreferences lp;
@@ -77,7 +77,6 @@ public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 		items.add(hideFabItem=new CheckableListItem<>(R.string.sk_settings_hide_fab, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.autoHideFab, R.drawable.ic_fluent_edit_24_regular, this::toggleCheckableItem));
 		items.add(marqueeItem=new CheckableListItem<>(R.string.sk_settings_enable_marquee, R.string.mo_setting_marquee_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.toolbarMarquee, R.drawable.ic_fluent_text_more_24_regular, this::toggleCheckableItem));
 		items.add(postSeparationItem=new ListItem<>(getString(R.string.settings_post_separation_row), SettingsAccessibilityFragment.formatSeparationSummary(getActivity()), R.drawable.ic_fluent_timeline_24_regular, this::onPostSeparationClick));
-		items.add(fediScrobbleItem=new ListItem<>(getString(R.string.mo_settings_cat_fediscrobble), getFediScrobbleSummary(), R.drawable.ic_fluent_music_note_2_24_regular, this::onFediScrobbleClick));
 		onDataLoaded(items);
 	}
 
@@ -92,28 +91,12 @@ public class SettingsDisplayFragment extends BaseSettingsFragment<Void>{
 			enhanceTextSizeItem.checked=GlobalUserPreferences.enhanceTextSize;
 			rebindItem(enhanceTextSizeItem);
 		}
-		if(fediScrobbleItem!=null){
-			fediScrobbleItem.subtitle=getFediScrobbleSummary();
-			rebindItem(fediScrobbleItem);
-		}
 	}
 
 	private void onPostSeparationClick(ListItem<?> item){
 		Bundle args=new Bundle();
 		args.putString("account", accountID);
 		Nav.go(getActivity(), SettingsAccessibilityFragment.class, args);
-	}
-
-	private String getFediScrobbleSummary(){
-		return getString(GlobalUserPreferences.fediScrobbleEnabled
-				? R.string.mo_settings_fediscrobble_summary_on
-				: R.string.mo_settings_fediscrobble_summary_off);
-	}
-
-	private void onFediScrobbleClick(ListItem<?> item){
-		Bundle args=new Bundle();
-		args.putString("account", accountID);
-		Nav.go(getActivity(), SettingsFediScrobbleFragment.class, args);
 	}
 
 	@Override
