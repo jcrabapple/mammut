@@ -143,4 +143,48 @@ public class HomeMarkerResolutionTest{
 		assertEquals(2, deleted.targetIndex);
 		assertEquals("200", deleted.markerId);
 	}
+
+	@Test
+	public void startupTwentyPostPrependWithGapRequestsAnchoredWindowInsteadOfAborting(){
+		// Simulates loadNewPosts() prepending 20 posts [125..106] with hasGapAfter=true on 106
+		// above cached posts [100..96], while synced marker 103 sits inside the gap.
+		List<String> loadedIds=new java.util.ArrayList<>();
+		List<Boolean> gaps=new java.util.ArrayList<>();
+		for(int id=125; id>=106; id--){
+			loadedIds.add(String.valueOf(id));
+			gaps.add(id==106);
+		}
+		for(int id=100; id>=96; id--){
+			loadedIds.add(String.valueOf(id));
+			gaps.add(false);
+		}
+		Result resolution=HomeMarkerResolution.resolve("103", "100", loadedIds, gaps);
+		assertEquals(Action.FETCH_MARKER_WINDOW, resolution.action);
+		assertEquals(-1, resolution.targetIndex);
+		assertEquals("103", resolution.markerId);
+		assertTrue(HomeMarkerWindowHelper.shouldAttemptFetch(resolution.markerId, null));
+		assertFalse(HomeMarkerWindowHelper.shouldAttemptFetch(resolution.markerId, "103"));
+	}
+
+	@Test
+	public void markerMoreThanFortyPostsBelowTopInsideGapRequestsFetchAndAllowsSingleAttempt(){
+		// 20 newest posts [250..231 (gap)] above cached [100..91]; marker 180 is 70 posts below top.
+		List<String> loadedIds=new java.util.ArrayList<>();
+		List<Boolean> gaps=new java.util.ArrayList<>();
+		for(int id=250; id>=231; id--){
+			loadedIds.add(String.valueOf(id));
+			gaps.add(id==231);
+		}
+		for(int id=100; id>=91; id--){
+			loadedIds.add(String.valueOf(id));
+			gaps.add(false);
+		}
+		Result resolution=HomeMarkerResolution.resolve("180", "100", loadedIds, gaps);
+		assertEquals(Action.FETCH_MARKER_WINDOW, resolution.action);
+		assertEquals("180", resolution.markerId);
+		assertTrue(HomeMarkerWindowHelper.shouldAttemptFetch("180", null));
+		assertFalse(HomeMarkerWindowHelper.shouldAttemptFetch("180", "180"));
+		// A newer marker ID is still allowed one attempt.
+		assertTrue(HomeMarkerWindowHelper.shouldAttemptFetch("190", "180"));
+	}
 }

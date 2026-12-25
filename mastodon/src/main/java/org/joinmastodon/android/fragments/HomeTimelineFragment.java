@@ -50,6 +50,7 @@ import org.joinmastodon.android.api.requests.timelines.GetListTimeline;
 import org.joinmastodon.android.api.requests.timelines.GetPublicTimeline;
 import org.joinmastodon.android.api.session.AccountSession;
 import org.joinmastodon.android.api.session.AccountSessionManager;
+import org.joinmastodon.android.api.session.HomeMarkerWindowHelper;
 import org.joinmastodon.android.events.DismissDonationCampaignBannerEvent;
 import org.joinmastodon.android.events.FollowedHashtagsUpdatedEvent;
 import org.joinmastodon.android.events.HomeMarkerUpdatedEvent;
@@ -939,8 +940,12 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 				}
 				if(displayIndex>=0){
 					llm.scrollToPositionWithOffset(displayIndex+getMainAdapterOffset(), 0);
-					if(displayIndex==0 && newPostsBtnShown)
-						hideNewPostsButton();
+					if(displayIndex==0){
+						if(newPostsBtnShown)
+							hideNewPostsButton();
+					}else if(HomeMarkerWindowHelper.shouldShowNewPostsButton(displayIndex, GlobalUserPreferences.showNewPostsButton) && newPostsBtnWrap!=null){
+						showNewPostsButton();
+					}
 					AccountSessionManager.get(accountID).setHomeMarker(pendingHomeMarker);
 					localMarkerReferenceID=targetPostId;
 				}
@@ -948,13 +953,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 				homeMarkerRestoreAllowed=false;
 			}
 			case FETCH_MARKER_WINDOW -> {
-				if(pendingHomeMarker.equals(lastFetchedMarkerWindowID)){
-					pendingHomeMarker=null;
-					homeMarkerRestoreAllowed=false;
-					return;
-				}
-				boolean newerThanCached=data.isEmpty() || ObjectIdComparator.INSTANCE.compare(pendingHomeMarker, data.get(0).id)>0;
-				if(!newerThanCached){
+				if(!HomeMarkerWindowHelper.shouldAttemptFetch(pendingHomeMarker, lastFetchedMarkerWindowID)){
 					pendingHomeMarker=null;
 					homeMarkerRestoreAllowed=false;
 					return;
@@ -967,41 +966,75 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 	private void fetchHomeMarkerWindow(String markerId){
 		lastFetchedMarkerWindowID=markerId;
 		final int generation=homeMarkerSyncGeneration;
-		markerFetchRequest=new GetHomeTimeline(null, null, 40, null)
+		HomeMarkerWindowHelper.PageParams newerParams=HomeMarkerWindowHelper.buildNewerPageParams(markerId);
+		markerFetchRequest=new GetHomeTimeline(newerParams.maxID, newerParams.minID, newerParams.limit, newerParams.sinceID)
 				.setCallback(new Callback<>(){
 					@Override
-					public void onSuccess(List<Status> result){
+					public void onSuccess(List<Status> newerResult){
 						if(generation!=homeMarkerSyncGeneration)
 							return;
 						markerFetchRequest=null;
 						if(getActivity()==null || listMode!=ListMode.FOLLOWING || !homeMarkerRestoreAllowed || userScrolledManually)
 							return;
-						if(result==null || result.isEmpty()){
+						fetchHomeMarkerOlderPage(generation, newerResult);
+					}
+
+					@Override
+					public void onError(ErrorResponse error){
+						if(generation!=homeMarkerSyncGeneration)
+							return;
+						markerFetchRequest=null;
+						pendingHomeMarker=null;
+						homeMarkerRestoreAllowed=false;
+					}
+				})
+				.exec(accountID);
+	}
+
+	private void fetchHomeMarkerOlderPage(int generation, List<Status> newerResult){
+		HomeMarkerWindowHelper.PageParams olderParams=HomeMarkerWindowHelper.buildOlderPageParams(newerResult);
+		markerFetchRequest=new GetHomeTimeline(olderParams.maxID, olderParams.minID, olderParams.limit, olderParams.sinceID)
+				.setCallback(new Callback<>(){
+					@Override
+					public void onSuccess(List<Status> olderResult){
+						if(generation!=homeMarkerSyncGeneration)
+							return;
+						markerFetchRequest=null;
+						if(getActivity()==null || listMode!=ListMode.FOLLOWING || !homeMarkerRestoreAllowed || userScrolledManually)
+							return;
+						List<Status> rawWindow=HomeMarkerWindowHelper.combineRawWindow(newerResult, olderResult);
+						if(rawWindow.isEmpty()){
 							pendingHomeMarker=null;
 							homeMarkerRestoreAllowed=false;
 							return;
 						}
-						Set<String> existingPostIDs=data.stream().map(s->s.id).collect(Collectors.toSet());
-						boolean intersectsExisting=false;
-						for(Status s:result){
-							if(existingPostIDs.contains(s.id)){
-								intersectsExisting=true;
-								break;
+						List<Status> filteredWindow=new ArrayList<>(rawWindow);
+						AccountSessionManager.get(accountID).filterStatuses(filteredWindow, FilterContext.HOME);
+						HomeMarkerWindowHelper.MergeResult mergeResult=HomeMarkerWindowHelper.mergeWindow(data, rawWindow, filteredWindow);
+						if(!mergeResult.added.isEmpty()){
+							for(Status s:mergeResult.added){
+								addAccountToKnown(s);
 							}
+							postprocessNewlyLoadedStatuses(mergeResult.added);
 						}
-						List<Status> toAdd=new ArrayList<>();
-						for(Status s:result){
-							if(!existingPostIDs.contains(s.id))
-								toAdd.add(s);
-						}
-						if(!toAdd.isEmpty()){
-							AccountSessionManager.get(accountID).filterStatuses(toAdd, FilterContext.HOME);
-							if(!toAdd.isEmpty()){
-								if(!data.isEmpty() && !intersectsExisting){
-									toAdd.get(toAdd.size()-1).hasGapAfter=true;
+						if(!mergeResult.changedForCache.isEmpty() || !mergeResult.added.isEmpty()){
+							data.clear();
+							data.addAll(mergeResult.merged);
+							if(!data.isEmpty()){
+								String oldestId=data.get(data.size()-1).id;
+								if(maxID==null || ObjectIdComparator.INSTANCE.compare(oldestId, maxID)<0){
+									maxID=oldestId;
 								}
-								prependItems(toAdd, true);
-								AccountSessionManager.getInstance().getAccount(accountID).getCacheController().putHomeTimeline(new ArrayList<>(toAdd), false);
+							}
+							if(adapter!=null){
+								rebuildAllDisplayItems();
+								populateNestedQuotes(displayItems);
+							}
+							if(!mergeResult.added.isEmpty()){
+								loadRelationships(mergeResult.added.stream().map(Status::getAccountID).filter(Objects::nonNull).collect(Collectors.toSet()));
+							}
+							if(!mergeResult.changedForCache.isEmpty()){
+								AccountSessionManager.getInstance().getAccount(accountID).getCacheController().putHomeTimeline(new ArrayList<>(mergeResult.changedForCache), false);
 							}
 						}
 						maybeRestoreHomeMarker();
