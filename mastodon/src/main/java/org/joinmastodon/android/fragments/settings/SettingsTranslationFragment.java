@@ -7,9 +7,11 @@ import android.text.InputType;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 
+import org.joinmastodon.android.E;
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.LibreTranslateClient;
+import org.joinmastodon.android.events.StatusDisplaySettingsChangedEvent;
 import org.joinmastodon.android.model.viewmodel.CheckableListItem;
 import org.joinmastodon.android.model.viewmodel.ListItem;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
@@ -30,9 +32,13 @@ public class SettingsTranslationFragment extends BaseSettingsFragment<Void>{
 		super.onCreate(savedInstanceState);
 		setTitle(R.string.settings_cat_translation);
 
+		translationServiceItem=new ListItem<>(getString(R.string.mo_translation_service), getTranslationServiceValue(), R.drawable.ic_fluent_translate_24_regular, this::onTranslationServiceClick);
+		translateOpenedItem=new CheckableListItem<>(R.string.sk_settings_translate_only_opened, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.translateButtonOpenedOnly, R.drawable.ic_fluent_translate_24_regular, this::toggleCheckableItem);
+		updateTranslateOpenedEnabledState();
+
 		onDataLoaded(List.of(
-				translationServiceItem=new ListItem<>(getString(R.string.mo_translation_service), getTranslationServiceValue(), R.drawable.ic_fluent_translate_24_regular, this::onTranslationServiceClick),
-				translateOpenedItem=new CheckableListItem<>(R.string.sk_settings_translate_only_opened, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.translateButtonOpenedOnly, R.drawable.ic_fluent_translate_24_regular, this::toggleCheckableItem)
+				translationServiceItem,
+				translateOpenedItem
 		));
 	}
 
@@ -44,6 +50,15 @@ public class SettingsTranslationFragment extends BaseSettingsFragment<Void>{
 		super.onHidden();
 		GlobalUserPreferences.translateButtonOpenedOnly=translateOpenedItem.checked;
 		GlobalUserPreferences.save();
+		E.post(new StatusDisplaySettingsChangedEvent(accountID));
+	}
+
+	static boolean isTranslateOpenedEnabled(GlobalUserPreferences.TranslationService service){
+		return service!=null && service!=GlobalUserPreferences.TranslationService.OFF;
+	}
+
+	private void updateTranslateOpenedEnabledState(){
+		translateOpenedItem.isEnabled=isTranslateOpenedEnabled(GlobalUserPreferences.translationService);
 	}
 
 	private String getTranslationServiceValue(){
@@ -83,6 +98,9 @@ public class SettingsTranslationFragment extends BaseSettingsFragment<Void>{
 						GlobalUserPreferences.save();
 						translationServiceItem.subtitle=getTranslationServiceValue();
 						rebindItem(translationServiceItem);
+						updateTranslateOpenedEnabledState();
+						rebindItem(translateOpenedItem);
+						E.post(new StatusDisplaySettingsChangedEvent(accountID));
 					}
 				})
 				.setNegativeButton(R.string.cancel, null)
@@ -126,6 +144,9 @@ public class SettingsTranslationFragment extends BaseSettingsFragment<Void>{
 			GlobalUserPreferences.save();
 			translationServiceItem.subtitle=getTranslationServiceValue();
 			rebindItem(translationServiceItem);
+			updateTranslateOpenedEnabledState();
+			rebindItem(translateOpenedItem);
+			E.post(new StatusDisplaySettingsChangedEvent(accountID));
 			dialog.dismiss();
 		});
 	}

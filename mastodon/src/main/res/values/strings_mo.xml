@@ -182,7 +182,5 @@
 	<string name="mo_settings_fediscrobble_instance_hint">https://fediscrobble.app</string>
 	<string name="mo_settings_fediscrobble_instance_reset">Use default</string>
 	<string name="mo_settings_fediscrobble_instance_invalid">Enter a valid https:// URL or leave blank for default</string>
-	<string name="mo_settings_fediscrobble_summary_on">Enabled</string>
-	<string name="mo_settings_fediscrobble_summary_off">Off</string>
 	<string name="mo_notification_type_quoted_update">Edited quoted posts</string>
 </resources>
