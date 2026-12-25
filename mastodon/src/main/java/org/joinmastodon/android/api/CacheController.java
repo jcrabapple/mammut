@@ -25,6 +25,7 @@ import org.joinmastodon.android.model.FollowList;
 import org.joinmastodon.android.model.Notification;
 import org.joinmastodon.android.model.NotificationGroup;
 import org.joinmastodon.android.model.NotificationType;
+import org.joinmastodon.android.model.NotificationTypeFilter;
 import org.joinmastodon.android.model.PaginatedResponse;
 import org.joinmastodon.android.model.SearchResult;
 import org.joinmastodon.android.model.Status;
@@ -51,6 +52,7 @@ import me.grishka.appkit.utils.WorkerThread;
 public class CacheController{
 	private static final String TAG="CacheController";
 	private static final int DB_VERSION=5;
+	private static final String MISC_KEY_NOTIFICATIONS_ALL_FILTER="notifications_all_filter";
 	public static final WorkerThread databaseThread=new WorkerThread("databaseThread");
 	public static final Handler uiHandler=new Handler(Looper.getMainLooper());
 
@@ -58,6 +60,8 @@ public class CacheController{
 	private DatabaseHelper db;
 	private final Runnable databaseCloseRunnable=this::closeDatabase;
 	private boolean loadingNotifications;
+	private String loadingNotificationsFilterSig;
+	private volatile String activeAllFilterSig;
 	private final ArrayList<Callback<PaginatedResponse<List<NotificationViewModel>>>> pendingNotificationsCallbacks=new ArrayList<>();
 	private List<FollowList> lists;
 
@@ -195,10 +199,28 @@ public class CacheController{
 	}
 
 	public void getNotifications(String maxID, int count, boolean onlyMentions, boolean forceReload, Callback<PaginatedResponse<List<NotificationViewModel>>> callback){
+		getNotifications(maxID, count, onlyMentions, onlyMentions ? EnumSet.of(NotificationType.MENTION) : EnumSet.allOf(NotificationType.class), forceReload, callback);
+	}
+
+	public void getNotifications(String maxID, int count, boolean onlyMentions, EnumSet<NotificationType> includeTypes, boolean forceReload, Callback<PaginatedResponse<List<NotificationViewModel>>> callback){
+		final EnumSet<NotificationType> effectiveIncludeTypes=onlyMentions
+				? EnumSet.of(NotificationType.MENTION)
+				: (includeTypes==null || includeTypes.isEmpty() ? EnumSet.allOf(NotificationType.class) : EnumSet.copyOf(includeTypes));
+		final String filterSig=onlyMentions ? null : NotificationTypeFilter.signature(effectiveIncludeTypes);
 		cancelDelayedClose();
 		databaseThread.postRunnable(()->{
 			try{
-				if(!forceReload){
+				boolean effectiveForceReload=forceReload;
+				if(!onlyMentions){
+					activeAllFilterSig=filterSig;
+					SQLiteDatabase db=getOrOpenDatabase();
+					String storedFilterSig=loadMiscString(db, MISC_KEY_NOTIFICATIONS_ALL_FILTER);
+					if(!Objects.equals(storedFilterSig, filterSig)){
+						clearNotificationsAllTables(db);
+						effectiveForceReload=true;
+					}
+				}
+				if(!effectiveForceReload){
 					SQLiteDatabase db=getOrOpenDatabase();
 					String suffix=onlyMentions ? "mentions" : "all";
 					String table="notifications_"+suffix;
@@ -220,6 +242,7 @@ public class CacheController{
 								result.add(ntf);
 							}while(cursor.moveToNext());
 							String _newMaxID=newMaxID;
+							List<NotificationGroup> filteredGroups=NotificationTypeFilter.filterGroups(result, effectiveIncludeTypes);
 							HashMap<String, Account> accounts=new HashMap<>();
 							HashMap<String, Status> statuses=new HashMap<>();
 							if(!needAccounts.isEmpty()){
@@ -242,7 +265,7 @@ public class CacheController{
 									}
 								}
 							}
-							List<NotificationViewModel> notifications=makeNotificationViewModels(result, accounts, statuses);
+							List<NotificationViewModel> notifications=makeNotificationViewModels(filteredGroups, accounts, statuses);
 							AccountSessionManager.get(accountID).filterStatusContainingObjects(notifications, n->n.status, FilterContext.NOTIFICATIONS);
 							uiHandler.post(()->callback.onSuccess(new PaginatedResponse<>(notifications, _newMaxID)));
 							return;
@@ -253,23 +276,30 @@ public class CacheController{
 				}
 
 				final boolean coalesce=!onlyMentions && maxID==null;
+				boolean coalescedLeader=false;
 				if(coalesce){
 					synchronized(pendingNotificationsCallbacks){
-						if(loadingNotifications){
+						if(loadingNotifications && Objects.equals(loadingNotificationsFilterSig, filterSig)){
 							pendingNotificationsCallbacks.add(callback);
 							return;
 						}
-						loadingNotifications=true;
+						if(!loadingNotifications){
+							loadingNotifications=true;
+							loadingNotificationsFilterSig=filterSig;
+							coalescedLeader=true;
+						}
 					}
 				}
+				final boolean isCoalescedLeader=coalescedLeader;
 				long apiVersion;
 				try{
 					apiVersion=AccountSessionManager.get(accountID).getInstanceInfo().getApiVersion();
 				}catch(RuntimeException x){
-					if(coalesce){
+					if(isCoalescedLeader){
 						List<Callback<PaginatedResponse<List<NotificationViewModel>>>> pending;
 						synchronized(pendingNotificationsCallbacks){
 							loadingNotifications=false;
+							loadingNotificationsFilterSig=null;
 							pending=new ArrayList<>(pendingNotificationsCallbacks);
 							pendingNotificationsCallbacks.clear();
 						}
@@ -286,22 +316,24 @@ public class CacheController{
 					return;
 				}
 				if(apiVersion>=2){
-					new GetNotificationsV2(maxID, count, onlyMentions ? EnumSet.of(NotificationType.MENTION): EnumSet.allOf(NotificationType.class), NotificationType.getGroupableTypes())
+					new GetNotificationsV2(maxID, count, effectiveIncludeTypes, NotificationType.getGroupableTypes())
 							.setCallback(new Callback<>(){
 								@Override
 								public void onSuccess(GetNotificationsV2.GroupedNotificationsResults result){
+									String nextMaxID=result.notificationGroups.isEmpty() ? null : result.notificationGroups.get(result.notificationGroups.size()-1).pageMinId;
+									List<NotificationGroup> filteredGroups=NotificationTypeFilter.filterGroups(result.notificationGroups, effectiveIncludeTypes);
 									Map<String, Account> accounts=result.accounts.stream().collect(Collectors.toMap(a->a.id, Function.identity(), (a1, a2)->a2));
 									Map<String, Status> statuses=result.statuses.stream().collect(Collectors.toMap(s->s.id, Function.identity(), (s1, s2)->s2));
-									List<NotificationViewModel> notifications=makeNotificationViewModels(result.notificationGroups, accounts, statuses);
+									List<NotificationViewModel> notifications=makeNotificationViewModels(filteredGroups, accounts, statuses);
 									AccountSessionManager.get(accountID).filterStatusContainingObjects(notifications, n->n.status, FilterContext.NOTIFICATIONS);
-									databaseThread.postRunnable(()->putNotifications(result.notificationGroups, result.accounts, result.statuses, onlyMentions, maxID==null), 0);
-									PaginatedResponse<List<NotificationViewModel>> res=new PaginatedResponse<>(notifications,
-											result.notificationGroups.isEmpty() ? null : result.notificationGroups.get(result.notificationGroups.size()-1).pageMinId);
+									databaseThread.postRunnable(()->putNotifications(filteredGroups, result.accounts, result.statuses, onlyMentions, maxID==null, filterSig), 0);
+									PaginatedResponse<List<NotificationViewModel>> res=new PaginatedResponse<>(notifications, nextMaxID);
 									callback.onSuccess(res);
-									if(coalesce){
+									if(isCoalescedLeader){
 										List<Callback<PaginatedResponse<List<NotificationViewModel>>>> pending;
 										synchronized(pendingNotificationsCallbacks){
 											loadingNotifications=false;
+											loadingNotificationsFilterSig=null;
 											pending=new ArrayList<>(pendingNotificationsCallbacks);
 											pendingNotificationsCallbacks.clear();
 										}
@@ -314,10 +346,11 @@ public class CacheController{
 								@Override
 								public void onError(ErrorResponse error){
 									callback.onError(error);
-									if(coalesce){
+									if(isCoalescedLeader){
 										List<Callback<PaginatedResponse<List<NotificationViewModel>>>> pending;
 										synchronized(pendingNotificationsCallbacks){
 											loadingNotifications=false;
+											loadingNotificationsFilterSig=null;
 											pending=new ArrayList<>(pendingNotificationsCallbacks);
 											pendingNotificationsCallbacks.clear();
 										}
@@ -329,23 +362,25 @@ public class CacheController{
 							})
 							.exec(accountID);
 				}else{
-					new GetNotificationsV1(maxID, count, onlyMentions ? EnumSet.of(NotificationType.MENTION): EnumSet.allOf(NotificationType.class))
+					new GetNotificationsV1(maxID, count, effectiveIncludeTypes)
 							.setCallback(new Callback<>(){
 								@Override
 								public void onSuccess(List<Notification> result){
-									ArrayList<Notification> filtered=new ArrayList<>(result);
+									String nextMaxID=result.isEmpty() ? null : result.get(result.size()-1).id;
+									List<Notification> filtered=NotificationTypeFilter.filterNotifications(result, effectiveIncludeTypes);
 									AccountSessionManager.get(accountID).filterStatusContainingObjects(filtered, n->n.status, FilterContext.NOTIFICATIONS);
 									List<Status> statuses=filtered.stream().map(n->n.status).filter(Objects::nonNull).collect(Collectors.toList());
 									List<Account> accounts=filtered.stream().map(n->n.account).filter(Objects::nonNull).collect(Collectors.toList());
 									List<NotificationViewModel> converted=filtered.stream()
 											.map(V1Conversion::convert)
 											.collect(Collectors.toList());
-									PaginatedResponse<List<NotificationViewModel>> res=new PaginatedResponse<>(converted, result.isEmpty() ? null : result.get(result.size()-1).id);
+									PaginatedResponse<List<NotificationViewModel>> res=new PaginatedResponse<>(converted, nextMaxID);
 									callback.onSuccess(res);
-									if(coalesce){
+									if(isCoalescedLeader){
 										List<Callback<PaginatedResponse<List<NotificationViewModel>>>> pending;
 										synchronized(pendingNotificationsCallbacks){
 											loadingNotifications=false;
+											loadingNotificationsFilterSig=null;
 											pending=new ArrayList<>(pendingNotificationsCallbacks);
 											pendingNotificationsCallbacks.clear();
 										}
@@ -353,16 +388,17 @@ public class CacheController{
 											cb.onSuccess(res);
 										}
 									}
-									databaseThread.postRunnable(()->putNotifications(converted.stream().map(nvm->nvm.notification).collect(Collectors.toList()), accounts, statuses, onlyMentions, maxID==null), 0);
+									databaseThread.postRunnable(()->putNotifications(converted.stream().map(nvm->nvm.notification).collect(Collectors.toList()), accounts, statuses, onlyMentions, maxID==null, filterSig), 0);
 								}
 
 								@Override
 								public void onError(ErrorResponse error){
 									callback.onError(error);
-									if(coalesce){
+									if(isCoalescedLeader){
 										List<Callback<PaginatedResponse<List<NotificationViewModel>>>> pending;
 										synchronized(pendingNotificationsCallbacks){
 											loadingNotifications=false;
+											loadingNotificationsFilterSig=null;
 											pending=new ArrayList<>(pendingNotificationsCallbacks);
 											pendingNotificationsCallbacks.clear();
 										}
@@ -383,20 +419,48 @@ public class CacheController{
 		}, 0);
 	}
 
-	private void putNotifications(List<NotificationGroup> notifications, List<Account> accounts, List<Status> statuses, boolean onlyMentions, boolean clear){
+	private String loadMiscString(SQLiteDatabase db, String key){
+		try(Cursor cursor=db.query("misc", new String[]{"value"}, "`key`=?", new String[]{key}, null, null, null)){
+			if(!cursor.moveToFirst())
+				return null;
+			return cursor.getString(0);
+		}
+	}
+
+	private void clearNotificationsAllTables(SQLiteDatabase db){
+		db.beginTransaction();
+		try{
+			db.delete("notifications_all", null, null);
+			db.delete("notifications_accounts_all", null, null);
+			db.delete("notifications_statuses_all", null, null);
+			db.delete("misc", "`key`=?", new String[]{MISC_KEY_NOTIFICATIONS_ALL_FILTER});
+			db.setTransactionSuccessful();
+		}finally{
+			db.endTransaction();
+		}
+	}
+
+	private void putNotifications(List<NotificationGroup> notifications, List<Account> accounts, List<Status> statuses, boolean onlyMentions, boolean clear, String filterSig){
 		runOnDbThread((db)->{
+			if(!onlyMentions && !Objects.equals(activeAllFilterSig, filterSig))
+				return;
 			String suffix=onlyMentions ? "mentions" : "all";
 			String table="notifications_"+suffix;
 			String accountsTable="notifications_accounts_"+suffix;
 			String statusesTable="notifications_statuses_"+suffix;
 			db.beginTransaction();
 			try{
+				if(!onlyMentions && !clear){
+					String storedSig=loadMiscString(db, MISC_KEY_NOTIFICATIONS_ALL_FILTER);
+					if(!Objects.equals(storedSig, filterSig))
+						return;
+				}
 				if(clear){
 					db.delete(table, null, null);
 					db.delete(accountsTable, null, null);
 					db.delete(statusesTable, null, null);
 				}
-				ContentValues values=new ContentValues(4);
+				ContentValues values=new ContentValues(5);
 				for(NotificationGroup n:notifications){
 					if(n.type==null){
 						continue;
@@ -418,6 +482,12 @@ public class CacheController{
 					values.put("id", s.id);
 					values.put("json", MastodonAPIController.gson.toJson(s));
 					db.insertWithOnConflict(statusesTable, null, values, SQLiteDatabase.CONFLICT_REPLACE);
+				}
+				if(!onlyMentions && clear && filterSig!=null){
+					ContentValues miscValues=new ContentValues(2);
+					miscValues.put("key", MISC_KEY_NOTIFICATIONS_ALL_FILTER);
+					miscValues.put("value", filterSig);
+					db.insertWithOnConflict("misc", null, miscValues, SQLiteDatabase.CONFLICT_REPLACE);
 				}
 				db.setTransactionSuccessful();
 			}finally{
