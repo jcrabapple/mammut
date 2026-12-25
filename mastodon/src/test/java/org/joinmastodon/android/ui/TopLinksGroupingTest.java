@@ -242,4 +242,216 @@ public class TopLinksGroupingTest{
 		assertNotNull(SettingsAboutAppFragment.SettingsSchema.GLOBAL.get("topLinksIncludeBoosts"));
 		assertNotNull(SettingsAboutAppFragment.SettingsSchema.GLOBAL.get("topLinksMultiSharerOnly"));
 	}
+
+	private static List<Status> buildSyntheticStatuses(int startIndex, int count){
+		Account[] accounts=new Account[25];
+		for(int i=0;i<accounts.length;i++){
+			accounts[i]=makeAccount("acct_"+i, "user"+i);
+		}
+		List<Status> statuses=new ArrayList<>(count);
+		long baseTime=1_700_000_000_000L;
+		for(int i=0;i<count;i++){
+			int idx=startIndex+i;
+			Account author=accounts[idx%accounts.length];
+			long ts=baseTime-(idx*10_000L);
+			int kind=idx%5;
+			if(kind==0){
+				// Status with link card and rich HTML commentary + mention + hashtag
+				int topic=idx%40;
+				String url="https://news.example.com/stories/article-"+topic+"?utm_source=fedi&fbclid=abc"+idx;
+				Card card=makeCard(url, "Article "+topic, "https://cdn.example.com/img/"+topic+".jpg");
+				String html="<p>Interesting read on <a href=\""+url+"\">article "+topic+"</a> "
+						+"cc <a class=\"mention\" href=\"https://other.social/@bob\">@bob</a> "
+						+"<a class=\"hashtag\" rel=\"tag\" href=\"https://example.social/tags/tech\">#tech</a></p>";
+				statuses.add(makeStatus("s_"+idx, author, ts, card, html));
+			}else if(kind==1){
+				// HTML-only multi-link status (forces Jsoup parsing without Card)
+				int topicA=idx%30;
+				int topicB=(idx+7)%50;
+				String html="<p>Two great links: "
+						+"<a href=\"https://blog.example.org/2026/post-"+topicA+".html?ref=share\">first</a> and "
+						+"<a href=\"https://youtu.be/vid"+topicB+"?si=xyz\">video</a> "
+						+"plus <a href=\"https://cdn.example.org/pic.png\">image</a></p>";
+				statuses.add(makeStatus("s_"+idx, author, ts, null, html));
+			}else if(kind==2 && !statuses.isEmpty()){
+				// Boost of an earlier non-boost status
+				Status target=statuses.get(statuses.size()-1);
+				if(target.reblog!=null)
+					target=target.reblog;
+				statuses.add(makeBoost("s_"+idx, author, ts, target));
+			}else if(kind==3){
+				// Plain HTML status with no external links (still parses HTML when uncached)
+				String html="<p>Just chatting about coffee and <a class=\"hashtag\" rel=\"tag\" href=\"https://example.social/tags/morning\">#morning</a> "
+						+"with <a class=\"mention\" href=\"https://example.social/@alice\">@alice</a></p>";
+				statuses.add(makeStatus("s_"+idx, author, ts, null, html));
+			}else{
+				// Single-shared link status
+				String url="https://notes.example.net/entry/"+idx+"?utm_medium=social";
+				Card card=makeCard(url, "Note "+idx, null);
+				String html="<p>Sharing <a href=\""+url+"\">note "+idx+"</a></p>";
+				statuses.add(makeStatus("s_"+idx, author, ts, card, html));
+			}
+		}
+		return statuses;
+	}
+
+	private static void assertResultsEqual(TopLinksGrouping.Result expected, TopLinksGrouping.Result actual){
+		assertEquals(expected.totalLinkCount, actual.totalLinkCount);
+		assertEquals(expected.multiSharedCount, actual.multiSharedCount);
+		assertEquals(expected.multiShared.size(), actual.multiShared.size());
+		assertEquals(expected.singleShared.size(), actual.singleShared.size());
+		for(int i=0;i<expected.all.size();i++){
+			TopLinksGrouping.LinkGroup eg=expected.all.get(i);
+			TopLinksGrouping.LinkGroup ag=actual.all.get(i);
+			assertEquals(eg.canonicalKey, ag.canonicalKey);
+			assertEquals(eg.cleanUrl, ag.cleanUrl);
+			assertEquals(eg.displayHost, ag.displayHost);
+			assertEquals(eg.latestActivityMillis, ag.latestActivityMillis);
+			assertEquals(eg.getUniqueSharerCount(), ag.getUniqueSharerCount());
+			assertEquals(eg.posts.size(), ag.posts.size());
+			for(int p=0;p<eg.posts.size();p++){
+				assertEquals(eg.posts.get(p).id, ag.posts.get(p).id);
+			}
+			assertEquals(eg.card.url, ag.card.url);
+			assertEquals(eg.card.title, ag.card.title);
+			assertEquals(eg.card.image, ag.card.image);
+		}
+	}
+
+	@Test
+	public void cacheExtractsOnlyNewStatusesOnExtensionPageAndMatchesUncachedResult(){
+		List<Status> initial=buildSyntheticStatuses(0, 600);
+		List<Status> extensionPage=buildSyntheticStatuses(600, 40);
+		List<Status> combined=new ArrayList<>(640);
+		combined.addAll(initial);
+		combined.addAll(extensionPage);
+
+		TopLinksGrouping.LinkExtractionCache cache=new TopLinksGrouping.LinkExtractionCache();
+		TopLinksGrouping.Result firstCached=TopLinksGrouping.group(initial, true, cache);
+		assertEquals(600, cache.getExtractionCount());
+		assertEquals(0, cache.getHitCount());
+		assertResultsEqual(TopLinksGrouping.group(initial, true), firstCached);
+
+		// Appending 40 older posts must extract links only for those 40 new statuses
+		TopLinksGrouping.Result extendedCached=TopLinksGrouping.group(combined, true, cache);
+		assertEquals(640, cache.getExtractionCount());
+		assertEquals(600, cache.getHitCount());
+		assertResultsEqual(TopLinksGrouping.group(combined, true), extendedCached);
+
+		// Toggling includeBoosts off reuses cached links with zero new extractions
+		int extractionsBeforeToggle=cache.getExtractionCount();
+		TopLinksGrouping.Result noBoostsCached=TopLinksGrouping.group(combined, false, cache);
+		assertEquals(extractionsBeforeToggle, cache.getExtractionCount());
+		assertResultsEqual(TopLinksGrouping.group(combined, false), noBoostsCached);
+	}
+
+	@Test
+	public void cacheReusesUnchangedStatusAndInvalidatesOnContentOrCardEdit(){
+		Account alice=makeAccount("1", "alice");
+		Account bob=makeAccount("2", "bob");
+		Status s1=makeStatus("701", alice, 2000L, makeCard("https://example.com/v1", "Version 1", null), "<p>Check <a href=\"https://example.com/v1\">v1</a></p>");
+		Status s2=makeStatus("702", bob, 1000L, makeCard("https://example.com/v2", "Version 2", null), "<p>Check <a href=\"https://example.com/v2\">v2</a></p>");
+		List<Status> statuses=new ArrayList<>(List.of(s1, s2));
+
+		TopLinksGrouping.LinkExtractionCache cache=new TopLinksGrouping.LinkExtractionCache();
+		TopLinksGrouping.Result r1=TopLinksGrouping.group(statuses, true, cache);
+		assertEquals(2, cache.getExtractionCount());
+		assertEquals(0, r1.multiSharedCount);
+
+		// Non-link status update (e.g. favourite/bookmark/counters) hits cache with zero parses
+		Status likedS1=makeStatus("701", alice, 2000L, makeCard("https://example.com/v1", "Version 1", null), "<p>Check <a href=\"https://example.com/v1\">v1</a></p>");
+		likedS1.favourited=true;
+		likedS1.favouritesCount=42;
+		List<TopLinksGrouping.ExtractedLink> beforeLike=TopLinksGrouping.extractLinks(s1, cache);
+		List<TopLinksGrouping.ExtractedLink> afterLike=TopLinksGrouping.extractLinks(likedS1, cache);
+		assertSame(beforeLike, afterLike);
+		assertTrue(TopLinksGrouping.areExtractedLinksEquivalent(beforeLike, afterLike));
+		assertEquals(2, cache.getExtractionCount());
+
+		// Edit s1 HTML & card to point to v2 (now shared by both Alice and Bob -> multiShared!)
+		Status editedS1=makeStatus("701", alice, 2000L, makeCard("https://example.com/v2", "Version 2", "https://example.com/img.png"), "<p>Updated <a href=\"https://example.com/v2\">v2</a></p>");
+		editedS1.editedAt=Instant.ofEpochMilli(3000L);
+		List<TopLinksGrouping.ExtractedLink> afterEdit=TopLinksGrouping.extractLinks(editedS1, cache);
+		assertFalse(TopLinksGrouping.areExtractedLinksEquivalent(beforeLike, afterEdit));
+		assertEquals(3, cache.getExtractionCount());
+
+		statuses.set(0, editedS1);
+		TopLinksGrouping.Result r2=TopLinksGrouping.group(statuses, true, cache);
+		assertEquals(3, cache.getExtractionCount()); // both s1 (already refreshed) and s2 hit cache
+		assertEquals(1, r2.multiSharedCount);
+		assertEquals(1, r2.totalLinkCount);
+		assertEquals("example.com/v2", r2.multiShared.get(0).canonicalKey);
+		assertEquals("https://example.com/img.png", r2.multiShared.get(0).card.image);
+		assertResultsEqual(TopLinksGrouping.group(statuses, true), r2);
+	}
+
+	@Test
+	public void cacheEvictRemovesDeletedStatusAndBoostsAndClearEmptiesCache(){
+		Account alice=makeAccount("1", "alice");
+		Account bob=makeAccount("2", "bob");
+		Status original=makeStatus("801", alice, 1000L, makeCard("https://example.com/a", "A", null), "");
+		Status boost=makeBoost("802", bob, 2000L, original);
+		Status other=makeStatus("803", bob, 1500L, makeCard("https://example.com/b", "B", null), "");
+
+		TopLinksGrouping.LinkExtractionCache cache=new TopLinksGrouping.LinkExtractionCache();
+		TopLinksGrouping.group(List.of(original, boost, other), true, cache);
+		assertEquals(3, cache.size());
+
+		// Evicting original ID also evicts the boost referencing that content status
+		cache.evict("801");
+		assertEquals(1, cache.size());
+
+		cache.clear();
+		assertEquals(0, cache.size());
+	}
+
+	@Test
+	public void benchmarkCachedExtensionRegroupingIsFasterThanFullUncachedRegrouping(){
+		List<Status> initial=buildSyntheticStatuses(0, 600);
+		List<Status> extensionPage=buildSyntheticStatuses(600, 40);
+		List<Status> combined=new ArrayList<>(640);
+		combined.addAll(initial);
+		combined.addAll(extensionPage);
+
+		// Warm up JIT
+		TopLinksGrouping.LinkExtractionCache warmupCache=new TopLinksGrouping.LinkExtractionCache();
+		TopLinksGrouping.group(initial, true, warmupCache);
+		for(int i=0;i<5;i++){
+			TopLinksGrouping.group(combined, true);
+			for(Status s:extensionPage)
+				warmupCache.evict(s.id);
+			TopLinksGrouping.group(combined, true, warmupCache);
+		}
+
+		final int iterations=15;
+		long uncachedNanos=0L;
+		TopLinksGrouping.Result lastUncached=null;
+		for(int i=0;i<iterations;i++){
+			long start=System.nanoTime();
+			lastUncached=TopLinksGrouping.group(combined, true);
+			uncachedNanos+=System.nanoTime()-start;
+		}
+
+		TopLinksGrouping.LinkExtractionCache cache=new TopLinksGrouping.LinkExtractionCache();
+		TopLinksGrouping.group(initial, true, cache);
+		long cachedNanos=0L;
+		TopLinksGrouping.Result lastCached=null;
+		for(int i=0;i<iterations;i++){
+			for(Status s:extensionPage)
+				cache.evict(s.id);
+			long start=System.nanoTime();
+			lastCached=TopLinksGrouping.group(combined, true, cache);
+			cachedNanos+=System.nanoTime()-start;
+		}
+
+		assertResultsEqual(lastUncached, lastCached);
+		double uncachedMs=uncachedNanos/(iterations*1_000_000.0);
+		double cachedMs=cachedNanos/(iterations*1_000_000.0);
+		double speedup=uncachedMs/Math.max(cachedMs, 0.001);
+		System.out.printf("TopLinksGrouping 600+40 benchmark: uncached=%.2f ms, cached=%.2f ms (%.1fx faster)%n",
+				uncachedMs, cachedMs, speedup);
+		assertTrue(
+				"Expected cached regrouping ("+cachedMs+" ms) to be faster than uncached ("+uncachedMs+" ms)",
+				cachedNanos<uncachedNanos);
+	}
 }

@@ -139,7 +139,7 @@ public abstract class HomeSnapshotFillFragment extends StatusListFragment{
 							// The failed tap leaves all existing content untouched;
 							// the inline row offers the retry.
 							pendingRetry=HomeSnapshotFillFragment.this::loadOlderPosts;
-							buildList();
+							updateTrailingRow();
 						}else if(data.isEmpty()){
 							// First request failed: no snapshot exists and none is faked.
 							// The framework error view's Try again restarts the whole fill.
@@ -219,7 +219,7 @@ public abstract class HomeSnapshotFillFragment extends StatusListFragment{
 			return;
 		fillRunning=true;
 		pendingRetry=null;
-		buildList();
+		updateTrailingRow();
 		fetchPage(fill.networkCursor, false);
 	}
 
@@ -228,7 +228,7 @@ public abstract class HomeSnapshotFillFragment extends StatusListFragment{
 			return;
 		extensionRunning=true;
 		pendingRetry=null;
-		buildList(); // swaps the footer for the inline progress row
+		updateTrailingRow(); // swaps the footer for the inline progress row
 		fetchPage(fill.extensionCursor, true);
 	}
 
@@ -338,6 +338,14 @@ public abstract class HomeSnapshotFillFragment extends StatusListFragment{
 
 	/** Rebuilds display items and empty view state from the current {@code data}. */
 	protected abstract void buildList();
+
+	/**
+	 * Updates only the trailing footer, progress, or retry row. Defaults to {@link #buildList()}
+	 * so subclasses without targeted row updates keep full rebuild behavior.
+	 */
+	protected void updateTrailingRow(){
+		buildList();
+	}
 
 	/** Updates header scope and summary text views. */
 	protected abstract void updateScopeAndSummary();
