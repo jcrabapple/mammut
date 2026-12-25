@@ -211,13 +211,269 @@ public final class TopLinksGrouping{
 		return new CanonicalUrl(canonicalKey, cleanUrl, displayHost);
 	}
 
+	public static final class LinkExtractionCache{
+		private final Map<String, CacheEntry> entries=new LinkedHashMap<>();
+		private int extractionCount;
+		private int hitCount;
+
+		public void clear(){
+			entries.clear();
+		}
+
+		public void evict(@Nullable String statusId){
+			if(statusId==null)
+				return;
+			entries.remove(statusId);
+			entries.values().removeIf(e->statusId.equals(e.contentId));
+		}
+
+		public void evict(@Nullable Status status){
+			if(status==null)
+				return;
+			if(status.id!=null)
+				entries.remove(status.id);
+			Status content=status.getContentStatus();
+			if(content!=null && content.id!=null)
+				evict(content.id);
+		}
+
+		public int size(){
+			return entries.size();
+		}
+
+		public int getExtractionCount(){
+			return extractionCount;
+		}
+
+		public int getHitCount(){
+			return hitCount;
+		}
+
+		List<ExtractedLink> getOrExtract(Status wrapper, Status content){
+			String cacheKey=wrapper.id!=null ? wrapper.id : content.id;
+			if(cacheKey==null){
+				extractionCount++;
+				return extractLinksUncached(wrapper, content);
+			}
+			CacheEntry existing=entries.get(cacheKey);
+			if(existing!=null && existing.matches(wrapper, content)){
+				hitCount++;
+				return existing.links;
+			}
+			extractionCount++;
+			List<ExtractedLink> extracted=Collections.unmodifiableList(extractLinksUncached(wrapper, content));
+			entries.put(cacheKey, CacheEntry.of(wrapper, content, extracted));
+			return extracted;
+		}
+	}
+
+	private static final class CacheEntry{
+		@Nullable
+		final String contentId;
+		@Nullable
+		final Object editedAt;
+		@Nullable
+		final String contentHtml;
+		final boolean hasCard;
+		@Nullable
+		final String cardUrl;
+		@Nullable
+		final String cardTitle;
+		@Nullable
+		final String cardImage;
+		@Nullable
+		final String cardDescription;
+		@Nullable
+		final String cardProviderName;
+		@Nullable
+		final String wrapperUrl;
+		@Nullable
+		final String wrapperUri;
+		@Nullable
+		final String contentUrl;
+		@Nullable
+		final String contentUri;
+		@Nullable
+		final String quotedUrl;
+		@Nullable
+		final String quotedUri;
+		final List<String> mentionUrls;
+		final List<String> tagUrls;
+		final List<ExtractedLink> links;
+
+		private CacheEntry(
+				@Nullable String contentId,
+				@Nullable Object editedAt,
+				@Nullable String contentHtml,
+				boolean hasCard,
+				@Nullable String cardUrl,
+				@Nullable String cardTitle,
+				@Nullable String cardImage,
+				@Nullable String cardDescription,
+				@Nullable String cardProviderName,
+				@Nullable String wrapperUrl,
+				@Nullable String wrapperUri,
+				@Nullable String contentUrl,
+				@Nullable String contentUri,
+				@Nullable String quotedUrl,
+				@Nullable String quotedUri,
+				List<String> mentionUrls,
+				List<String> tagUrls,
+				List<ExtractedLink> links){
+			this.contentId=contentId;
+			this.editedAt=editedAt;
+			this.contentHtml=contentHtml;
+			this.hasCard=hasCard;
+			this.cardUrl=cardUrl;
+			this.cardTitle=cardTitle;
+			this.cardImage=cardImage;
+			this.cardDescription=cardDescription;
+			this.cardProviderName=cardProviderName;
+			this.wrapperUrl=wrapperUrl;
+			this.wrapperUri=wrapperUri;
+			this.contentUrl=contentUrl;
+			this.contentUri=contentUri;
+			this.quotedUrl=quotedUrl;
+			this.quotedUri=quotedUri;
+			this.mentionUrls=mentionUrls;
+			this.tagUrls=tagUrls;
+			this.links=links;
+		}
+
+		static CacheEntry of(Status wrapper, Status content, List<ExtractedLink> links){
+			Card card=content.card;
+			Status quoted=content.quote!=null ? content.quote.quotedStatus : null;
+			List<String> mentionUrls;
+			if(content.mentions==null || content.mentions.isEmpty()){
+				mentionUrls=Collections.emptyList();
+			}else{
+				mentionUrls=new ArrayList<>(content.mentions.size());
+				for(Mention m:content.mentions){
+					mentionUrls.add(m!=null ? m.url : null);
+				}
+			}
+			List<String> tagUrls;
+			if(content.tags==null || content.tags.isEmpty()){
+				tagUrls=Collections.emptyList();
+			}else{
+				tagUrls=new ArrayList<>(content.tags.size());
+				for(Hashtag t:content.tags){
+					tagUrls.add(t!=null ? t.url : null);
+				}
+			}
+			return new CacheEntry(
+					content.id,
+					content.editedAt,
+					content.content,
+					card!=null,
+					card!=null ? card.url : null,
+					card!=null ? card.title : null,
+					card!=null ? card.image : null,
+					card!=null ? card.description : null,
+					card!=null ? card.providerName : null,
+					wrapper.url,
+					wrapper.uri,
+					content.url,
+					content.uri,
+					quoted!=null ? quoted.url : null,
+					quoted!=null ? quoted.uri : null,
+					mentionUrls,
+					tagUrls,
+					links);
+		}
+
+		boolean matches(Status wrapper, Status content){
+			if(!Objects.equals(contentId, content.id)
+					|| !Objects.equals(editedAt, content.editedAt)
+					|| !Objects.equals(contentHtml, content.content)
+					|| !Objects.equals(wrapperUrl, wrapper.url)
+					|| !Objects.equals(wrapperUri, wrapper.uri)
+					|| !Objects.equals(contentUrl, content.url)
+					|| !Objects.equals(contentUri, content.uri)){
+				return false;
+			}
+			Card card=content.card;
+			if(hasCard!=(card!=null))
+				return false;
+			if(card!=null){
+				if(!Objects.equals(cardUrl, card.url)
+						|| !Objects.equals(cardTitle, card.title)
+						|| !Objects.equals(cardImage, card.image)
+						|| !Objects.equals(cardDescription, card.description)
+						|| !Objects.equals(cardProviderName, card.providerName)){
+					return false;
+				}
+			}
+			Status quoted=content.quote!=null ? content.quote.quotedStatus : null;
+			if(!Objects.equals(quotedUrl, quoted!=null ? quoted.url : null)
+					|| !Objects.equals(quotedUri, quoted!=null ? quoted.uri : null)){
+				return false;
+			}
+			int mSize=content.mentions!=null ? content.mentions.size() : 0;
+			if(mentionUrls.size()!=mSize)
+				return false;
+			for(int i=0;i<mSize;i++){
+				Mention m=content.mentions.get(i);
+				if(!Objects.equals(mentionUrls.get(i), m!=null ? m.url : null))
+					return false;
+			}
+			int tSize=content.tags!=null ? content.tags.size() : 0;
+			if(tagUrls.size()!=tSize)
+				return false;
+			for(int i=0;i<tSize;i++){
+				Hashtag t=content.tags.get(i);
+				if(!Objects.equals(tagUrls.get(i), t!=null ? t.url : null))
+					return false;
+			}
+			return true;
+		}
+	}
+
+	public static boolean areExtractedLinksEquivalent(@Nullable List<ExtractedLink> a, @Nullable List<ExtractedLink> b){
+		if(a==b)
+			return true;
+		if(a==null || b==null || a.size()!=b.size())
+			return false;
+		for(int i=0;i<a.size();i++){
+			ExtractedLink la=a.get(i);
+			ExtractedLink lb=b.get(i);
+			if(!Objects.equals(la.url.canonicalKey, lb.url.canonicalKey)
+					|| !Objects.equals(la.url.cleanUrl, lb.url.cleanUrl)){
+				return false;
+			}
+			Card ca=la.card;
+			Card cb=lb.card;
+			if((ca==null)!=(cb==null))
+				return false;
+			if(ca!=null){
+				if(!Objects.equals(ca.url, cb.url)
+						|| !Objects.equals(ca.title, cb.title)
+						|| !Objects.equals(ca.image, cb.image)
+						|| !Objects.equals(ca.description, cb.description)
+						|| !Objects.equals(ca.providerName, cb.providerName)){
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	public static List<ExtractedLink> extractLinks(@Nullable Status status){
+		return extractLinks(status, null);
+	}
+
+	public static List<ExtractedLink> extractLinks(@Nullable Status status, @Nullable LinkExtractionCache cache){
 		if(status==null)
 			return Collections.emptyList();
 		Status content=status.getContentStatus();
 		if(content==null)
 			return Collections.emptyList();
+		if(cache!=null)
+			return cache.getOrExtract(status, content);
+		return extractLinksUncached(status, content);
+	}
 
+	private static List<ExtractedLink> extractLinksUncached(Status status, Status content){
 		Set<String> excludedKeys=buildExcludedKeys(status, content);
 		List<ExtractedLink> extracted=new ArrayList<>();
 		Set<String> seenKeys=new HashSet<>();
@@ -260,10 +516,14 @@ public final class TopLinksGrouping{
 	}
 
 	public static Result group(@Nullable List<Status> statuses){
-		return group(statuses, true);
+		return group(statuses, true, null);
 	}
 
 	public static Result group(@Nullable List<Status> statuses, boolean includeBoosts){
+		return group(statuses, includeBoosts, null);
+	}
+
+	public static Result group(@Nullable List<Status> statuses, boolean includeBoosts, @Nullable LinkExtractionCache cache){
 		if(statuses==null || statuses.isEmpty())
 			return new Result(Collections.emptyList(), Collections.emptyList());
 
@@ -273,7 +533,7 @@ public final class TopLinksGrouping{
 				continue;
 			if(!includeBoosts && wrapper.reblog!=null)
 				continue;
-			List<ExtractedLink> links=extractLinks(wrapper);
+			List<ExtractedLink> links=extractLinks(wrapper, cache);
 			if(links.isEmpty())
 				continue;
 			long wrapperTimeMillis=wrapper.createdAt!=null ? wrapper.createdAt.toEpochMilli() : 0L;
