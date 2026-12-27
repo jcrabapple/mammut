@@ -49,15 +49,9 @@
   @com.squareup.otto.Subscribe <methods>;
 }
 
--keep class com.microsoft.appcenter.** {
-	*;
-}
-
 -keep interface org.parceler.Parcel
 -keep @org.parceler.Parcel class * { *; }
 -keep class **$$Parcelable { *; }
-
--keep class org.joinmastodon.android.AppCenterWrapper { *; }
 
 -keepattributes LineNumberTable
 -keepattributes Signature

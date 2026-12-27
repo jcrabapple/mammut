@@ -1,7 +1,6 @@
 package org.joinmastodon.android;
 
 import android.Manifest;
-import android.app.Application;
 import android.app.Fragment;
 import android.app.assist.AssistContent;
 import android.content.Context;
@@ -38,8 +37,6 @@ import org.joinmastodon.android.updater.GithubSelfUpdater;
 import org.joinmastodon.android.updater.UpdatePromptPolicy;
 import org.parceler.Parcels;
 
-import java.lang.reflect.InvocationTargetException;
-
 import androidx.annotation.Nullable;
 import me.grishka.appkit.FragmentStackActivity;
 import me.grishka.appkit.Nav;
@@ -64,12 +61,7 @@ public class MainActivity extends FragmentStackActivity{
 			handleNotificationHandoff(getIntent());
 		}
 
-		if(BuildConfig.BUILD_TYPE.startsWith("appcenter")){
-			// Call the appcenter SDK wrapper through reflection because it is only present in beta builds
-			try{
-				Class.forName("org.joinmastodon.android.AppCenterWrapper").getMethod("init", Application.class).invoke(null, getApplication());
-			}catch(ClassNotFoundException|NoSuchMethodException|IllegalAccessException|InvocationTargetException ignore){}
-		}else if(GithubSelfUpdater.needSelfUpdating()){
+		if(GithubSelfUpdater.needSelfUpdating()){
 			GithubSelfUpdater updater=GithubSelfUpdater.getInstance();
 			if(updater!=null)
 				updater.maybeCheckForUpdates();
