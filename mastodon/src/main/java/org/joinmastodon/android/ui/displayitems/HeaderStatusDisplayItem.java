@@ -2,7 +2,7 @@ package org.joinmastodon.android.ui.displayitems;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.ProgressDialog;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -45,6 +45,7 @@ import org.joinmastodon.android.model.Relationship;
 import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.model.StatusPrivacy;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
+import org.joinmastodon.android.ui.M3LoadingDialog;
 import org.joinmastodon.android.ui.OutlineProviders;
 import org.joinmastodon.android.ui.ReadLaterActions;
 import org.joinmastodon.android.ui.Snackbar;
@@ -199,9 +200,7 @@ public class HeaderStatusDisplayItem extends StatusDisplayItem{
 				}else if(id==R.id.follow){
 					if(relationship==null)
 						return true;
-					ProgressDialog progress=new ProgressDialog(activity);
-					progress.setCancelable(false);
-					progress.setMessage(activity.getString(R.string.loading));
+					AlertDialog progress=M3LoadingDialog.createIndeterminate(activity, R.string.loading, false);
 					UiUtils.performAccountAction(activity, account, item.accountID, relationship, null, visible->{
 						if(visible)
 							progress.show();
