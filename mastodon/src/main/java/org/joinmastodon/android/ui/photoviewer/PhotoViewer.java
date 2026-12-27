@@ -77,6 +77,7 @@ import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.Snackbar;
 import org.joinmastodon.android.ui.drawables.VideoPlayerSeekBarThumbDrawable;
 import org.joinmastodon.android.ui.utils.BlurHashDecoder;
+import org.joinmastodon.android.ui.utils.SystemUiCompat;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.WindowRootFrameLayout;
 import org.parceler.Parcels;
@@ -335,7 +336,7 @@ public class PhotoViewer implements ZoomPanView.Listener{
 		wlp.setTitle(activity.getString(R.string.media_viewer));
 		if(Build.VERSION.SDK_INT>=28)
 			wlp.layoutInDisplayCutoutMode=Build.VERSION.SDK_INT>=30 ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-		windowView.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+		SystemUiCompat.configureEdgeToEdgeOverlay(windowView, wlp);
 		wm.addView(windowView, wlp);
 		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.TIRAMISU){
 			// TODO make use of the progress callback for nicer animation
@@ -444,7 +445,7 @@ public class PhotoViewer implements ZoomPanView.Listener{
 	public void onStartSwipeToDismiss(){
 		listener.setPhotoViewVisibility(pager.getCurrentItem(), false);
 		if(!uiVisible){
-			windowView.setSystemUiVisibility(windowView.getSystemUiVisibility() & ~(View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN));
+			SystemUiCompat.setImmersiveSystemBars(windowView, false);
 		}else{
 			windowView.removeCallbacks(uiAutoHider);
 		}
@@ -456,7 +457,7 @@ public class PhotoViewer implements ZoomPanView.Listener{
 		// stop receiving input events to allow the user to interact with the underlying UI while the animation is still running
 		WindowManager.LayoutParams wlp=(WindowManager.LayoutParams) windowView.getLayoutParams();
 		wlp.flags|=WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
-		windowView.setSystemUiVisibility(windowView.getSystemUiVisibility() | (activity.getWindow().getDecorView().getSystemUiVisibility() & (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)));
+		SystemUiCompat.copyLightSystemBarAppearance(activity, windowView);
 		wm.updateViewLayout(windowView, wlp);
 
 		int index=pager.getCurrentItem();
@@ -481,7 +482,7 @@ public class PhotoViewer implements ZoomPanView.Listener{
 	public void onSwipeToDismissCanceled(){
 		listener.setPhotoViewVisibility(pager.getCurrentItem(), true);
 		if(!uiVisible){
-			windowView.setSystemUiVisibility(windowView.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN);
+			SystemUiCompat.setImmersiveSystemBars(windowView, true);
 		}else if(attachments.get(currentIndex).type==Attachment.Type.VIDEO){
 			hideUiDelayed();
 		}
@@ -540,7 +541,7 @@ public class PhotoViewer implements ZoomPanView.Listener{
 			});
 			currentUiVisibilityAnimation=set;
 			set.start();
-			windowView.setSystemUiVisibility(windowView.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN);
+			SystemUiCompat.setImmersiveSystemBars(windowView, true);
 		}else{
 			uiOverlay.setVisibility(View.VISIBLE);
 			AnimatorSet set=new AnimatorSet();
@@ -559,7 +560,7 @@ public class PhotoViewer implements ZoomPanView.Listener{
 			});
 			currentUiVisibilityAnimation=set;
 			set.start();
-			windowView.setSystemUiVisibility(windowView.getSystemUiVisibility() & ~(View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN));
+			SystemUiCompat.setImmersiveSystemBars(windowView, false);
 			if(attachments.get(currentIndex).type==Attachment.Type.VIDEO)
 				hideUiDelayed(5000);
 		}
@@ -1045,7 +1046,7 @@ public class PhotoViewer implements ZoomPanView.Listener{
 		BottomSheet sheet=new AltTextSheet(new ContextThemeWrapper(activity, UiUtils.getThemeForUserPreference(activity, GlobalUserPreferences.ThemePreference.DARK)),
 				attachments.get(currentIndex));
 		sheet.show();
-		sheet.getWindow().getDecorView().setSystemUiVisibility(sheet.getWindow().getDecorView().getSystemUiVisibility() & ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+		SystemUiCompat.clearLightNavigationBar(sheet.getWindow());
 	}
 
 	public interface Listener{
