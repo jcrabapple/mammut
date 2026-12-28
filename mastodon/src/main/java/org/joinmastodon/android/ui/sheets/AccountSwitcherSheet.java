@@ -2,7 +2,7 @@ package org.joinmastodon.android.ui.sheets;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.ProgressDialog;
+import android.app.AlertDialog;
 import android.graphics.drawable.Animatable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -27,6 +27,7 @@ import org.joinmastodon.android.fragments.SplashFragment;
 import org.joinmastodon.android.fragments.onboarding.CustomWelcomeFragment;
 import org.joinmastodon.android.ui.ClickableSingleViewRecyclerAdapter;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
+import org.joinmastodon.android.ui.M3LoadingDialog;
 import org.joinmastodon.android.ui.OutlineProviders;
 import org.joinmastodon.android.ui.text.MammutTypeface;
 import org.joinmastodon.android.ui.utils.UiUtils;
@@ -177,10 +178,7 @@ public class AccountSwitcherSheet extends BottomSheet{
 	}
 
 	private void logOutAll(){
-		final ProgressDialog progress=new ProgressDialog(activity);
-		progress.setMessage(activity.getString(R.string.loading));
-		progress.setCancelable(false);
-		progress.show();
+		final AlertDialog progress=M3LoadingDialog.showIndeterminate(activity, R.string.loading, false);
 		ArrayList<AccountSession> sessions=new ArrayList<>(AccountSessionManager.getInstance().getLoggedInAccounts());
 		for(AccountSession session:sessions){
 			new RevokeOauthToken(session.app.clientId, session.app.clientSecret, session.token.accessToken)

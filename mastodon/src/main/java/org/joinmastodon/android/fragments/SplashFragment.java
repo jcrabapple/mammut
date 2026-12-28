@@ -1,6 +1,6 @@
 package org.joinmastodon.android.fragments;
 
-import android.app.ProgressDialog;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.graphics.drawable.ColorDrawable;
@@ -27,6 +27,7 @@ import org.joinmastodon.android.model.Instance;
 import org.joinmastodon.android.model.catalog.CatalogDefaultInstance;
 import org.joinmastodon.android.ui.InterpolatingMotionEffect;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
+import org.joinmastodon.android.ui.M3LoadingDialog;
 import org.joinmastodon.android.ui.text.HtmlParser;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.ProgressBarButton;
@@ -58,7 +59,7 @@ public class SplashFragment extends AppKitFragment{
 	private String chosenDefaultServer=DEFAULT_SERVER;
 	private boolean loadingDefaultServer, loadedDefaultServer;
 	private Uri currentInviteLink;
-	private ProgressDialog instanceLoadingProgress;
+	private AlertDialog instanceLoadingProgress;
 	private String inviteCode;
 
 	@Override
@@ -130,10 +131,7 @@ public class SplashFragment extends AppKitFragment{
 	private void onJoinDefaultServerClick(View v){
 		if(loadingDefaultServer)
 			return;
-		instanceLoadingProgress=new ProgressDialog(getActivity());
-		instanceLoadingProgress.setCancelable(false);
-		instanceLoadingProgress.setMessage(getString(R.string.loading_instance));
-		instanceLoadingProgress.show();
+		instanceLoadingProgress=M3LoadingDialog.showIndeterminate(getActivity(), R.string.loading_instance, false);
 		if(currentInviteLink!=null){
 			new CheckInviteLink(currentInviteLink.getPath())
 					.setCallback(new Callback<>(){

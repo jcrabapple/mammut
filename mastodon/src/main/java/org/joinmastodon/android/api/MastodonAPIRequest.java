@@ -1,7 +1,7 @@
 package org.joinmastodon.android.api;
 
 import android.app.Activity;
-import android.app.ProgressDialog;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.net.Uri;
 import android.util.Log;
@@ -14,6 +14,8 @@ import org.joinmastodon.android.api.session.AccountSession;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.model.BaseModel;
 import org.joinmastodon.android.model.Token;
+import org.joinmastodon.android.ui.M3AlertDialogBuilder;
+import org.joinmastodon.android.ui.M3LoadingDialog;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -50,7 +52,7 @@ public abstract class MastodonAPIRequest<T> extends APIRequest<T>{
 	Map<String, String> headers;
 	long timeout;
 	boolean cacheable;
-	private ProgressDialog progressDialog;
+	private AlertDialog progressDialog;
 	protected boolean removeUnsupportedItems;
 
 	public MastodonAPIRequest(HttpMethod method, String path, Class<T> respClass){
@@ -116,14 +118,14 @@ public abstract class MastodonAPIRequest<T> extends APIRequest<T>{
 	}
 
 	// MOSHIDON: custom dialogs
-	public MastodonAPIRequest<T> wrapProgress(Context context, @StringRes int message, boolean cancelable, Consumer<ProgressDialog> transform){
-		progressDialog=new ProgressDialog(context);
-		progressDialog.setMessage(context.getString(message));
-		progressDialog.setCancelable(cancelable);
-		if (transform != null) transform.accept(progressDialog);
-		if(cancelable){
-			progressDialog.setOnCancelListener(dialog->cancel());
-		}
+	public MastodonAPIRequest<T> wrapProgress(Context context, @StringRes int message, boolean cancelable, Consumer<M3AlertDialogBuilder> transform){
+		progressDialog=M3LoadingDialog.createIndeterminate(
+				context,
+				context.getString(message),
+				cancelable,
+				cancelable ? dialog->cancel() : null,
+				transform
+		);
 		progressDialog.show();
 		return this;
 	}
@@ -260,7 +262,7 @@ public abstract class MastodonAPIRequest<T> extends APIRequest<T>{
 	}
 
 	private void dismissProgressDialogSafely(){
-		ProgressDialog dlg=progressDialog;
+		AlertDialog dlg=progressDialog;
 		progressDialog=null;
 		if(dlg==null)
 			return;

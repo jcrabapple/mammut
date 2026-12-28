@@ -1,6 +1,6 @@
 package org.joinmastodon.android.fragments.onboarding;
 
-import android.app.ProgressDialog;
+import org.joinmastodon.android.ui.M3LoadingDialog;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -111,20 +111,19 @@ public class OnboardingFollowSuggestionsFragment extends BaseAccountListFragment
 				accountIdsToFollow.add(acc.account.id);
 		}
 
-		final ProgressDialog progress=new ProgressDialog(getActivity());
-		progress.setIndeterminate(false);
-		progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
-		progress.setMax(accountIdsToFollow.size());
-		progress.setCancelable(false);
-		progress.setMessage(getString(R.string.sending_follows));
-		progress.show();
+		final M3LoadingDialog.HorizontalHandle progress=M3LoadingDialog.showHorizontal(
+				getActivity(),
+				R.string.sending_follows,
+				accountIdsToFollow.size(),
+				false
+		);
 
 		for(int i=0;i<Math.min(accountIdsToFollow.size(), 5);i++){ // Send up to 5 requests in parallel
 			followNextAccount(accountIdsToFollow, progress);
 		}
 	}
 
-	private void followNextAccount(ArrayList<String> accountIdsToFollow, ProgressDialog progress){
+	private void followNextAccount(ArrayList<String> accountIdsToFollow, M3LoadingDialog.HorizontalHandle progress){
 		if(accountIdsToFollow.isEmpty()){
 			if(numRunningFollowRequests==0){
 				progress.dismiss();

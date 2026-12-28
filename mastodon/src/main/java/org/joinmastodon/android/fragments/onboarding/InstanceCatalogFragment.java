@@ -1,7 +1,7 @@
 package org.joinmastodon.android.fragments.onboarding;
 
 import android.app.Activity;
-import android.app.ProgressDialog;
+import android.app.AlertDialog;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -22,6 +22,7 @@ import org.joinmastodon.android.model.InstanceV1;
 import org.joinmastodon.android.model.InstanceV2;
 import org.joinmastodon.android.model.catalog.CatalogInstance;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
+import org.joinmastodon.android.ui.M3LoadingDialog;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -69,7 +70,7 @@ abstract class InstanceCatalogFragment extends BaseRecyclerFragment<CatalogInsta
 	protected List<CatalogInstance> filteredData=new ArrayList<>();
 	protected APIRequest<Instance> loadingInstanceRequest;
 	protected Call loadingInstanceRedirectRequest;
-	protected ProgressDialog instanceProgressDialog;
+	protected AlertDialog instanceProgressDialog;
 	protected HashMap<String, String> redirects=new HashMap<>();
 	protected HashMap<String, String> redirectsInverse=new HashMap<>();
 	protected boolean isSignup;
@@ -122,10 +123,12 @@ abstract class InstanceCatalogFragment extends BaseRecyclerFragment<CatalogInsta
 	protected abstract void updateFilteredList();
 
 	protected void showProgressDialog(){
-		instanceProgressDialog=new ProgressDialog(getActivity());
-		instanceProgressDialog.setMessage(getString(R.string.loading_instance));
-		instanceProgressDialog.setOnCancelListener(dialog->cancelLoadingInstanceInfo());
-		instanceProgressDialog.show();
+		instanceProgressDialog=M3LoadingDialog.showIndeterminate(
+				getActivity(),
+				R.string.loading_instance,
+				true,
+				dialog->cancelLoadingInstanceInfo()
+		);
 	}
 
 	protected String normalizeInstanceDomain(String _domain){

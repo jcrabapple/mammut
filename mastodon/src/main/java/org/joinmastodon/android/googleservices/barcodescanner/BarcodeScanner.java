@@ -1,6 +1,7 @@
 package org.joinmastodon.android.googleservices.barcodescanner;
 
-import android.app.ProgressDialog;
+import android.app.AlertDialog;
+import org.joinmastodon.android.ui.M3LoadingDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
@@ -60,10 +61,7 @@ public class BarcodeScanner{
 	}
 	
 	public static void installScannerModule(Context context, Runnable onSuccess){
-		ProgressDialog progress=new ProgressDialog(context);
-		progress.setMessage(context.getString(R.string.loading));
-		progress.setCancelable(false);
-		progress.show();
+		AlertDialog progress=M3LoadingDialog.showIndeterminate(context, R.string.loading, false);
 		GmsClient.getModuleInstallerService(context, new GmsClient.ServiceConnectionCallback<>(){
 			@Override
 			public void onSuccess(IModuleInstallService service, int connectionID){

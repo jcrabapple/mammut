@@ -1,7 +1,8 @@
 package org.joinmastodon.android;
 
 import android.app.Activity;
-import android.app.ProgressDialog;
+import android.app.AlertDialog;
+import org.joinmastodon.android.ui.M3LoadingDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -63,10 +64,7 @@ public class OAuthActivity extends Activity{
 			finish();
 			return;
 		}
-		ProgressDialog progress=new ProgressDialog(this);
-		progress.setMessage(getString(R.string.finishing_auth));
-		progress.setCancelable(false);
-		progress.show();
+		AlertDialog progress=M3LoadingDialog.showIndeterminate(this, R.string.finishing_auth, false);
 		boolean allowNonfunctional=isSignup || instance.supportsOAuthSignup();
 		new GetOauthToken(app.clientId, app.clientSecret, code, GetOauthToken.GrantType.AUTHORIZATION_CODE, codeVerifier)
 				.setCallback(new Callback<>(){

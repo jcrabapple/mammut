@@ -1,7 +1,6 @@
 package org.joinmastodon.android.fragments.onboarding;
 
 import android.app.AlertDialog;
-import android.app.ProgressDialog;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcelable;
@@ -35,6 +34,7 @@ import org.joinmastodon.android.model.Instance;
 import org.joinmastodon.android.model.InstanceV2;
 import org.joinmastodon.android.model.Token;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
+import org.joinmastodon.android.ui.M3LoadingDialog;
 import org.joinmastodon.android.ui.text.LinkSpan;
 import org.joinmastodon.android.ui.utils.SimpleTextWatcher;
 import org.joinmastodon.android.ui.utils.UiUtils;
@@ -89,7 +89,7 @@ public class SignupFragment extends ToolbarFragment{
 	private Application apiApplication;
 	private Token apiToken;
 	private boolean submitAfterGettingToken;
-	private ProgressDialog progressDialog;
+	private AlertDialog progressDialog;
 	private HashSet<TextView> errorFields=new HashSet<>();
 	private ElevationOnScrollListener onScrollListener;
 	private Set<String> serverSupportedTimezones, serverSupportedLocales;
@@ -417,9 +417,7 @@ public class SignupFragment extends ToolbarFragment{
 
 	private void showProgressDialog(){
 		if(progressDialog==null){
-			progressDialog=new ProgressDialog(getActivity());
-			progressDialog.setMessage(getString(R.string.loading));
-			progressDialog.setCancelable(false);
+			progressDialog=M3LoadingDialog.createIndeterminate(getActivity(), R.string.loading, false);
 		}
 		progressDialog.show();
 	}
