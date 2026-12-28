@@ -76,6 +76,7 @@ import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.Snackbar;
 import org.joinmastodon.android.ui.drawables.FancyQrCodeDrawable;
 import org.joinmastodon.android.ui.drawables.RadialParticleSystemDrawable;
+import org.joinmastodon.android.ui.utils.SystemUiCompat;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.FixedAspectRatioFrameLayout;
 import org.joinmastodon.android.utils.BundleIntentCompat;
@@ -184,9 +185,7 @@ public class ProfileQrCodeFragment extends AppKitFragment{
 			content.setPadding(insets.getStableInsetLeft(), insets.getStableInsetTop(), insets.getStableInsetRight(), insets.getStableInsetBottom());
 			return insets.consumeStableInsets();
 		});
-		int flags=decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
-		flags&=~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-		decor.setSystemUiVisibility(flags);
+		SystemUiCompat.configureDarkEdgeToEdgeDialog(getDialog().getWindow());
 		content.setBackground(scrim);
 
 		String url=account.url;
