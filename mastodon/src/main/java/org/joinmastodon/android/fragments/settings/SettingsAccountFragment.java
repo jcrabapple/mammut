@@ -152,7 +152,7 @@ public class SettingsAccountFragment extends BaseSettingsFragment<Void>{
 	}
 
 	private boolean useStagingEnvironmentForDonations(){
-		return (BuildConfig.DEBUG || BuildConfig.BUILD_TYPE.equals("appcenterPrivateBeta")) && getActivity().getSharedPreferences("debug", Context.MODE_PRIVATE).getBoolean("donationsStaging", false);
+		return BuildConfig.DEBUG && getActivity().getSharedPreferences("debug", Context.MODE_PRIVATE).getBoolean("donationsStaging", false);
 	}
 
 	private void onDonateClick(ListItem<?> item){
