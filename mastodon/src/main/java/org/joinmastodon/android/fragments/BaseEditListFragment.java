@@ -125,7 +125,8 @@ public abstract class BaseEditListFragment extends BaseSettingsFragment<Void>{
 						onListDeleted();
 						AccountSessionManager.get(accountID).getCacheController().deleteList(followList.id);
 						E.post(new ListDeletedEvent(accountID, followList.id));
-						Nav.finish(BaseEditListFragment.this);
+						if(getActivity()!=null)
+							Nav.finish(BaseEditListFragment.this);
 					}
 
 					@Override

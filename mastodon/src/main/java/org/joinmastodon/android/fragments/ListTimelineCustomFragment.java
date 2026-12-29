@@ -45,6 +45,7 @@ public class ListTimelineCustomFragment extends PinnableStatusListFragment {
 	@Nullable
 	private FollowList.RepliesPolicy repliesPolicy;
 	private boolean exclusive;
+	private boolean initialListLoaded;
 	private APIRequest<?> getListRequest;
 
 	@Override
@@ -71,27 +72,30 @@ public class ListTimelineCustomFragment extends PinnableStatusListFragment {
 	@Override
 	public void onAttach(Activity activity){
 		super.onAttach(activity);
-		Bundle args = getArguments();
-		FollowList parcelableList = args != null
-				? Parcels.unwrap(BundleIntentCompat.getParcelable(args, "list", Parcelable.class))
-				: null;
-		ListMetadata initial = parcelableList != null
-				? ListMetadata.fromFollowList(parcelableList)
-				: ListMetadata.fromDiscreteArgs(
-						args != null ? args.getString("listID") : null,
-						args != null ? args.getString("listTitle") : null,
-						args != null && args.getBoolean("listIsExclusive"),
-						args != null ? args.getInt("repliesPolicy", FollowList.RepliesPolicy.LIST.ordinal()) : FollowList.RepliesPolicy.LIST.ordinal()
-				);
-		listID = initial.id;
-		listTitle = initial.title;
-		exclusive = initial.exclusive;
-		repliesPolicy = initial.repliesPolicy;
+		if (listID == null) {
+			Bundle args = getArguments();
+			FollowList parcelableList = args != null
+					? Parcels.unwrap(BundleIntentCompat.getParcelable(args, "list", Parcelable.class))
+					: null;
+			ListMetadata initial = parcelableList != null
+					? ListMetadata.fromFollowList(parcelableList)
+					: ListMetadata.fromDiscreteArgs(
+							args != null ? args.getString("listID") : null,
+							args != null ? args.getString("listTitle") : null,
+							args != null && args.getBoolean("listIsExclusive"),
+							args != null ? args.getInt("repliesPolicy", FollowList.RepliesPolicy.LIST.ordinal()) : FollowList.RepliesPolicy.LIST.ordinal()
+					);
+			listID = initial.id;
+			listTitle = initial.title;
+			exclusive = initial.exclusive;
+			repliesPolicy = initial.repliesPolicy;
+		}
 
 		setTitle(listTitle);
 		setHasOptionsMenu(true);
 
-		if (listID != null && accountID != null) {
+		if (!initialListLoaded && listID != null && accountID != null) {
+			initialListLoaded = true;
 			if (getListRequest != null)
 				getListRequest.cancel();
 			getListRequest = new GetList(listID).setCallback(new Callback<>() {
@@ -148,18 +152,21 @@ public class ListTimelineCustomFragment extends PinnableStatusListFragment {
 		if (super.onOptionsItemSelected(item)) return true;
 		int id = item.getItemId();
 		if (id == R.id.members) {
+			if (getActivity() == null || listID == null) return true;
 			Bundle args = new Bundle();
 			args.putString("account", accountID);
 			args.putParcelable("list", Parcels.wrap(buildFollowList()));
 			Nav.go(getActivity(), ListMembersFragment.class, args);
 			return true;
 		} else if (id == R.id.edit) {
+			if (getActivity() == null || listID == null) return true;
 			Bundle args = new Bundle();
 			args.putString("account", accountID);
 			args.putParcelable("list", Parcels.wrap(buildFollowList()));
 			Nav.go(getActivity(), EditListFragment.class, args);
 			return true;
 		} else if (id == R.id.delete) {
+			if (getActivity() == null || listID == null) return true;
 			UiUtils.confirmDeleteList(getActivity(), accountID, listID, listTitle, () -> {
 				AccountSessionManager.get(accountID).getCacheController().deleteList(listID);
 				E.post(new ListDeletedEvent(accountID, listID));

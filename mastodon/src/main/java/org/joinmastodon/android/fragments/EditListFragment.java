@@ -21,11 +21,13 @@ import org.joinmastodon.android.ui.utils.SimpleTextWatcher;
 
 import androidx.recyclerview.widget.RecyclerView;
 import me.grishka.appkit.Nav;
+import me.grishka.appkit.api.APIRequest;
 import me.grishka.appkit.api.Callback;
 import me.grishka.appkit.api.ErrorResponse;
 
 public class EditListFragment extends BaseEditListFragment{
 	private boolean wasDirty;
+	private APIRequest<?> saveRequest;
 	private final Runnable confirmDiscardCallback=this::confirmDiscardAndFinish;
 
 	@Override
@@ -37,7 +39,30 @@ public class EditListFragment extends BaseEditListFragment{
 	}
 
 	@Override
+	protected void onShown(){
+		super.onShown();
+		updateBackCallback();
+	}
+
+	@Override
+	protected void onHidden(){
+		clearBackCallback();
+		super.onHidden();
+	}
+
+	@Override
+	public void onDestroyView(){
+		clearBackCallback();
+		super.onDestroyView();
+	}
+
+	@Override
 	public void onDestroy(){
+		if(saveRequest!=null){
+			saveRequest.cancel();
+			saveRequest=null;
+		}
+		clearBackCallback();
 		removeBackCallback(confirmDiscardCallback);
 		super.onDestroy();
 	}
@@ -77,6 +102,8 @@ public class EditListFragment extends BaseEditListFragment{
 			saveList();
 			return true;
 		}else if(id==R.id.delete){
+			if(getActivity()==null || followList==null)
+				return true;
 			new M3AlertDialogBuilder(getActivity())
 					.setTitle(R.string.delete_list)
 					.setMessage(getString(R.string.delete_list_confirm, followList.title))
@@ -103,13 +130,14 @@ public class EditListFragment extends BaseEditListFragment{
 	}
 
 	private void saveList(){
-		if(listDeleted || followList==null || titleEdit==null)
+		if(saveRequest!=null || listDeleted || followList==null || titleEdit==null)
 			return;
-		String newTitle=EditListState.normalizeTitle(titleEdit.getText().toString());
-		if(!EditListState.isTitleValid(newTitle)){
+		String rawTitle=titleEdit.getText().toString();
+		if(!EditListState.shouldAllowSave(listDeleted, rawTitle)){
 			titleEditLayout.setErrorState(getString(R.string.required_form_field_blank));
 			return;
 		}
+		String newTitle=EditListState.normalizeTitle(rawTitle);
 		FollowList.RepliesPolicy newRepliesPolicy=getSelectedRepliesPolicy();
 		boolean newExclusive=exclusiveItem.checked;
 		if(!EditListState.hasChanges(followList.title, followList.repliesPolicy, followList.exclusive, newTitle, newRepliesPolicy, newExclusive)){
@@ -118,20 +146,24 @@ public class EditListFragment extends BaseEditListFragment{
 			Nav.finish(this);
 			return;
 		}
-		new UpdateList(followList.id, newTitle, newRepliesPolicy, newExclusive)
+		saveRequest=new UpdateList(followList.id, newTitle, newRepliesPolicy, newExclusive)
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(FollowList result){
+						saveRequest=null;
 						followList=result;
 						AccountSessionManager.get(accountID).getCacheController().updateList(result);
 						E.post(new ListUpdatedEvent(accountID, result));
 						clearBackCallback();
-						hideKeyboard();
-						Nav.finish(EditListFragment.this);
+						if(getActivity()!=null){
+							hideKeyboard();
+							Nav.finish(EditListFragment.this);
+						}
 					}
 
 					@Override
 					public void onError(ErrorResponse error){
+						saveRequest=null;
 						Activity activity=getActivity();
 						if(activity==null)
 							return;
