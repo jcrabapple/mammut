@@ -68,12 +68,37 @@ public class ExternalShareBoundaryTest{
 
 	@Test
 	public void ownAuthoritiesAreRejectedAcrossBoundary(){
-		assertFalse(ShareBoundary.acceptsAuthority("app.mammut.android.fileprovider", "app.mammut.android"));
-		assertFalse(ShareBoundary.acceptsAuthority("app.mammut.android.self_update_provider", "app.mammut.android"));
-		assertFalse(ShareBoundary.acceptsAuthority("app.mammut.android", "app.mammut.android"));
-		assertFalse(ShareBoundary.acceptsAuthority(null, "app.mammut.android"));
-		assertFalse(ShareBoundary.acceptsAuthority("", "app.mammut.android"));
-		assertTrue(ShareBoundary.acceptsAuthority("com.android.providers.media.documents", "app.mammut.android"));
+		String ownPkg="app.mammut.android";
+		assertFalse(ShareBoundary.acceptsAuthority(ownPkg+".fileprovider", ownPkg));
+		assertFalse(ShareBoundary.acceptsAuthority(ownPkg+".self_update_provider", ownPkg));
+		assertFalse(ShareBoundary.acceptsAuthority(ownPkg, ownPkg));
+		assertFalse(ShareBoundary.acceptsAuthority(null, ownPkg));
+		assertFalse(ShareBoundary.acceptsAuthority("", ownPkg));
+		// User-ID prefixed authorities must be rejected (ContentResolver strips up to the last '@').
+		assertFalse(ShareBoundary.acceptsAuthority("0@"+ownPkg+".fileprovider", ownPkg));
+		assertFalse(ShareBoundary.acceptsAuthority("0@"+ownPkg+".self_update_provider", ownPkg));
+		assertFalse(ShareBoundary.acceptsAuthority("10@"+ownPkg+".fileprovider", ownPkg));
+		assertFalse(ShareBoundary.acceptsAuthority("0@"+ownPkg, ownPkg));
+		assertFalse(ShareBoundary.acceptsAuthority("foo@bar@"+ownPkg+".fileprovider", ownPkg));
+		assertFalse(ShareBoundary.acceptsAuthority("0@", ownPkg));
+		assertFalse(ShareBoundary.acceptsAuthority("@", ownPkg));
+		// Mixed-case own authorities must also be rejected.
+		assertFalse(ShareBoundary.acceptsAuthority("App.Mammut.Android.fileprovider", ownPkg));
+		assertFalse(ShareBoundary.acceptsAuthority("APP.MAMMUT.ANDROID", ownPkg));
+		assertFalse(ShareBoundary.acceptsAuthority("0@App.Mammut.Android.fileprovider", ownPkg));
+		assertFalse(ShareBoundary.acceptsAuthority(ownPkg+".fileprovider", "APP.MAMMUT.ANDROID"));
+		// Normal external authorities remain accepted.
+		assertTrue(ShareBoundary.acceptsAuthority("com.android.providers.media.documents", ownPkg));
 		assertTrue(ShareBoundary.acceptsAuthority("app.mammut.android.debug.other", "app.mammut.android.release"));
+	}
+
+	@Test
+	public void stripUserIdRemovesEverythingThroughLastAt(){
+		assertNull(ShareBoundary.stripUserId(null));
+		assertEquals("", ShareBoundary.stripUserId(""));
+		assertEquals("com.example.provider", ShareBoundary.stripUserId("com.example.provider"));
+		assertEquals("app.mammut.android.fileprovider", ShareBoundary.stripUserId("0@app.mammut.android.fileprovider"));
+		assertEquals("app.mammut.android.fileprovider", ShareBoundary.stripUserId("foo@bar@app.mammut.android.fileprovider"));
+		assertEquals("", ShareBoundary.stripUserId("0@"));
 	}
 }
