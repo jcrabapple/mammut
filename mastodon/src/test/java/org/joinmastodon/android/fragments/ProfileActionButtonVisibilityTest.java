@@ -18,4 +18,18 @@ public class ProfileActionButtonVisibilityTest{
 		assertFalse(ProfileFragment.shouldShowActionButton(false, false));
 		assertTrue(ProfileFragment.shouldShowActionButton(false, true));
 	}
+
+	@Test
+	public void ownProfileAlwaysShowsActionButtonAcrossRelationshipLoadStates(){
+		assertTrue(ProfileFragment.shouldShowActionButton(true, ProfileFragment.RelationshipLoadState.LOADING));
+		assertTrue(ProfileFragment.shouldShowActionButton(true, ProfileFragment.RelationshipLoadState.LOADED));
+		assertTrue(ProfileFragment.shouldShowActionButton(true, ProfileFragment.RelationshipLoadState.FAILED));
+	}
+
+	@Test
+	public void otherProfileActionButtonVisibilityMatchesRelationshipLoadState(){
+		assertFalse(ProfileFragment.shouldShowActionButton(false, ProfileFragment.RelationshipLoadState.LOADING));
+		assertTrue(ProfileFragment.shouldShowActionButton(false, ProfileFragment.RelationshipLoadState.LOADED));
+		assertTrue(ProfileFragment.shouldShowActionButton(false, ProfileFragment.RelationshipLoadState.FAILED));
+	}
 }
