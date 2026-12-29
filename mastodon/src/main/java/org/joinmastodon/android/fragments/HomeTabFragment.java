@@ -46,7 +46,6 @@ import org.joinmastodon.android.api.requests.announcements.GetAnnouncements;
 import org.joinmastodon.android.api.requests.lists.GetLists;
 import org.joinmastodon.android.api.requests.tags.GetFollowedTags;
 import org.joinmastodon.android.api.session.AccountSessionManager;
-import org.joinmastodon.android.events.HashtagUpdatedEvent;
 import org.joinmastodon.android.events.ListCreatedEvent;
 import org.joinmastodon.android.events.ListDeletedEvent;
 import org.joinmastodon.android.events.ListUpdatedEvent;
@@ -833,16 +832,6 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 		super.onSaveInstanceState(outState);
 		if (pager != null)
 			outState.putInt("selectedTab", pager.getCurrentItem());
-	}
-
-	@Subscribe
-	public void onHashtagUpdatedEvent(HashtagUpdatedEvent event) {
-		handleListEvent(hashtagsItems, h -> h.name.equalsIgnoreCase(event.name), event.following, () -> {
-			Hashtag hashtag = new Hashtag();
-			hashtag.name = event.name;
-			hashtag.following = true;
-			return hashtag;
-		});
 	}
 
 	@Subscribe
