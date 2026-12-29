@@ -46,12 +46,14 @@ import org.joinmastodon.android.ui.utils.UnreadConversationsStore;
 import org.parceler.Parcels;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
 import me.grishka.appkit.Nav;
 import me.grishka.appkit.api.APIRequest;
@@ -71,6 +73,7 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 	private APIRequest<?> backgroundRefreshRequest;
 	private final RefreshCoordinator refreshCoordinator=new RefreshCoordinator();
 	private final HashSet<String> markingReadIDs=new HashSet<>();
+	private final ConversationIndex conversationIndex=new ConversationIndex();
 	private final EventListener eventListener=new EventListener();
 
 	@Override
@@ -131,6 +134,8 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 
 			@Override
 			public void onDraw(@NonNull Canvas c, @NonNull RecyclerView parent, @NonNull RecyclerView.State state){
+				if(!conversationIndex.hasUnread())
+					return;
 				for(int i=0;i<parent.getChildCount();i++){
 					View child=parent.getChildAt(i);
 					if(parent.getChildViewHolder(child) instanceof StatusDisplayItem.Holder<?> holder){
@@ -432,6 +437,7 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 						Conversation current=getConversationByID(convID);
 						if(current!=null){
 							current.unread=false;
+							conversationIndex.markRead(current);
 							rebindConversation(current);
 						}
 						for(Conversation pre:preloadedData){
@@ -495,18 +501,31 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 				.exec(accountID);
 	}
 
+	@Override
+	public void onAppendItems(List<Conversation> items){
+		conversationIndex.appendAll(items);
+		super.onAppendItems(items);
+	}
+
+	@Override
+	public void onClearItems(){
+		super.onClearItems();
+		conversationIndex.clear();
+	}
+
+	@Override
+	protected void prependItems(List<Conversation> items, boolean notify){
+		conversationIndex.prependAll(items);
+		super.prependItems(items, notify);
+	}
+
 	protected Conversation getConversationByID(String id){
-		if(id==null)
-			return null;
-		for(Conversation c:data){
-			if(id.equals(c.getID()))
-				return c;
-		}
-		return null;
+		return conversationIndex.get(id);
 	}
 
 	private void removeConversation(Conversation c){
-		data.remove(c);
+		if(data.remove(c))
+			conversationIndex.remove(c, data);
 		preloadedData.remove(c);
 		int index=-1;
 		for(int i=0;i<displayItems.size();i++){
@@ -771,6 +790,103 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 				return true;
 			int index=indexOfConversation(conversations, lastVisibleID);
 			return index<0 || index<pageSize;
+		}
+	}
+
+	/**
+	 * O(1) conversation-ID index and unread tracker scoped strictly to active loaded
+	 * conversations ({@code data}), enabling O(1) lookups and early-exit unread decoration.
+	 */
+	static final class ConversationIndex{
+		private final HashMap<String, Conversation> byID=new HashMap<>();
+		private final HashSet<String> unreadIDs=new HashSet<>();
+
+		@Nullable
+		Conversation get(@Nullable String id){
+			return id==null ? null : byID.get(id);
+		}
+
+		boolean hasUnread(){
+			return !unreadIDs.isEmpty();
+		}
+
+		int unreadCount(){
+			return unreadIDs.size();
+		}
+
+		void appendAll(@Nullable List<Conversation> items){
+			if(items==null)
+				return;
+			for(int i=0; i<items.size(); i++){
+				Conversation c=items.get(i);
+				if(c==null)
+					continue;
+				String id=c.getID();
+				if(id!=null && byID.putIfAbsent(id, c)==null && c.unread)
+					unreadIDs.add(id);
+			}
+		}
+
+		void prependAll(@Nullable List<Conversation> items){
+			if(items==null)
+				return;
+			for(int i=items.size()-1; i>=0; i--){
+				Conversation c=items.get(i);
+				if(c==null)
+					continue;
+				String id=c.getID();
+				if(id!=null){
+					byID.put(id, c);
+					if(c.unread)
+						unreadIDs.add(id);
+					else
+						unreadIDs.remove(id);
+				}
+			}
+		}
+
+		void markRead(@Nullable Conversation c){
+			if(c==null)
+				return;
+			String id=c.getID();
+			if(id!=null && byID.get(id)==c)
+				unreadIDs.remove(id);
+		}
+
+		void remove(@Nullable Conversation c, @Nullable List<Conversation> remainingData){
+			if(c==null)
+				return;
+			String id=c.getID();
+			if(id==null)
+				return;
+			if(byID.remove(id, c)){
+				unreadIDs.remove(id);
+				if(remainingData!=null){
+					for(int i=0; i<remainingData.size(); i++){
+						Conversation candidate=remainingData.get(i);
+						if(candidate!=null && id.equals(candidate.getID())){
+							byID.put(id, candidate);
+							if(candidate.unread)
+								unreadIDs.add(id);
+							break;
+						}
+					}
+				}
+			}
+		}
+
+		void clear(){
+			byID.clear();
+			unreadIDs.clear();
+		}
+
+		void rebuild(@Nullable List<Conversation> data){
+			clear();
+			appendAll(data);
+		}
+
+		int size(){
+			return byID.size();
 		}
 	}
 }

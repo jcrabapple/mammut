@@ -43,7 +43,7 @@ public class ConversationChain{
 	/** Spec §4: at least 3 members and contains the focused status. */
 	public final boolean eligible;
 
-	private final List<String> chainIDs;
+	private final Map<String, Integer> chainIndexByID;
 
 	private ConversationChain(List<Status> chain, Map<String,Integer> sideBranchCounts, int sideBranchTotal,
 			String authorID, String authorDisplayName, int totalPosts, int totalPeople, boolean eligible){
@@ -55,9 +55,13 @@ public class ConversationChain{
 		this.totalPosts=totalPosts;
 		this.totalPeople=totalPeople;
 		this.eligible=eligible;
-		this.chainIDs=new ArrayList<>(chain.size());
-		for(Status s:chain)
-			chainIDs.add(s.id);
+		HashMap<String, Integer> indexByID=new HashMap<>(Math.max(4, chain.size()*2));
+		for(int i=0; i<chain.size(); i++){
+			String id=chain.get(i).id;
+			if(id!=null)
+				indexByID.putIfAbsent(id, i);
+		}
+		this.chainIndexByID=Collections.unmodifiableMap(indexByID);
 	}
 
 	public static ConversationChain build(List<Status> fetched, Status focused){
@@ -147,7 +151,10 @@ public class ConversationChain{
 
 	/** Position of {@code statusID} in the chain, or -1 when it is not a member. */
 	public int indexOf(String statusID){
-		return chainIDs.indexOf(statusID);
+		if(statusID==null)
+			return -1;
+		Integer index=chainIndexByID.get(statusID);
+		return index==null ? -1 : index;
 	}
 
 	/** Numeric id comparison: Mastodon ids are decimal snowflakes, so compare by length first. */
