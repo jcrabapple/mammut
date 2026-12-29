@@ -8,7 +8,8 @@
 		android:layout_width="match_parent"
 		android:layout_height="wrap_content"
 		android:orientation="vertical"
-		android:paddingHorizontal="24dp"
+		android:paddingStart="24dp"
+		android:paddingEnd="24dp"
 		android:paddingTop="8dp"
 		android:paddingBottom="4dp">
 
@@ -25,7 +26,7 @@
 			android:layout_width="match_parent"
 			android:layout_height="wrap_content"
 			android:focusable="true"
-			android:contentDescription="@string/focal_point_picker_hint"/>
+			android:contentDescription="@string/focal_point_picker_label"/>
 
 	</LinearLayout>
 

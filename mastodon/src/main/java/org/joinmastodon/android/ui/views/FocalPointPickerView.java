@@ -9,10 +9,12 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.Bundle;
 import android.util.AttributeSet;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.ViewParent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.ImageView;
 
 import androidx.annotation.NonNull;
@@ -169,17 +171,93 @@ public class FocalPointPickerView extends ImageView{
 
 	private void updateAccessibilityState(){
 		String state=getFormattedFocalPointState();
-		String baseHint=getContext().getString(R.string.focal_point_picker_hint);
+		String baseLabel=getContext().getString(R.string.focal_point_picker_label);
 		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.R){
-			setContentDescription(baseHint);
+			setContentDescription(baseLabel);
 			setStateDescription(state);
 		}else{
-			setContentDescription(getContext().getString(R.string.focal_point_content_description_with_state, baseHint, state));
+			setContentDescription(getContext().getString(R.string.focal_point_content_description_with_state, baseLabel, state));
 		}
 	}
 
 	private void announceCurrentFocalPoint(){
-		announceForAccessibility(getFormattedFocalPointState());
+		if(Build.VERSION.SDK_INT<Build.VERSION_CODES.R || (!isFocused() && !isAccessibilityFocused())){
+			announceForAccessibility(getFormattedFocalPointState());
+		}
+	}
+
+	private boolean nudgeFocalPoint(float dx, float dy){
+		float newX=FocalPointMath.nudgeCoordinate(focusX, dx);
+		float newY=FocalPointMath.nudgeCoordinate(focusY, dy);
+		if(newX==focusX && newY==focusY)
+			return false;
+		focusX=newX;
+		focusY=newY;
+		updateAccessibilityState();
+		invalidate();
+		announceCurrentFocalPoint();
+		return true;
+	}
+
+	@Override
+	public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info){
+		super.onInitializeAccessibilityNodeInfo(info);
+		Context ctx=getContext();
+		if(focusY<1f){
+			info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+					R.id.action_focal_point_move_up,
+					ctx.getString(R.string.focal_point_action_move_up)
+			));
+		}
+		if(focusY>-1f){
+			info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+					R.id.action_focal_point_move_down,
+					ctx.getString(R.string.focal_point_action_move_down)
+			));
+		}
+		if(focusX>-1f){
+			info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+					R.id.action_focal_point_move_left,
+					ctx.getString(R.string.focal_point_action_move_left)
+			));
+		}
+		if(focusX<1f){
+			info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+					R.id.action_focal_point_move_right,
+					ctx.getString(R.string.focal_point_action_move_right)
+			));
+		}
+		if(!FocalPointMath.isDefaultFocus(focusX, focusY)){
+			info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+					R.id.action_focal_point_reset,
+					ctx.getString(R.string.focal_point_action_reset)
+			));
+		}
+	}
+
+	@Override
+	public boolean performAccessibilityAction(int action, @Nullable Bundle arguments){
+		if(action==R.id.action_focal_point_move_up){
+			return nudgeFocalPoint(0f, FocalPointMath.KEYBOARD_STEP);
+		}
+		if(action==R.id.action_focal_point_move_down){
+			return nudgeFocalPoint(0f, -FocalPointMath.KEYBOARD_STEP);
+		}
+		if(action==R.id.action_focal_point_move_left){
+			return nudgeFocalPoint(-FocalPointMath.KEYBOARD_STEP, 0f);
+		}
+		if(action==R.id.action_focal_point_move_right){
+			return nudgeFocalPoint(FocalPointMath.KEYBOARD_STEP, 0f);
+		}
+		if(action==R.id.action_focal_point_reset){
+			if(FocalPointMath.isDefaultFocus(focusX, focusY))
+				return false;
+			resetFocalPoint();
+			if(Build.VERSION.SDK_INT<Build.VERSION_CODES.R || (!isFocused() && !isAccessibilityFocused()))
+				announceReset();
+			return true;
+		}
+		return super.performAccessibilityAction(action, arguments);
 	}
 
 	private boolean computeDisplayedImageBounds(RectF out){
@@ -212,11 +290,8 @@ public class FocalPointPickerView extends ImageView{
 				return super.onKeyDown(keyCode, event);
 			}
 		}
-		focusX=FocalPointMath.nudgeCoordinate(focusX, dx);
-		focusY=FocalPointMath.nudgeCoordinate(focusY, dy);
-		updateAccessibilityState();
-		invalidate();
-		announceCurrentFocalPoint();
+		if(!nudgeFocalPoint(dx, dy))
+			return super.onKeyDown(keyCode, event);
 		return true;
 	}
 
@@ -254,6 +329,7 @@ public class FocalPointPickerView extends ImageView{
 				ViewParent parent=getParent();
 				if(parent!=null)
 					parent.requestDisallowInterceptTouchEvent(false);
+				updateAccessibilityState();
 				return true;
 			}
 			default -> {
