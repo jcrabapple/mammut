@@ -466,7 +466,7 @@ public class ComposeMediaViewController{
 	private static final int MAX_POLL_ERRORS=5;
 
 	private void loadVideoThumbIntoView(ImageView target, Uri uri){
-		MastodonAPIController.runInBackground(()->{
+		MastodonAPIController.runBlockingIO(()->{
 			Context context=fragment.getActivity();
 			if(context==null)
 				return;
@@ -704,7 +704,7 @@ public class ComposeMediaViewController{
 		// Local, not-yet-uploaded attachments only — never read remote or uploaded files
 		if(uri==null || draft.serverAttachment!=null || !"content".equalsIgnoreCase(uri.getScheme()))
 			return;
-		MastodonAPIController.runInBackground(()->{
+		MastodonAPIController.runBlockingIO(()->{
 			String raw;
 			try{
 				raw=ImageDescriptionMetadata.read(fragment.getActivity(), uri);
@@ -1555,7 +1555,7 @@ public class ComposeMediaViewController{
 			performUpload(attachment, attachment.stagedUpload, maxSize, fileName);
 			return;
 		}
-		MastodonAPIController.runInBackground(()->{
+		MastodonAPIController.runBlockingIO(()->{
 			UploadStaging.StagedUpload staged;
 			try{
 				staged=UploadStaging.stage(MastodonApp.context, attachment.uri, UploadStaging.sourceFor(attachment.uri, mime, fileName), maxSize);
