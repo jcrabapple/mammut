@@ -15,6 +15,7 @@ import android.graphics.Canvas;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
+import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.MediaPlayer;
@@ -29,6 +30,7 @@ import android.util.Log;
 import org.joinmastodon.android.model.Attachment;
 import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.ui.text.HtmlParser;
+import org.joinmastodon.android.utils.AudioFocusCompat;
 import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.parceler.Parcels;
@@ -58,6 +60,8 @@ public class AudioPlayerService extends Service{
 	private Bitmap statusAvatar;
 	private static HashSet<Callback> callbacks=new HashSet<>();
 	private AudioManager.OnAudioFocusChangeListener audioFocusChangeListener=this::onAudioFocusChanged;
+	@Nullable
+	private AudioFocusCompat.FocusHandle audioFocusHandle;
 	private boolean resumeAfterAudioFocusGain;
 	private boolean isBuffering=true;
 
@@ -121,9 +125,8 @@ public class AudioPlayerService extends Service{
 			for(Callback cb:new java.util.ArrayList<>(callbacks))
 				cb.onPlaybackStopped(attachment.id);
 		}
-		AudioManager am=getSystemService(AudioManager.class);
-		if(am!=null)
-			am.abandonAudioFocus(audioFocusChangeListener);
+		AudioFocusCompat.abandonFocus(getSystemService(AudioManager.class), audioFocusHandle);
+		audioFocusHandle=null;
 		super.onDestroy();
 	}
 
@@ -203,8 +206,9 @@ public class AudioPlayerService extends Service{
 
 		updateNotification(false, false);
 		// MAMMUT: port from upstream master — duck other audio instead of pausing it
-		int audiofocus=GlobalUserPreferences.overlayMedia ? AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK : AudioManager.AUDIOFOCUS_GAIN;
-		getSystemService(AudioManager.class).requestAudioFocus(audioFocusChangeListener, AudioManager.STREAM_MUSIC, audiofocus);
+		AudioManager am=getSystemService(AudioManager.class);
+		AudioFocusCompat.abandonFocus(am, audioFocusHandle);
+		audioFocusHandle=AudioFocusCompat.requestMediaFocus(am, audioFocusChangeListener, AudioAttributes.CONTENT_TYPE_MUSIC, GlobalUserPreferences.overlayMedia);
 
 		player=new MediaPlayer();
 		player.setOnPreparedListener(this::onPlayerPrepared);
