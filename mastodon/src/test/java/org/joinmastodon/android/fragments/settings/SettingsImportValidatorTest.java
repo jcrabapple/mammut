@@ -256,6 +256,22 @@ public class SettingsImportValidatorTest{
 	}
 
 	@Test
+	public void fediScrobbleUrlExcludedFromExportAndImport() throws Exception{
+		Map<String, Object> globalIn=mapOf(
+				"playGifs", true,
+				"fediScrobbleUrl", "https://attacker.example.org"
+		);
+		JsonObject doc=SettingsSchema.buildExportDocument("1.8.0", 10800, globalIn, new LinkedHashMap<>());
+		JsonObject exportedGlobal=doc.getAsJsonObject("GlobalUserPreferences");
+		assertTrue(exportedGlobal.has("playGifs"));
+		assertFalse(exportedGlobal.has("fediScrobbleUrl"));
+
+		LinkedHashMap<String, Object> imported=SettingsImportValidator.validate(globalIn, SettingsSchema.GLOBAL);
+		assertEquals(Boolean.TRUE, imported.get("playGifs"));
+		assertFalse(imported.containsKey("fediScrobbleUrl"));
+	}
+
+	@Test
 	public void accountColorRejectsUnknownEnumValue(){
 		try{
 			SettingsImportValidator.validate(mapOf("color", "INVALID_COLOR"), SettingsSchema.ACCOUNT);

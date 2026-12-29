@@ -385,6 +385,46 @@ public class FediScrobbleClient{
 		};
 	}
 
+	private static boolean isBlockedIpv4(int b0, int b1, int b2, int b3){
+		// 0.0.0.0/8 ("this network")
+		if(b0==0)
+			return true;
+		// 10.0.0.0/8 (RFC 1918)
+		if(b0==10)
+			return true;
+		// 100.64.0.0/10 (CGNAT / shared address space, RFC 6598)
+		if(b0==100 && (b1 & 0xC0)==64)
+			return true;
+		// 127.0.0.0/8 (loopback)
+		if(b0==127)
+			return true;
+		// 169.254.0.0/16 (link-local)
+		if(b0==169 && b1==254)
+			return true;
+		// 172.16.0.0/12 (RFC 1918)
+		if(b0==172 && (b1 & 0xF0)==16)
+			return true;
+		// 192.0.0.0/24 (IETF protocol assignments)
+		if(b0==192 && b1==0 && b2==0)
+			return true;
+		// 192.168.0.0/16 (RFC 1918)
+		if(b0==192 && b1==168)
+			return true;
+		// 198.18.0.0/15 (RFC 2544 benchmarking)
+		if(b0==198 && (b1 & 0xFE)==18)
+			return true;
+		// 224.0.0.0/4 (multicast) and 240.0.0.0/4 (reserved / broadcast)
+		return b0>=224;
+	}
+
+	private static boolean allZero(byte[] bytes, int from, int toExclusive){
+		for(int i=from; i<toExclusive; i++){
+			if(bytes[i]!=0)
+				return false;
+		}
+		return true;
+	}
+
 	static boolean isBlockedInetAddress(@Nullable InetAddress address){
 		if(address==null)
 			return true;
@@ -397,22 +437,26 @@ public class FediScrobbleClient{
 		}
 		byte[] bytes=address.getAddress();
 		if(bytes.length==4){
-			int b0=bytes[0] & 0xFF;
-			int b1=bytes[1] & 0xFF;
-			// 0.0.0.0/8 ("this network")
-			if(b0==0)
-				return true;
-			// 100.64.0.0/10 (CGNAT / shared address space, RFC 6598)
-			if(b0==100 && (b1 & 0xC0)==64)
-				return true;
-			// 240.0.0.0/4 (reserved / broadcast)
-			if(b0>=240)
-				return true;
+			return isBlockedIpv4(bytes[0] & 0xFF, bytes[1] & 0xFF, bytes[2] & 0xFF, bytes[3] & 0xFF);
 		}else if(bytes.length==16){
 			int b0=bytes[0] & 0xFF;
+			int b1=bytes[1] & 0xFF;
+			int b2=bytes[2] & 0xFF;
+			int b3=bytes[3] & 0xFF;
 			// fc00::/7 (IPv6 Unique Local Address, RFC 4193)
 			if((b0 & 0xFE)==0xFC)
 				return true;
+			// 2001:db8::/32 (documentation range, RFC 3849)
+			if(b0==0x20 && b1==0x01 && b2==0x0D && b3==0xB8)
+				return true;
+			// Check embedded IPv4 addresses: ::ffff:0:0/96, ::/96, ::ffff:0:0:0/96, and NAT64 64:ff9b::/96.
+			boolean isIpv4Mapped=allZero(bytes, 0, 10) && (bytes[10] & 0xFF)==0xFF && (bytes[11] & 0xFF)==0xFF;
+			boolean isIpv4Compatible=allZero(bytes, 0, 12);
+			boolean isSiitTranslated=allZero(bytes, 0, 8) && (bytes[8] & 0xFF)==0xFF && (bytes[9] & 0xFF)==0xFF && bytes[10]==0 && bytes[11]==0;
+			boolean isNat64WellKnown=b0==0x00 && b1==0x64 && b2==0xFF && b3==0x9B && allZero(bytes, 4, 12);
+			if(isIpv4Mapped || isIpv4Compatible || isSiitTranslated || isNat64WellKnown){
+				return isBlockedIpv4(bytes[12] & 0xFF, bytes[13] & 0xFF, bytes[14] & 0xFF, bytes[15] & 0xFF);
+			}
 		}
 		return false;
 	}
@@ -486,9 +530,10 @@ public class FediScrobbleClient{
 	public static String sanitizeHttpUrl(@Nullable String rawUrl, @Nullable String fallback){
 		if(!isBlank(rawUrl)){
 			HttpUrl parsed=HttpUrl.parse(rawUrl.trim());
-			if(parsed!=null && ("https".equalsIgnoreCase(parsed.scheme()) || "http".equalsIgnoreCase(parsed.scheme()))){
-				if(parsed.encodedUsername().isEmpty() && parsed.encodedPassword().isEmpty())
-					return parsed.toString();
+			if(parsed!=null && parsed.isHttps()
+					&& !isDisallowedHost(parsed.host())
+					&& parsed.encodedUsername().isEmpty() && parsed.encodedPassword().isEmpty()){
+				return parsed.toString();
 			}
 		}
 		return fallback;
@@ -510,10 +555,16 @@ public class FediScrobbleClient{
 			return null;
 		if(!parsed.encodedUsername().isEmpty() || !parsed.encodedPassword().isEmpty())
 			return null;
-		String host=parsed.host().toLowerCase(Locale.ROOT);
+		String host=stripTrailingDots(parsed.host().toLowerCase(Locale.ROOT));
 		if(isDisallowedHost(host))
 			return null;
 		return "https://"+host+(parsed.port()!=443 ? ":"+parsed.port() : "");
+	}
+
+	private static String stripTrailingDots(String host){
+		while(host.endsWith("."))
+			host=host.substring(0, host.length()-1);
+		return host;
 	}
 
 	public static boolean isStatusEligibleForPostPill(@Nullable Status status){
@@ -750,19 +801,22 @@ public class FediScrobbleClient{
 	static boolean isDisallowedHost(@Nullable String host){
 		if(isBlank(host))
 			return true;
-		String lower=host.trim().toLowerCase(Locale.ROOT);
-		while(lower.endsWith("."))
-			lower=lower.substring(0, lower.length()-1);
+		String lower=stripTrailingDots(host.trim().toLowerCase(Locale.ROOT));
 		if(lower.isEmpty())
 			return true;
 		if("localhost".equals(lower) || lower.endsWith(".localhost")
-				|| "local".equals(lower) || lower.endsWith(".local")){
+				|| "local".equals(lower) || lower.endsWith(".local")
+				|| "internal".equals(lower) || lower.endsWith(".internal")
+				|| "home.arpa".equals(lower) || lower.endsWith(".home.arpa")
+				|| "localdomain".equals(lower) || lower.endsWith(".localdomain")){
 			return true;
 		}
 		if(lower.indexOf(':')>=0 || lower.indexOf('[')>=0 || lower.indexOf(']')>=0)
 			return true;
 		int lastDot=lower.lastIndexOf('.');
-		String lastLabel=lastDot>=0 ? lower.substring(lastDot+1) : lower;
+		if(lastDot<0)
+			return true;
+		String lastLabel=lower.substring(lastDot+1);
 		if(lastLabel.isEmpty())
 			return true;
 		boolean allDigits=true;
@@ -789,7 +843,7 @@ public class FediScrobbleClient{
 			return null;
 		if(!url.encodedUsername().isEmpty() || !url.encodedPassword().isEmpty())
 			return null;
-		String host=url.host().toLowerCase(Locale.ROOT);
+		String host=stripTrailingDots(url.host().toLowerCase(Locale.ROOT));
 		if(isDisallowedHost(host))
 			return null;
 		if(!isKnownFediScrobbleHost(host, customHost))
@@ -819,7 +873,8 @@ public class FediScrobbleClient{
 		}catch(Exception e){
 			handle=rawHandle;
 		}
-		String origin="https://"+host+(url.port()!=443 ? ":"+url.port() : "");
+		String canonicalHost="www.fediscrobble.app".equals(host) ? "fediscrobble.app" : host;
+		String origin="https://"+canonicalHost+(url.port()!=443 ? ":"+url.port() : "");
 		return new ProfileTarget(origin, handle, verified, source);
 	}
 
@@ -828,7 +883,7 @@ public class FediScrobbleClient{
 		if(target==null || isBlank(target.origin) || isBlank(target.handle))
 			return null;
 		HttpUrl base=HttpUrl.parse(target.origin);
-		if(base==null)
+		if(base==null || !base.isHttps() || isDisallowedHost(base.host()))
 			return null;
 		return base.newBuilder()
 				.addPathSegment("api")
@@ -845,7 +900,7 @@ public class FediScrobbleClient{
 		if(target==null || isBlank(target.origin) || isBlank(target.handle))
 			return null;
 		HttpUrl base=HttpUrl.parse(target.origin);
-		if(base==null)
+		if(base==null || !base.isHttps() || isDisallowedHost(base.host()))
 			return null;
 		return base.newBuilder()
 				.addPathSegment("api")

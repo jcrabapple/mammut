@@ -193,11 +193,11 @@ public class FediScrobbleClientTest{
 		assertNull(FediScrobbleClient.discoverProfileTarget(dotLocal, "", false));
 		assertNull(FediScrobbleClient.discoverProfileTarget(nonDefaultPort, "", false));
 
-		// www.fediscrobble.app on default HTTPS port remains allowed
+		// www.fediscrobble.app on default HTTPS port canonicalizes to fediscrobble.app
 		Account wwwDefault=accountWithFields(field("Website", "https://www.fediscrobble.app/@alice", false));
 		FediScrobbleClient.ProfileTarget wwwTarget=FediScrobbleClient.discoverProfileTarget(wwwDefault, "", false);
 		assertNotNull(wwwTarget);
-		assertEquals("https://www.fediscrobble.app", wwwTarget.origin);
+		assertEquals("https://fediscrobble.app", wwwTarget.origin);
 		assertEquals("alice", wwwTarget.handle);
 
 		// Explicit custom origin with non-default port matches only that exact port
@@ -221,7 +221,27 @@ public class FediScrobbleClientTest{
 		assertNull(FediScrobbleClient.normalizeOrigin("https://localhost"));
 		assertNull(FediScrobbleClient.normalizeOrigin("https://sub.localhost"));
 		assertNull(FediScrobbleClient.normalizeOrigin("https://server.local"));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://router"));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://metadata.internal"));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://nas.home.arpa"));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://printer.localdomain"));
+		assertEquals("https://scrobble.snakepit.us", FediScrobbleClient.normalizeOrigin("https://scrobble.snakepit.us."));
 		assertNull(FediScrobbleClient.normalizeOrigin("https://user:pass@scrobble.snakepit.us"));
+	}
+
+	@Test
+	public void sanitizeHttpUrlAndEndpointBuildersEnforceHttpsAndPublicHosts(){
+		assertEquals("https://coverartarchive.org/release/1/front.jpg",
+				FediScrobbleClient.sanitizeHttpUrl("https://coverartarchive.org/release/1/front.jpg", null));
+		assertNull(FediScrobbleClient.sanitizeHttpUrl("http://coverartarchive.org/release/1/front.jpg", null));
+		assertNull(FediScrobbleClient.sanitizeHttpUrl("https://127.0.0.1/img.jpg", null));
+		assertNull(FediScrobbleClient.sanitizeHttpUrl("https://localhost/img.jpg", null));
+		assertNull(FediScrobbleClient.sanitizeHttpUrl("https://router/img.jpg", null));
+
+		assertNull(FediScrobbleClient.buildNowPlayingUrl(new FediScrobbleClient.ProfileTarget("http://fediscrobble.app", "alice")));
+		assertNull(FediScrobbleClient.buildNowPlayingUrl(new FediScrobbleClient.ProfileTarget("https://127.0.0.1", "alice")));
+		assertNull(FediScrobbleClient.buildAtUrl(new FediScrobbleClient.ProfileTarget("http://fediscrobble.app", "alice")));
+		assertNull(FediScrobbleClient.buildAtUrl(new FediScrobbleClient.ProfileTarget("https://localhost", "alice")));
 	}
 
 	@Test
@@ -242,6 +262,24 @@ public class FediScrobbleClientTest{
 		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("fe80::1")));
 		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("fc00::1")));
 		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("ff02::1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("198.18.0.1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("192.0.0.1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("2001:db8::1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByAddress(new byte[]{
+				0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 127, 0, 0, 1
+		})));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByAddress(new byte[]{
+				0, 0x64, (byte) 0xFF, (byte) 0x9B, 0, 0, 0, 0, 0, 0, 0, 0, 127, 0, 0, 1
+		})));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByAddress(new byte[]{
+				0, 0x64, (byte) 0xFF, (byte) 0x9B, 0, 0, 0, 0, 0, 0, 0, 0, (byte) 169, (byte) 254, (byte) 169, (byte) 254
+		})));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByAddress(new byte[]{
+				0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (byte) 0xFF, (byte) 0xFF, 10, 0, 0, 1
+		})));
+		assertFalse(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByAddress(new byte[]{
+				0, 0x64, (byte) 0xFF, (byte) 0x9B, 0, 0, 0, 0, 0, 0, 0, 0, 93, (byte) 184, (byte) 216, 34
+		})));
 
 		InetAddress publicV4=InetAddress.getByName("93.184.216.34");
 		InetAddress publicV6=InetAddress.getByName("2606:2800:220:1:248:1893:25c8:1946");
