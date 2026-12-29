@@ -60,7 +60,10 @@ public final class FocalPointPickerDialog{
 
 		Button resetButton=dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
 		if(resetButton!=null){
-			resetButton.setOnClickListener(v->picker.resetFocalPoint());
+			resetButton.setOnClickListener(v->{
+				picker.resetFocalPoint();
+				picker.announceReset();
+			});
 		}
 
 		return dialog;

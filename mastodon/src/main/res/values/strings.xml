@@ -1488,8 +1488,26 @@
 	<string name="nav_notifications_mark_read_failed">Couldn’t mark notifications as read</string>
 	<string name="set_focal_point">Set focal point</string>
 	<string name="focal_point_picker_title">Set focal point</string>
-	<string name="focal_point_picker_hint">Tap or drag to choose what stays centered in timeline previews.</string>
+	<string name="focal_point_picker_label">Focal point preview</string>
+	<string name="focal_point_picker_hint">Tap, drag, or use arrow keys to choose what stays centered in timeline previews.</string>
 	<string name="focal_point_reset">Reset</string>
+	<string name="focal_point_action_move_up">Move up</string>
+	<string name="focal_point_action_move_down">Move down</string>
+	<string name="focal_point_action_move_left">Move left</string>
+	<string name="focal_point_action_move_right">Move right</string>
+	<string name="focal_point_action_reset">Reset to center</string>
+	<string name="focal_point_region_top_left">Top left</string>
+	<string name="focal_point_region_top_center">Top center</string>
+	<string name="focal_point_region_top_right">Top right</string>
+	<string name="focal_point_region_center_left">Center left</string>
+	<string name="focal_point_region_center">Center</string>
+	<string name="focal_point_region_center_right">Center right</string>
+	<string name="focal_point_region_bottom_left">Bottom left</string>
+	<string name="focal_point_region_bottom_center">Bottom center</string>
+	<string name="focal_point_region_bottom_right">Bottom right</string>
+	<string name="focal_point_state_description">%1$s, %2$d%% horizontal, %3$d%% vertical</string>
+	<string name="focal_point_content_description_with_state">%1$s %2$s</string>
+	<string name="focal_point_reset_announcement">Focal point reset to %1$s</string>
 	<!-- MAMMUT: Accessibility & Post Separation -->
 	<string name="settings_cat_accessibility">Accessibility</string>
 	<string name="settings_section_post_separation">Post separation</string>
