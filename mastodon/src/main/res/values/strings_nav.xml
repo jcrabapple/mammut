@@ -40,4 +40,5 @@
 	<string name="direct_messages_empty">No direct messages yet</string>
 	<string name="conversation_participants_fallback">Direct message</string>
 	<string name="conversation_unread_label">Unread · %s</string>
+	<string name="conversation_last_message_deleted">The last message in this conversation was deleted.</string>
 </resources>

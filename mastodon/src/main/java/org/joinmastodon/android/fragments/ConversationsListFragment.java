@@ -26,6 +26,7 @@ import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.events.PollUpdatedEvent;
 import org.joinmastodon.android.events.RemoveAccountPostsEvent;
 import org.joinmastodon.android.events.StatusCountersUpdatedEvent;
+import org.joinmastodon.android.events.StatusCreatedEvent;
 import org.joinmastodon.android.events.StatusDeletedEvent;
 import org.joinmastodon.android.events.StatusMuteChangedEvent;
 import org.joinmastodon.android.events.StatusUpdatedEvent;
@@ -36,6 +37,7 @@ import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.model.StatusPrivacy;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.Snackbar;
+import org.joinmastodon.android.ui.displayitems.DeletedConversationStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.ReblogOrReplyLineCustomStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.StatusDisplayItem;
 import org.joinmastodon.android.ui.utils.NavToolbarUtils;
@@ -52,6 +54,7 @@ import java.util.stream.Stream;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 import me.grishka.appkit.Nav;
+import me.grishka.appkit.api.APIRequest;
 import me.grishka.appkit.api.Callback;
 import me.grishka.appkit.api.ErrorResponse;
 import me.grishka.appkit.api.SimpleCallback;
@@ -65,6 +68,8 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 	private View endMark;
 	private boolean cacheLoaded;
 	private boolean backgroundRefreshing;
+	private APIRequest<?> backgroundRefreshRequest;
+	private final RefreshCoordinator refreshCoordinator=new RefreshCoordinator();
 	private final HashSet<String> markingReadIDs=new HashSet<>();
 	private final EventListener eventListener=new EventListener();
 
@@ -79,6 +84,29 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 	public void onDestroy(){
 		super.onDestroy();
 		E.unregister(eventListener);
+		cancelBackgroundRefresh();
+	}
+
+	private void cancelBackgroundRefresh(){
+		if(backgroundRefreshRequest!=null){
+			backgroundRefreshRequest.cancel();
+			backgroundRefreshRequest=null;
+		}
+		backgroundRefreshing=false;
+	}
+
+	@Override
+	protected void onShown(){
+		super.onShown();
+		if(refreshCoordinator.onShown(loaded, isLoadOrRefreshRunning(), canRefreshWithoutUpsettingUser())){
+			refreshFromNetwork(itemsPerPage, true);
+		}
+	}
+
+	@Override
+	protected void onHidden(){
+		super.onHidden();
+		refreshCoordinator.onHidden();
 	}
 
 	@Override
@@ -163,6 +191,7 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 
 	@Override
 	protected void doLoadData(int offset, int count){
+		cancelBackgroundRefresh();
 		if(endMark!=null && !refreshing)
 			endMark.setVisibility(View.GONE);
 
@@ -209,13 +238,19 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 	}
 
 	private void loadFromNetwork(String maxID, int count){
+		cancelBackgroundRefresh();
 		boolean isFirstPage=maxID==null;
+		int requestDirtyGen=refreshCoordinator.getDirtyGeneration();
 		currentRequest=new GetConversations(maxID, count)
 				.setCallback(new SimpleCallback<HeaderPaginationList<Conversation>>(this){
 					@Override
 					public void onSuccess(HeaderPaginationList<Conversation> result){
-						if(getActivity()==null)
+						if(isFirstPage)
+							refreshCoordinator.onFirstPageNetworkSucceeded(requestDirtyGen);
+						if(getActivity()==null){
+							refreshCoordinator.onNetworkLoadFinished(false);
 							return;
+						}
 						nextPageMaxID=result.getNextPageMaxID();
 						boolean hasMore=nextPageMaxID!=null && !result.isEmpty();
 						onDataLoaded(result, hasMore);
@@ -224,22 +259,35 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 						CacheController cache=AccountSessionManager.getInstance().getAccount(accountID).getCacheController();
 						cache.putConversations(result, isFirstPage);
 						UnreadConversationsStore.publishFromList(accountID, data, hasMore);
+						if(refreshCoordinator.onNetworkLoadFinished(true))
+							refreshFromNetwork(itemsPerPage, true);
+					}
+
+					@Override
+					public void onError(ErrorResponse error){
+						super.onError(error);
+						refreshCoordinator.onNetworkLoadFinished(false);
 					}
 				})
 				.exec(accountID);
 	}
 
 	private void refreshFromNetwork(int count, boolean silentOnError){
-		if(backgroundRefreshing)
+		if(backgroundRefreshing || dataLoading)
 			return;
 		backgroundRefreshing=true;
-		new GetConversations(null, count)
+		int requestDirtyGen=refreshCoordinator.getDirtyGeneration();
+		backgroundRefreshRequest=new GetConversations(null, count)
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(HeaderPaginationList<Conversation> result){
 						backgroundRefreshing=false;
-						if(getActivity()==null)
+						backgroundRefreshRequest=null;
+						refreshCoordinator.onFirstPageNetworkSucceeded(requestDirtyGen);
+						if(getActivity()==null){
+							refreshCoordinator.onNetworkLoadFinished(false);
 							return;
+						}
 						nextPageMaxID=result.getNextPageMaxID();
 						boolean hasMore=nextPageMaxID!=null && !result.isEmpty();
 						refreshing=true;
@@ -249,16 +297,35 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 						CacheController cache=AccountSessionManager.getInstance().getAccount(accountID).getCacheController();
 						cache.putConversations(result, true);
 						UnreadConversationsStore.publishFromList(accountID, data, hasMore);
+						if(refreshCoordinator.onNetworkLoadFinished(true))
+							refreshFromNetwork(itemsPerPage, true);
 					}
 
 					@Override
 					public void onError(ErrorResponse error){
 						backgroundRefreshing=false;
+						backgroundRefreshRequest=null;
+						refreshCoordinator.onNetworkLoadFinished(false);
 						if(!silentOnError && getActivity()!=null)
 							error.showToast(getActivity());
 					}
 				})
 				.exec(accountID);
+	}
+
+	private boolean isLoadOrRefreshRunning(){
+		return dataLoading || backgroundRefreshing;
+	}
+
+	private boolean canRefreshWithoutUpsettingUser(){
+		if(data.size()<=itemsPerPage || list==null)
+			return true;
+		for(int i=list.getChildCount()-1;i>=0;i--){
+			if(list.getChildViewHolder(list.getChildAt(i)) instanceof StatusDisplayItem.Holder<?> itemHolder){
+				return RefreshCoordinator.isWithinFirstPage(data, itemHolder.getItemID(), itemsPerPage);
+			}
+		}
+		return true;
 	}
 
 	@Override
@@ -280,10 +347,10 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 		headerItem.textColorAttr=c.unread ? R.attr.colorM3Primary : R.attr.colorM3OnSurfaceVariant;
 
 		if(c.lastStatus==null){
-			if(c.accounts==null || c.accounts.isEmpty())
-				return List.of();
-			headerItem.needBottomPadding=true;
-			return List.of(headerItem);
+			return List.of(
+					headerItem,
+					new DeletedConversationStatusDisplayItem(c.getID(), this, getActivity(), ()->confirmDeleteConversation(c.getID()))
+			);
 		}
 
 		int flags=StatusDisplayItem.FLAG_NO_IN_REPLY_TO;
@@ -500,6 +567,15 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 
 	public class EventListener{
 		@Subscribe
+		public void onStatusCreated(StatusCreatedEvent ev){
+			if(!RefreshCoordinator.isDirectMessageForAccount(ev, accountID))
+				return;
+			if(refreshCoordinator.onDirectMessageCreated(loaded, isLoadOrRefreshRunning()) && getActivity()!=null){
+				refreshFromNetwork(itemsPerPage, true);
+			}
+		}
+
+		@Subscribe
 		public void onStatusMuteChanged(StatusMuteChangedEvent ev){
 			if(ev.id==null)
 				return;
@@ -596,6 +672,105 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 					.collect(Collectors.toList());
 			for(Conversation c:toRemove)
 				removeConversation(c);
+		}
+	}
+
+	/**
+	 * Pure-Java state machine coordinating visibility-aware return refreshes, deferred
+	 * refreshes while a load is active, and dirty tracking for newly sent direct messages.
+	 */
+	static final class RefreshCoordinator{
+		private boolean shown;
+		private boolean directMessageDirty;
+		private int dirtyGeneration;
+		private boolean refreshAfterLoading;
+
+		boolean isShown(){
+			return shown;
+		}
+
+		boolean isDirectMessageDirty(){
+			return directMessageDirty;
+		}
+
+		boolean isRefreshAfterLoadingQueued(){
+			return refreshAfterLoading;
+		}
+
+		int getDirtyGeneration(){
+			return dirtyGeneration;
+		}
+
+		boolean onShown(boolean loaded, boolean loadingOrRefreshing, boolean withinFirstPage){
+			shown=true;
+			if(!loaded){
+				if(directMessageDirty && loadingOrRefreshing)
+					refreshAfterLoading=true;
+				return false;
+			}
+			if(!directMessageDirty && !withinFirstPage)
+				return false;
+			if(loadingOrRefreshing){
+				refreshAfterLoading=true;
+				return false;
+			}
+			return true;
+		}
+
+		void onHidden(){
+			shown=false;
+		}
+
+		boolean onDirectMessageCreated(boolean loaded, boolean loadingOrRefreshing){
+			directMessageDirty=true;
+			dirtyGeneration++;
+			if(!shown)
+				return false;
+			if(loadingOrRefreshing){
+				refreshAfterLoading=true;
+				return false;
+			}
+			return loaded;
+		}
+
+		void onFirstPageNetworkSucceeded(int requestDirtyGeneration){
+			if(dirtyGeneration==requestDirtyGeneration){
+				directMessageDirty=false;
+				refreshAfterLoading=false;
+			}
+		}
+
+		boolean onNetworkLoadFinished(boolean succeeded){
+			if(!refreshAfterLoading)
+				return false;
+			refreshAfterLoading=false;
+			return succeeded && shown;
+		}
+
+		static boolean isDirectMessageForAccount(StatusCreatedEvent ev, String accountID){
+			return ev!=null
+					&& ev.status!=null
+					&& accountID!=null
+					&& accountID.equals(ev.accountID)
+					&& ev.status.visibility==StatusPrivacy.DIRECT;
+		}
+
+		static int indexOfConversation(List<Conversation> conversations, String id){
+			if(conversations==null || id==null)
+				return -1;
+			for(int i=0;i<conversations.size();i++){
+				Conversation c=conversations.get(i);
+				if(c!=null && id.equals(c.getID()))
+					return i;
+			}
+			return -1;
+		}
+
+		static boolean isWithinFirstPage(List<Conversation> conversations, String lastVisibleID, int pageSize){
+			if(conversations==null || conversations.size()<=pageSize)
+				return true;
+			int index=indexOfConversation(conversations, lastVisibleID);
+			return index<0 || index<pageSize;
 		}
 	}
 }

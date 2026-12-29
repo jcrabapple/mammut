@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:tools="http://schemas.android.com/tools"
+	android:layout_width="match_parent"
+	android:layout_height="wrap_content"
+	android:paddingStart="16dp"
+	android:paddingEnd="16dp"
+	android:paddingTop="8dp"
+	android:paddingBottom="12dp">
+
+	<LinearLayout
+		android:layout_width="match_parent"
+		android:layout_height="wrap_content"
+		android:orientation="horizontal"
+		android:paddingStart="12dp"
+		android:paddingEnd="12dp"
+		android:paddingTop="8dp"
+		android:paddingBottom="8dp"
+		android:minHeight="48dp"
+		android:gravity="center_vertical|start"
+		android:divider="@drawable/empty_8dp"
+		android:showDividers="middle"
+		android:clipToPadding="false"
+		android:background="@drawable/bg_inline_status">
+
+		<TextView
+			android:id="@+id/text"
+			android:layout_width="0dp"
+			android:layout_height="wrap_content"
+			android:layout_weight="1"
+			android:textAppearance="@style/m3_body_medium"
+			android:textColor="?colorM3OnSurfaceVariant"
+			android:text="@string/conversation_last_message_deleted"
+			tools:text="@string/conversation_last_message_deleted"/>
+
+		<Button
+			android:id="@+id/btn_delete"
+			style="@style/Widget.Mastodon.M3.Button.Text"
+			android:layout_width="wrap_content"
+			android:layout_height="wrap_content"
+			android:minHeight="40dp"
+			android:minWidth="0dp"
+			android:paddingStart="12dp"
+			android:paddingEnd="12dp"
+			android:layout_marginEnd="-4dp"
+			android:text="@string/delete"
+			android:contentDescription="@string/delete_conversation"/>
+
+	</LinearLayout>
+
+</FrameLayout>
