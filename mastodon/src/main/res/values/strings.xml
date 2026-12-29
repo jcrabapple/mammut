@@ -1537,4 +1537,5 @@
 	<string name="settings_read_later_cert_trusted_toast">Trusted certificate for %s</string>
 	<string name="settings_read_later_cert_removed_toast">Removed trusted certificate</string>
 	<string name="read_later_error_untrusted_cert">Untrusted server certificate. Open Read-later settings and test the connection to inspect or trust a self-signed certificate.</string>
+	<string name="hashtag_load_error">Couldn’t load hashtag details</string>
 </resources>
