@@ -1448,6 +1448,8 @@
 <string name="schedule_thread_unavailable">A scheduled thread can\'t be chained: each post needs the id the previous one gets only when it publishes. Publish the thread now, or keep it to one scheduled post.</string>
 <string name="scheduled_for">Scheduled for %1$s</string>
 <string name="scheduled_time_relative">%1$s (%2$s)</string>
+<string name="scheduled_load_error">Couldn\'t load scheduled posts.</string>
+<string name="scheduled_load_more_error">Couldn\'t load more scheduled posts</string>
 <string name="cancel_scheduled_post">Cancel scheduled post?</string>
 <string name="cancel_scheduled_post_message">This deletes the post on the server. Its text isn\'t saved anywhere else and can\'t be recovered.</string>
 <string name="cancel_scheduled_post_action">Cancel post</string>
