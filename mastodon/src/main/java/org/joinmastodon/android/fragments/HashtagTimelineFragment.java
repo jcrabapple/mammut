@@ -10,7 +10,7 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.ImageButton;
+import android.widget.Button;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
@@ -33,6 +33,7 @@ import org.joinmastodon.android.model.TimelineDefinition;
 import org.joinmastodon.android.ui.Snackbar;
 import org.joinmastodon.android.ui.sheets.MuteHashtagConfirmationSheet;
 import org.joinmastodon.android.ui.text.SpacerSpan;
+import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.ProgressBarButton;
 import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
@@ -46,6 +47,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 import me.grishka.appkit.Nav;
+import me.grishka.appkit.api.APIRequest;
 import me.grishka.appkit.api.Callback;
 import me.grishka.appkit.api.ErrorResponse;
 import me.grishka.appkit.api.SimpleCallback;
@@ -58,11 +60,54 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 	private String hashtagName;
 	private TextView headerTitle, headerSubtitle;
 	private ProgressBarButton followButton;
+	private Button retryButton;
 	private ProgressBar followProgress;
 	private MenuItem followMenuItem, muteMenuItem;
 	private boolean followRequestRunning;
+	private boolean tagRequestRunning;
+	private boolean tagLoadFailed;
+	private APIRequest<?> tagRequest, followRequest, filtersRequest;
 	private boolean toolbarContentVisible;
 	private String maxID;
+
+	@Override
+	public void onDestroy(){
+		if(tagRequest!=null){
+			tagRequest.cancel();
+			tagRequest=null;
+		}
+		if(followRequest!=null){
+			followRequest.cancel();
+			followRequest=null;
+		}
+		if(filtersRequest!=null){
+			filtersRequest.cancel();
+			filtersRequest=null;
+		}
+		super.onDestroy();
+	}
+
+	enum HeaderState{
+		LOADED,
+		LOADING,
+		ERROR
+	}
+
+	static HeaderState resolveHeaderState(boolean hasHashtag, boolean tagRequestRunning, boolean tagLoadFailed){
+		if(hasHashtag)
+			return HeaderState.LOADED;
+		if(tagLoadFailed && !tagRequestRunning)
+			return HeaderState.ERROR;
+		return HeaderState.LOADING;
+	}
+
+	static float computeToolbarTitleAlpha(int firstChildPos, int topChildTop, int headerTitleHeight){
+		if(firstChildPos>0)
+			return 1f;
+		if(headerTitleHeight<=0)
+			return 0f;
+		return Math.max(0f, Math.min(1f, -topChildTop/(float) headerTitleHeight));
+	}
 
 	// MAMMUT: phase 2 port from upstream master — hashtag muting is implemented as a client-side filter
 	private Optional<Filter> filter=Optional.empty();
@@ -128,11 +173,14 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 			@Override
 			public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy){
 				View topChild=recyclerView.getChildAt(0);
+				if(topChild==null)
+					return;
 				int firstChildPos=recyclerView.getChildAdapterPosition(topChild);
-				float newAlpha=firstChildPos>0 ? 1f : Math.min(1f, -topChild.getTop()/(float)headerTitle.getHeight());
+				int headerHeight=headerTitle!=null ? headerTitle.getHeight() : 0;
+				float newAlpha=computeToolbarTitleAlpha(firstChildPos, topChild.getTop(), headerHeight);
 
-				// MOSHIDON:
-//				toolbarTitleView.setAlpha(newAlpha);
+				if(toolbarTitleView!=null)
+					toolbarTitleView.setAlpha(newAlpha);
 
 				boolean newToolbarVisibility=newAlpha>0.5f;
 				if(newToolbarVisibility!=toolbarContentVisible){
@@ -164,6 +212,7 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 		headerTitle=header.findViewById(R.id.title);
 		headerSubtitle=header.findViewById(R.id.subtitle);
 		followButton=header.findViewById(R.id.profile_action_btn);
+		retryButton=header.findViewById(R.id.retry_btn);
 		followProgress=header.findViewById(R.id.action_progress);
 
 		headerTitle.setText("#"+hashtagName);
@@ -173,6 +222,8 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 				return;
 			setFollowed(!hashtag.following);
 		});
+		retryButton.setVisibility(View.GONE);
+		retryButton.setOnClickListener(v->reloadTag(false));
 		updateHeader();
 
 		MergeRecyclerAdapter mergeAdapter=new MergeRecyclerAdapter();
@@ -193,37 +244,61 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 
 	@Override
 	public void onCreateOptionsMenu(Menu menu, MenuInflater inflater){
-		followMenuItem=menu.add(getString(hashtag!=null && hashtag.following ? R.string.unfollow_user : R.string.follow_user, "#"+hashtagName));
-		followMenuItem.setVisible(toolbarContentVisible);
-		followMenuItem.setIcon(hashtag!=null && hashtag.following ? R.drawable.ic_fluent_person_delete_24_filled : R.drawable.ic_fluent_person_add_24_regular);
-		followMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+		inflater.inflate(R.menu.hashtag_timeline, menu);
+		super.onCreateOptionsMenu(menu, inflater);
+
+		followMenuItem=menu.findItem(R.id.follow);
+		if(followMenuItem!=null){
+			updateFollowMenuItem(false);
+			followMenuItem.setVisible(toolbarContentVisible);
+		}
 
 		// MAMMUT: phase 2 port from upstream master
-		muteMenuItem=menu.add(0, 1, 1, getString(R.string.mute_user, "#"+hashtagName));
-		muteMenuItem.setIcon(R.drawable.ic_fluent_speaker_off_24_regular);
-		muteMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
-		muteMenuItem.setVisible(toolbarContentVisible);
-		new GetFilters().setCallback(new Callback<>(){
+		muteMenuItem=menu.findItem(R.id.mute);
+		if(muteMenuItem!=null){
+			updateMuteState(filter.isPresent(), false);
+			muteMenuItem.setVisible(true);
+		}
+
+		UiUtils.enableOptionsMenuIcons(getContext(), menu, R.id.pin);
+
+		if(filtersRequest!=null)
+			filtersRequest.cancel();
+		filtersRequest=new GetFilters().setCallback(new Callback<>(){
 			@Override
 			public void onSuccess(List<Filter> filters){
+				filtersRequest=null;
 				if(getActivity()==null) return;
 				// MAMMUT: hashtags are muted via a whole-word filter titled "#name"
-				filter=filters.stream().filter(f -> f.title.equals("#"+hashtagName)).findAny();
-				updateMuteState(filter.isPresent());
+				String targetTitle="#"+hashtagName;
+				filter=filters.stream().filter(f -> targetTitle.equals(f.title)).findAny();
+				updateMuteState(filter.isPresent(), true);
 			}
 
 			@Override
 			public void onError(ErrorResponse error){
+				filtersRequest=null;
 				if(getActivity()!=null) error.showToast(getActivity());
 			}
 		}).exec(accountID);
 	}
 
+	private void updateFollowMenuItem(boolean applyIconInset){
+		if(followMenuItem==null || getActivity()==null) return;
+		boolean following=hashtag!=null && hashtag.following;
+		followMenuItem.setTitle(getString(following ? R.string.unfollow_user : R.string.follow_user, "#"+hashtagName));
+		followMenuItem.setIcon(following ? R.drawable.ic_fluent_person_delete_24_filled : R.drawable.ic_fluent_person_add_24_regular);
+		if(applyIconInset && getContext()!=null)
+			UiUtils.insetPopupMenuIcon(getContext(), followMenuItem);
+	}
+
 	// MAMMUT: phase 2 port from upstream master
-	private void updateMuteState(boolean newMute){
-		if(muteMenuItem==null) return;
+	private void updateMuteState(boolean newMute, boolean applyIconInset){
+		if(muteMenuItem==null || getActivity()==null) return;
 		muteMenuItem.setTitle(getString(newMute ? R.string.unmute_user : R.string.mute_user, "#"+hashtagName));
 		muteMenuItem.setIcon(newMute ? R.drawable.ic_fluent_speaker_2_24_regular : R.drawable.ic_fluent_speaker_off_24_regular);
+		if(applyIconInset && getContext()!=null)
+			UiUtils.insetPopupMenuIcon(getContext(), muteMenuItem);
 	}
 
 	// MAMMUT: phase 2 port from upstream master
@@ -232,16 +307,17 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 			unmuteHashtag();
 			return;
 		}
-		if(hashtag==null){
+		if(getContext()==null) return;
+		Hashtag sheetTag=hashtag;
+		if(sheetTag==null){
 			// entered via hashtag name only; the sheet only needs the name
-			Hashtag tag=new Hashtag();
-			tag.name=hashtagName;
-			hashtag=tag;
+			sheetTag=new Hashtag();
+			sheetTag.name=hashtagName;
 		}
 
 		// pass references, so they can be changed inside the confirmation sheet
 		AtomicReference<Duration> muteDuration=new AtomicReference<>(Duration.ZERO);
-		new MuteHashtagConfirmationSheet(getContext(), null, muteDuration, hashtag, (onSuccess, onError)->{
+		new MuteHashtagConfirmationSheet(getContext(), null, muteDuration, sheetTag, (onSuccess, onError)->{
 			FilterKeyword hashtagFilter=new FilterKeyword();
 			hashtagFilter.wholeWord=true;
 			hashtagFilter.keyword="#"+hashtagName;
@@ -249,13 +325,15 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 				@Override
 				public void onSuccess(Filter result){
 					filter=Optional.of(result);
-					updateMuteState(true);
+					if(getActivity()!=null)
+						updateMuteState(true, true);
 					onSuccess.run();
 				}
 
 				@Override
 				public void onError(ErrorResponse error){
-					error.showToast(getContext());
+					if(getActivity()!=null)
+						error.showToast(getActivity());
 					onError.run();
 				}
 			}).exec(accountID);
@@ -264,20 +342,22 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 
 	// MAMMUT: phase 2 port from upstream master
 	private void unmuteHashtag(){
-		// safe to get, this is only called if filter is present
+		if(filter.isEmpty()) return;
 		new DeleteFilter(filter.get().id).setCallback(new Callback<>(){
 			@Override
 			public void onSuccess(Void result){
 				filter=Optional.empty();
-				updateMuteState(false);
-				new Snackbar.Builder(getContext())
-						.setText(getContext().getString(R.string.unmuted_user_x, '#'+hashtagName))
+				if(getActivity()==null) return;
+				updateMuteState(false, true);
+				new Snackbar.Builder(getActivity())
+						.setText(getActivity().getString(R.string.unmuted_user_x, '#'+hashtagName))
 						.show();
 			}
 
 			@Override
 			public void onError(ErrorResponse error){
-				error.showToast(getContext());
+				if(getActivity()!=null)
+					error.showToast(getActivity());
 			}
 		}).exec(accountID);
 	}
@@ -290,32 +370,59 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 
 	@Override
 	public boolean onOptionsItemSelected(MenuItem item){
-		// MAMMUT: phase 2 port from upstream master — distinguish the two programmatically-created items by id
-		if(item.getItemId()==1){
-			if(hashtag!=null && filter!=null)
-				showMuteDialog(filter.isPresent());
+		if(super.onOptionsItemSelected(item))
+			return true;
+		int id=item.getItemId();
+		if(id==R.id.mute){
+			showMuteDialog(filter.isPresent());
 			return true;
 		}
-		if(hashtag!=null){
-			setFollowed(!hashtag.following);
+		if(id==R.id.follow){
+			if(hashtag!=null){
+				setFollowed(!hashtag.following);
+			}else{
+				reloadTag(true);
+				if(getContext()!=null){
+					Snackbar.showMessage(getContext(), R.string.loading, Snackbar.DURATION_SHORT);
+				}
+			}
+			return true;
 		}
-		return true;
+		return false;
 	}
 
 	@Override
 	protected void onUpdateToolbar(){
 		super.onUpdateToolbar();
-		toolbarTitleView.setAlpha(toolbarContentVisible ? 1f : 0f);
+		if(toolbarTitleView!=null)
+			toolbarTitleView.setAlpha(toolbarContentVisible ? 1f : 0f);
 		if(followMenuItem!=null)
 			followMenuItem.setVisible(toolbarContentVisible);
 		if(muteMenuItem!=null)
-			muteMenuItem.setVisible(toolbarContentVisible);
+			muteMenuItem.setVisible(true);
 	}
 
 	private void updateHeader(){
-		if(hashtag==null || getActivity()==null)
+		if(getActivity()==null || headerSubtitle==null || followButton==null || followProgress==null || retryButton==null)
 			return;
 
+		HeaderState state=resolveHeaderState(hashtag!=null, tagRequestRunning, tagLoadFailed);
+		if(state==HeaderState.ERROR){
+			followButton.setVisibility(View.GONE);
+			followProgress.setVisibility(View.GONE);
+			retryButton.setVisibility(View.VISIBLE);
+			headerSubtitle.setText(R.string.hashtag_load_error);
+			return;
+		}
+		if(state==HeaderState.LOADING){
+			followButton.setVisibility(View.GONE);
+			retryButton.setVisibility(View.GONE);
+			followProgress.setVisibility(tagRequestRunning ? View.VISIBLE : View.GONE);
+			headerSubtitle.setText(null);
+			return;
+		}
+
+		retryButton.setVisibility(View.GONE);
 		if(hashtag.history!=null && !hashtag.history.isEmpty()){
 			int weekPosts=hashtag.history.stream().mapToInt(h->h.uses).sum();
 			int todayPosts=hashtag.history.get(0).uses;
@@ -332,6 +439,8 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 			ssb.append(" ", new SpacerSpan(hSpace, 0), 0);
 			ssb.append(getResources().getQuantityString(R.plurals.x_posts_today, todayPosts, todayPosts));
 			headerSubtitle.setText(ssb);
+		}else{
+			headerSubtitle.setText(null);
 		}
 
 		int styleRes;
@@ -351,26 +460,48 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 		followProgress.setIndeterminateTintList(ta.getColorStateList(0));
 		ta.recycle();
 
-		followButton.setTextVisible(true);
-		followProgress.setVisibility(View.GONE);
-		if(followMenuItem!=null){
-			followMenuItem.setTitle(getString(hashtag.following ? R.string.unfollow_user : R.string.follow_user, "#"+hashtagName));
-		}
+		followButton.setTextVisible(!followRequestRunning);
+		followProgress.setVisibility(followRequestRunning ? View.VISIBLE : View.GONE);
+		updateFollowMenuItem(true);
 	}
 
 	private void reloadTag(){
-		new GetTag(hashtagName)
+		reloadTag(false);
+	}
+
+	private void reloadTag(boolean showErrorToast){
+		if(tagRequestRunning)
+			return;
+		tagRequestRunning=true;
+		tagLoadFailed=false;
+		if(hashtag==null)
+			updateHeader();
+		tagRequest=new GetTag(hashtagName)
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(Hashtag result){
+						tagRequest=null;
+						tagRequestRunning=false;
+						tagLoadFailed=false;
 						hashtag=result;
 						AccountSessionManager.get(accountID).updateFollowedHashtag(result.name, result.following);
+						if(getActivity()==null)
+							return;
 						updateHeader();
 					}
 
 					@Override
 					public void onError(ErrorResponse error){
-
+						tagRequest=null;
+						tagRequestRunning=false;
+						if(getActivity()==null)
+							return;
+						if(hashtag==null){
+							tagLoadFailed=true;
+							updateHeader();
+						}
+						if(showErrorToast)
+							error.showToast(getActivity());
 					}
 				})
 				.exec(accountID);
@@ -382,29 +513,32 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 		followButton.setTextVisible(false);
 		followProgress.setVisibility(View.VISIBLE);
 		followRequestRunning=true;
-		new SetTagFollowed(hashtagName, followed)
+		followRequest=new SetTagFollowed(hashtagName, followed)
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(Hashtag result){
+						followRequestRunning=false;
+						followRequest=null;
 						AccountSessionManager.get(accountID).updateFollowedHashtag(result.name, result.following);
 						if(getActivity()==null)
 							return;
 						hashtag=result;
 						updateHeader();
-						followRequestRunning=false;
 					}
 
 					@Override
 					public void onError(ErrorResponse error){
+						followRequestRunning=false;
+						followRequest=null;
 						if(getActivity()==null)
 							return;
 						if(error instanceof MastodonErrorResponse er && "Duplicate record".equals(er.error)){
-							hashtag.following=true;
+							if(hashtag!=null)
+								hashtag.following=true;
 						}else{
 							error.showToast(getActivity());
 						}
 						updateHeader();
-						followRequestRunning=false;
 					}
 				})
 				.exec(accountID);

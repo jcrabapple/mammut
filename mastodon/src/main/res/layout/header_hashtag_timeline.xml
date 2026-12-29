@@ -38,6 +38,18 @@
 			android:paddingHorizontal="16dp"
 			tools:text="@string/button_follow" />
 
+		<Button
+			android:id="@+id/retry_btn"
+			android:layout_width="wrap_content"
+			android:layout_height="wrap_content"
+			android:minHeight="36dp"
+			android:layout_gravity="center"
+			style="@style/Widget.Mastodon.M3.Button.Outlined"
+			android:paddingStart="16dp"
+			android:paddingEnd="16dp"
+			android:text="@string/retry"
+			android:visibility="gone" />
+
 		<ProgressBar
 			android:id="@+id/action_progress"
 			style="?android:progressBarStyleSmall"
