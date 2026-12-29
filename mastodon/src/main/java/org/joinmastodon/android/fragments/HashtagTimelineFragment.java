@@ -47,6 +47,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 import me.grishka.appkit.Nav;
+import me.grishka.appkit.api.APIRequest;
 import me.grishka.appkit.api.Callback;
 import me.grishka.appkit.api.ErrorResponse;
 import me.grishka.appkit.api.SimpleCallback;
@@ -65,8 +66,26 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 	private boolean followRequestRunning;
 	private boolean tagRequestRunning;
 	private boolean tagLoadFailed;
+	private APIRequest<?> tagRequest, followRequest, filtersRequest;
 	private boolean toolbarContentVisible;
 	private String maxID;
+
+	@Override
+	public void onDestroy(){
+		if(tagRequest!=null){
+			tagRequest.cancel();
+			tagRequest=null;
+		}
+		if(followRequest!=null){
+			followRequest.cancel();
+			followRequest=null;
+		}
+		if(filtersRequest!=null){
+			filtersRequest.cancel();
+			filtersRequest=null;
+		}
+		super.onDestroy();
+	}
 
 	enum HeaderState{
 		LOADED,
@@ -243,9 +262,12 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 
 		UiUtils.enableOptionsMenuIcons(getContext(), menu, R.id.pin);
 
-		new GetFilters().setCallback(new Callback<>(){
+		if(filtersRequest!=null)
+			filtersRequest.cancel();
+		filtersRequest=new GetFilters().setCallback(new Callback<>(){
 			@Override
 			public void onSuccess(List<Filter> filters){
+				filtersRequest=null;
 				if(getActivity()==null) return;
 				// MAMMUT: hashtags are muted via a whole-word filter titled "#name"
 				String targetTitle="#"+hashtagName;
@@ -255,6 +277,7 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 
 			@Override
 			public void onError(ErrorResponse error){
+				filtersRequest=null;
 				if(getActivity()!=null) error.showToast(getActivity());
 			}
 		}).exec(accountID);
@@ -453,10 +476,11 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 		tagLoadFailed=false;
 		if(hashtag==null)
 			updateHeader();
-		new GetTag(hashtagName)
+		tagRequest=new GetTag(hashtagName)
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(Hashtag result){
+						tagRequest=null;
 						tagRequestRunning=false;
 						tagLoadFailed=false;
 						hashtag=result;
@@ -468,6 +492,7 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 
 					@Override
 					public void onError(ErrorResponse error){
+						tagRequest=null;
 						tagRequestRunning=false;
 						if(getActivity()==null)
 							return;
@@ -488,29 +513,32 @@ public class HashtagTimelineFragment extends PinnableStatusListFragment {
 		followButton.setTextVisible(false);
 		followProgress.setVisibility(View.VISIBLE);
 		followRequestRunning=true;
-		new SetTagFollowed(hashtagName, followed)
+		followRequest=new SetTagFollowed(hashtagName, followed)
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(Hashtag result){
+						followRequestRunning=false;
+						followRequest=null;
 						AccountSessionManager.get(accountID).updateFollowedHashtag(result.name, result.following);
 						if(getActivity()==null)
 							return;
 						hashtag=result;
 						updateHeader();
-						followRequestRunning=false;
 					}
 
 					@Override
 					public void onError(ErrorResponse error){
+						followRequestRunning=false;
+						followRequest=null;
 						if(getActivity()==null)
 							return;
 						if(error instanceof MastodonErrorResponse er && "Duplicate record".equals(er.error)){
-							hashtag.following=true;
+							if(hashtag!=null)
+								hashtag.following=true;
 						}else{
 							error.showToast(getActivity());
 						}
 						updateHeader();
-						followRequestRunning=false;
 					}
 				})
 				.exec(accountID);
