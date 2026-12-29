@@ -107,7 +107,7 @@ public class ExternalShareActivity extends FragmentStackActivity{
 		PackageManager pm=getPackageManager();
 		String ownPackage=getPackageName();
 		if(pm==null || ownPackage==null || ownPackage.isEmpty())
-			return uris;
+			return Collections.emptyList();
 		ArrayList<Uri> out=new ArrayList<>(uris.size());
 		for(Uri uri:uris){
 			String hostAuthority=ShareBoundary.stripUserId(uri.getAuthority());
@@ -152,14 +152,30 @@ public class ExternalShareActivity extends FragmentStackActivity{
 			return at>=0 ? authority.substring(at+1) : authority;
 		}
 
-		/** Rejects user-ID prefixed authorities and our own app authorities so an external app cannot use Mammut as a confused deputy. */
+		/**
+		 * Rejects malformed '@' prefixes and our own app authorities (including numeric user-ID
+		 * prefixed forms used by ContentResolver) so an external app cannot use Mammut as a
+		 * confused deputy, while allowing legitimate cross-profile external shares.
+		 */
 		static boolean acceptsAuthority(String authority, String ownPackageName){
 			if(authority==null || authority.isEmpty())
 				return false;
-			if(authority.indexOf('@')>=0)
-				return false;
+			String hostAuthority=authority;
+			int at=authority.indexOf('@');
+			if(at>=0){
+				if(at==0 || authority.indexOf('@', at+1)>=0)
+					return false;
+				for(int i=0; i<at; i++){
+					char c=authority.charAt(i);
+					if(c<'0' || c>'9')
+						return false;
+				}
+				hostAuthority=stripUserId(authority);
+				if(hostAuthority==null || hostAuthority.isEmpty())
+					return false;
+			}
 			if(ownPackageName!=null && !ownPackageName.isEmpty()){
-				String normalizedAuthority=authority.toLowerCase(Locale.ROOT);
+				String normalizedAuthority=hostAuthority.toLowerCase(Locale.ROOT);
 				String normalizedOwn=ownPackageName.toLowerCase(Locale.ROOT);
 				if(normalizedAuthority.equals(normalizedOwn) || normalizedAuthority.startsWith(normalizedOwn+"."))
 					return false;

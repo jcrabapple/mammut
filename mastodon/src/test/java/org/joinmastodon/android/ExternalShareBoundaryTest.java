@@ -87,8 +87,14 @@ public class ExternalShareBoundaryTest{
 		assertFalse(ShareBoundary.acceptsAuthority("APP.MAMMUT.ANDROID", ownPkg));
 		assertFalse(ShareBoundary.acceptsAuthority("0@App.Mammut.Android.fileprovider", ownPkg));
 		assertFalse(ShareBoundary.acceptsAuthority(ownPkg+".fileprovider", "APP.MAMMUT.ANDROID"));
-		// Normal external authorities remain accepted.
+		// Non-numeric or malformed '@' prefixes must be rejected.
+		assertFalse(ShareBoundary.acceptsAuthority("foo@com.example.provider", ownPkg));
+		assertFalse(ShareBoundary.acceptsAuthority("0@1@com.example.provider", ownPkg));
+		assertFalse(ShareBoundary.acceptsAuthority("-1@com.example.provider", ownPkg));
+		// Normal and cross-profile external authorities remain accepted.
 		assertTrue(ShareBoundary.acceptsAuthority("com.android.providers.media.documents", ownPkg));
+		assertTrue(ShareBoundary.acceptsAuthority("10@com.android.providers.media.documents", ownPkg));
+		assertTrue(ShareBoundary.acceptsAuthority("0@com.google.android.apps.photos.contentprovider", ownPkg));
 		assertTrue(ShareBoundary.acceptsAuthority("app.mammut.android.debug.other", "app.mammut.android.release"));
 	}
 
