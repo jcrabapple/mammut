@@ -216,4 +216,19 @@ public class DirectMessagesIntegrationTest{
 		item.deleteAction.run();
 		assertTrue(deleted.get());
 	}
+
+	@Test
+	public void cacheLoadSkipsNetworkRefreshOnlyWhenCachedRowsExistAndStoreIsFresh(){
+		// Cached rows + fresh store + not pull-to-refresh -> skip duplicate GetConversations call.
+		assertFalse(ConversationsListFragment.shouldRefreshNetworkAfterCacheLoad(true, false, true));
+
+		// Pull-to-refresh always fetches from network even when cache is fresh.
+		assertTrue(ConversationsListFragment.shouldRefreshNetworkAfterCacheLoad(true, true, true));
+
+		// Empty cache always fetches from network even when store is fresh.
+		assertTrue(ConversationsListFragment.shouldRefreshNetworkAfterCacheLoad(false, false, true));
+
+		// Stale store fetches from network after rendering cached rows.
+		assertTrue(ConversationsListFragment.shouldRefreshNetworkAfterCacheLoad(true, false, false));
+	}
 }

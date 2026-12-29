@@ -217,7 +217,7 @@ public class NavToolbarUtils{
 						markAllNotificationsReadServerOnly(activity, accountID, result.get(0).id, ()->{
 							// Recompute instead of forcing zero: the save covered everything
 							// up to the fetched id, but a push may have landed after the fetch.
-							UnreadNotificationStore.refresh(accountID);
+							UnreadNotificationStore.refresh(accountID, true);
 							org.joinmastodon.android.ui.Snackbar.showMessage(activity, R.string.nav_notifications_marked_read, org.joinmastodon.android.ui.Snackbar.DURATION_SHORT);
 						});
 					}

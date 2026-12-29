@@ -463,7 +463,7 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 				// chip. The shared helper only commits the server marker; the bell long-press
 				// path refreshes the store itself, but this path did not, so the chip lingered.
 				// Recompute (not force zero) so a push that landed after the save is kept.
-				UnreadNotificationStore.refresh(accountID);
+				UnreadNotificationStore.refresh(accountID, true);
 			});
 		}
 	}

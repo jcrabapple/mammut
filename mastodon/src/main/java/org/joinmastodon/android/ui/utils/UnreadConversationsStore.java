@@ -2,15 +2,21 @@ package org.joinmastodon.android.ui.utils;
 
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import org.joinmastodon.android.api.requests.conversations.GetConversations;
+import org.joinmastodon.android.api.session.AccountSession;
+import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.model.Conversation;
 import org.joinmastodon.android.model.HeaderPaginationList;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import me.grishka.appkit.api.Callback;
@@ -26,19 +32,27 @@ public class UnreadConversationsStore{
 		void onUnreadConversationsCountChanged(int count, boolean more);
 	}
 
+	public static final long REFRESH_TTL_MS=UnreadNotificationStore.REFRESH_TTL_MS;
+
 	private static final Map<String, List<Listener>> accountListeners=new HashMap<>();
 	private static final Handler mainHandler=new Handler(Looper.getMainLooper());
-	private static final UnreadNotificationStore.Tracker tracker=new UnreadNotificationStore.Tracker();
+	private static final UnreadNotificationStore.Tracker tracker=new UnreadNotificationStore.Tracker(SystemClock::elapsedRealtime);
+	private static final Set<String> cacheSeedRequested=Collections.synchronizedSet(new HashSet<>());
 
 	private UnreadConversationsStore(){}
 
 	public static void addListener(Listener listener, String accountID){
+		if(accountID==null)
+			return;
 		synchronized(accountListeners){
 			accountListeners.computeIfAbsent(accountID, k->new CopyOnWriteArrayList<>()).add(listener);
 		}
 		UnreadNotificationStore.Tracker.State snapshot=tracker.snapshot(accountID);
-		if(snapshot.known)
+		if(snapshot.known){
 			listener.onUnreadConversationsCountChanged(snapshot.count, snapshot.more);
+		}else{
+			seedFromCacheIfUnknown(accountID);
+		}
 	}
 
 	public static void removeListener(Listener listener){
@@ -48,38 +62,73 @@ public class UnreadConversationsStore{
 		}
 	}
 
+	public static boolean isFresh(String accountID){
+		return tracker.isFresh(accountID, REFRESH_TTL_MS);
+	}
+
 	public static void refresh(String accountID){
+		refresh(accountID, false);
+	}
+
+	public static void refresh(String accountID, boolean force){
 		if(accountID==null)
 			return;
-		long generation=tracker.beginEpoch(accountID);
+		seedFromCacheIfUnknown(accountID);
+		long generation=tracker.tryBeginRefresh(accountID, REFRESH_TTL_MS, force);
+		if(generation==UnreadNotificationStore.Tracker.SKIPPED)
+			return;
 		new GetConversations(null, 40)
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(HeaderPaginationList<Conversation> result){
 						CountSummary summary=CountSummary.fromList(result, result.nextPageUri!=null);
-						if(tracker.complete(accountID, generation, summary.count, summary.more))
+						if(tracker.complete(accountID, generation, summary.count, summary.more)){
+							AccountSession session=AccountSessionManager.getInstance().tryGetAccount(accountID);
+							if(session!=null)
+								session.getCacheController().putConversations(result, true);
 							dispatch(accountID);
+						}
 					}
 
 					@Override
 					public void onError(ErrorResponse error){
-						// Keep last known count on transient network failure.
+						// Release in-flight guard without advancing lastSuccessMs so the next navigation retries.
+						tracker.fail(accountID, generation);
 					}
 				})
 				.exec(accountID);
 	}
 
+	private static void seedFromCacheIfUnknown(String accountID){
+		if(accountID==null || tracker.snapshot(accountID).known)
+			return;
+		AccountSession session=AccountSessionManager.getInstance().tryGetAccount(accountID);
+		if(session==null || !cacheSeedRequested.add(accountID))
+			return;
+		session.getCacheController().getUnreadConversationsCount(count->{
+			if(tracker.seedIfUnknown(accountID, count, false))
+				dispatch(accountID);
+		});
+	}
+
 	public static void publish(String accountID, int newCount, boolean newMore){
+		publish(accountID, newCount, newMore, true);
+	}
+
+	public static void publish(String accountID, int newCount, boolean newMore, boolean markFresh){
 		if(accountID==null)
 			return;
-		long generation=tracker.beginEpoch(accountID);
-		if(tracker.complete(accountID, generation, newCount, newMore))
-			dispatch(accountID);
+		tracker.publish(accountID, newCount, newMore, markFresh);
+		dispatch(accountID);
 	}
 
 	public static void publishFromList(String accountID, List<Conversation> conversations, boolean hasMorePages){
+		publishFromList(accountID, conversations, hasMorePages, true);
+	}
+
+	public static void publishFromList(String accountID, List<Conversation> conversations, boolean hasMorePages, boolean fromNetwork){
 		CountSummary summary=CountSummary.fromList(conversations, hasMorePages);
-		publish(accountID, summary.count, summary.more);
+		publish(accountID, summary.count, summary.more, fromNetwork);
 	}
 
 	private static void dispatch(String accountID){

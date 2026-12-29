@@ -206,8 +206,10 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 					if(cached!=null && !cached.isEmpty()){
 						nextPageMaxID=null;
 						onDataLoaded(cached, false);
-						UnreadConversationsStore.publishFromList(accountID, cached, false);
-						refreshFromNetwork(count, true);
+						if(shouldRefreshNetworkAfterCacheLoad(true, refreshing, UnreadConversationsStore.isFresh(accountID))){
+							UnreadConversationsStore.publishFromList(accountID, cached, false, false);
+							refreshFromNetwork(count, true);
+						}
 					}else{
 						loadFromNetwork(null, count);
 					}
@@ -441,7 +443,7 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 						AccountSessionManager.getInstance().getAccount(accountID).getCacheController().markConversationRead(convID);
 						if(list!=null)
 							list.invalidateItemDecorations();
-						UnreadConversationsStore.publishFromList(accountID, data, nextPageMaxID!=null);
+						UnreadConversationsStore.publishFromList(accountID, data, nextPageMaxID!=null, false);
 					}
 
 					@Override
@@ -478,7 +480,7 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 						if(conv!=null)
 							removeConversation(conv);
 						AccountSessionManager.getInstance().getAccount(accountID).getCacheController().deleteConversation(conversationID);
-						UnreadConversationsStore.publishFromList(accountID, data, nextPageMaxID!=null);
+						UnreadConversationsStore.publishFromList(accountID, data, nextPageMaxID!=null, false);
 						Activity act=getActivity();
 						if(act!=null)
 							Snackbar.showMessage(act, R.string.conversation_deleted, Snackbar.DURATION_SHORT);
@@ -673,6 +675,12 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 			for(Conversation c:toRemove)
 				removeConversation(c);
 		}
+	}
+
+	static boolean shouldRefreshNetworkAfterCacheLoad(boolean hasCachedRows, boolean refreshing, boolean storeFresh){
+		if(refreshing || !hasCachedRows)
+			return true;
+		return !storeFresh;
 	}
 
 	/**
