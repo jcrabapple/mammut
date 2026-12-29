@@ -847,7 +847,15 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 
 	@Subscribe
 	public void onListDeletedEvent(ListDeletedEvent event) {
+		if (event.accountID != null && !event.accountID.equals(accountID)) return;
 		handleListEvent(listItems, l -> l.id.equals(event.listID), false, null);
+	}
+
+	@Subscribe
+	public void onListUpdatedEvent(ListUpdatedEvent event) {
+		if (event.accountID != null && !event.accountID.equals(accountID)) return;
+		if (event.list == null) return;
+		handleListEvent(listItems, l -> l.id.equals(event.list.id), true, () -> event.list);
 	}
 
 	@Subscribe

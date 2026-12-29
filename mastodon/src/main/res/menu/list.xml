@@ -6,11 +6,15 @@
         android:icon="@drawable/ic_fluent_pin_24_regular"
         android:showAsAction="always" />
     <item
+        android:id="@+id/members"
+        android:title="@string/list_members"
+        android:icon="@drawable/ic_fluent_people_24_regular" />
+    <item
         android:id="@+id/edit"
-        android:title="@string/edit"
+        android:title="@string/edit_list"
         android:icon="@drawable/ic_fluent_edit_24_regular" />
     <item
         android:id="@+id/delete"
-        android:title="@string/delete"
+        android:title="@string/delete_list"
         android:icon="@drawable/ic_fluent_delete_24_regular" />
 </menu>
