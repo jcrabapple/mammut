@@ -323,37 +323,7 @@ public class FediScrobbleClient{
 		}
 	}
 
-	public static final class CallHandle{
-		private boolean canceled;
-		@Nullable
-		private Call call;
-
-		public boolean isCanceled(){
-			synchronized(this){
-				return canceled;
-			}
-		}
-
-		boolean attach(Call call){
-			synchronized(this){
-				if(canceled)
-					return false;
-				this.call=call;
-				return true;
-			}
-		}
-
-		public void cancel(){
-			Call toCancel;
-			synchronized(this){
-				canceled=true;
-				toCancel=call;
-				call=null;
-			}
-			if(toCancel!=null)
-				toCancel.cancel();
-		}
-	}
+	public static final class CallHandle extends CancellableHttpCall{}
 
 	private FediScrobbleClient(){}
 

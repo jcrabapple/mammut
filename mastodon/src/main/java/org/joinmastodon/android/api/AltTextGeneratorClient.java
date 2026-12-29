@@ -63,7 +63,6 @@ public class AltTextGeneratorClient{
 	static final int MAX_CHAT_RESPONSE_BYTES=256*1024;
 	private static final int MAX_IMAGE_DIMENSION=1024;
 	private static final int JPEG_QUALITY=82;
-	private static final int MAX_ERROR_MESSAGE_LENGTH=320;
 	private static final int READ_TIMEOUT_SECONDS=90;
 
 	public static final String DEFAULT_SYSTEM_PROMPT=
@@ -109,36 +108,7 @@ public class AltTextGeneratorClient{
 	private AltTextGeneratorClient(){}
 
 	/** Cancellable handle covering both background image encoding and the in-flight HTTP call. */
-	public static final class Handle{
-		private boolean canceled;
-		private Call currentCall;
-
-		public boolean isCanceled(){
-			synchronized(this){
-				return canceled;
-			}
-		}
-
-		boolean attach(Call call){
-			synchronized(this){
-				if(canceled)
-					return false;
-				currentCall=call;
-				return true;
-			}
-		}
-
-		public void cancel(){
-			Call toCancel;
-			synchronized(this){
-				canceled=true;
-				toCancel=currentCall;
-				currentCall=null;
-			}
-			if(toCancel!=null)
-				toCancel.cancel();
-		}
-	}
+	public static final class Handle extends CancellableHttpCall{}
 
 	/** Parsed result of {@code GET /models}. */
 	public static final class ModelsResult{
@@ -533,49 +503,12 @@ public class AltTextGeneratorClient{
 	 * Extract a concise, user-facing error message from an OpenAI-compatible HTTP error response.
 	 */
 	public static String extractErrorMessage(int httpCode, @Nullable String responseBody){
-		String detail=parseErrorDetail(responseBody);
-		if(detail!=null && !detail.isEmpty()){
-			if(detail.length()>MAX_ERROR_MESSAGE_LENGTH)
-				detail=detail.substring(0, MAX_ERROR_MESSAGE_LENGTH-1)+"…";
-			return detail+" (HTTP "+httpCode+")";
-		}
-		if(httpCode==401 || httpCode==403)
-			return "Authentication failed (HTTP "+httpCode+"). Check your API key.";
-		if(httpCode==404)
-			return "Endpoint or model not found (HTTP 404). Check your API URL and selected model.";
-		if(httpCode==429)
-			return "Rate limit exceeded (HTTP 429). Please try again shortly.";
-		if(httpCode>=500)
-			return "Server error (HTTP "+httpCode+"). Please try again later.";
-		return "Request failed (HTTP "+httpCode+").";
-	}
-
-	@Nullable
-	private static String parseErrorDetail(@Nullable String body){
-		if(body==null || body.trim().isEmpty())
-			return null;
-		try{
-			JsonElement root=JsonParser.parseString(body);
-			if(!root.isJsonObject())
-				return null;
-			JsonObject obj=root.getAsJsonObject();
-			if(obj.has("error")){
-				JsonElement err=obj.get("error");
-				if(err.isJsonObject()){
-					JsonObject errObj=err.getAsJsonObject();
-					if(errObj.has("message") && errObj.get("message").isJsonPrimitive())
-						return errObj.get("message").getAsString().trim();
-				}else if(err.isJsonPrimitive()){
-					return err.getAsString().trim();
-				}
-			}
-			if(obj.has("message") && obj.get("message").isJsonPrimitive())
-				return obj.get("message").getAsString().trim();
-			if(obj.has("detail") && obj.get("detail").isJsonPrimitive())
-				return obj.get("detail").getAsString().trim();
-		}catch(Exception ignored){
-		}
-		return null;
+		return ExternalHttpUtils.extractErrorMessage(
+				httpCode,
+				responseBody,
+				false,
+				"Authentication failed (HTTP "+httpCode+"). Check your API key.",
+				"Endpoint or model not found (HTTP 404). Check your API URL and selected model.");
 	}
 
 	static String readCapped(InputStream in, int maxBytes) throws IOException{
@@ -605,7 +538,7 @@ public class AltTextGeneratorClient{
 		Handle handle=new Handle();
 		String endpoint=modelsEndpoint(apiUrl);
 		if(endpoint==null){
-			deliverError(handle, callback, new MastodonErrorResponse("Enter a valid https:// API URL.", 0, null));
+			ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("Enter a valid https:// API URL.", 0, null));
 			return handle;
 		}
 		Request.Builder rb=new Request.Builder()
@@ -626,7 +559,7 @@ public class AltTextGeneratorClient{
 					return;
 				if(BuildConfig.DEBUG)
 					Log.w(TAG, "fetchVisionModels network error", e);
-				deliverError(handle, callback, new MastodonErrorResponse(networkErrorMessage(e), 0, e));
+				ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse(networkErrorMessage(e), 0, e));
 			}
 
 			@Override
@@ -639,11 +572,11 @@ public class AltTextGeneratorClient{
 							: "";
 					if(!response.isSuccessful()){
 						String msg=extractErrorMessage(response.code(), body);
-						deliverError(handle, callback, new MastodonErrorResponse(msg, response.code(), null));
+						ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse(msg, response.code(), null));
 						return;
 					}
 					ModelsResult result=parseVisionModels(body);
-					deliverSuccess(handle, callback, result);
+					ExternalHttpUtils.deliverSuccess(handle, callback, result);
 				}catch(Exception e){
 					if(handle.isCanceled())
 						return;
@@ -652,7 +585,7 @@ public class AltTextGeneratorClient{
 					String msg=e.getMessage()!=null && !e.getMessage().isEmpty()
 							? e.getMessage()
 							: "Failed to parse models list.";
-					deliverError(handle, callback, new MastodonErrorResponse(msg, response.code(), e));
+					ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse(msg, response.code(), e));
 				}
 			}
 		});
@@ -677,7 +610,7 @@ public class AltTextGeneratorClient{
 		String endpoint=chatCompletionsEndpoint(apiUrl);
 		String trimmedModel=model==null ? "" : model.trim();
 		if(endpoint==null || trimmedModel.isEmpty()){
-			deliverError(handle, callback, new MastodonErrorResponse("AI alt text is not configured. Check Settings → Media & captions.", 0, null));
+			ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("AI alt text is not configured. Check Settings → Media & captions.", 0, null));
 			return handle;
 		}
 		Context ctx=appContext.getApplicationContext();
@@ -704,7 +637,7 @@ public class AltTextGeneratorClient{
 				String msg=e.getMessage()!=null && !e.getMessage().isEmpty()
 						? "Could not prepare image: "+e.getMessage()
 						: "Could not read image for alt text generation.";
-				deliverError(handle, callback, new MastodonErrorResponse(msg, 0, e));
+				ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse(msg, 0, e));
 				return;
 			}
 
@@ -730,7 +663,7 @@ public class AltTextGeneratorClient{
 						return;
 					if(BuildConfig.DEBUG)
 						Log.w(TAG, "generateAltText network error", e);
-					deliverError(handle, callback, new MastodonErrorResponse(networkErrorMessage(e), 0, e));
+					ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse(networkErrorMessage(e), 0, e));
 				}
 
 				@Override
@@ -743,11 +676,11 @@ public class AltTextGeneratorClient{
 								: "";
 						if(!response.isSuccessful()){
 							String msg=extractErrorMessage(response.code(), body);
-							deliverError(handle, callback, new MastodonErrorResponse(msg, response.code(), null));
+							ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse(msg, response.code(), null));
 							return;
 						}
 						String altText=parseGeneratedAltText(body);
-						deliverSuccess(handle, callback, altText);
+						ExternalHttpUtils.deliverSuccess(handle, callback, altText);
 					}catch(Exception e){
 						if(handle.isCanceled())
 							return;
@@ -756,7 +689,7 @@ public class AltTextGeneratorClient{
 						String msg=e.getMessage()!=null && !e.getMessage().isEmpty()
 								? e.getMessage()
 								: "Failed to parse generated alt text.";
-						deliverError(handle, callback, new MastodonErrorResponse(msg, response.code(), e));
+						ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse(msg, response.code(), e));
 					}
 				}
 			});
@@ -889,19 +822,5 @@ public class AltTextGeneratorClient{
 			}
 		}
 		return m;
-	}
-
-	private static <T> void deliverSuccess(Handle handle, Callback<T> callback, T result){
-		UiUtils.runOnUiThread(()->{
-			if(!handle.isCanceled())
-				callback.onSuccess(result);
-		});
-	}
-
-	private static <T> void deliverError(Handle handle, Callback<T> callback, MastodonErrorResponse err){
-		UiUtils.runOnUiThread(()->{
-			if(!handle.isCanceled())
-				callback.onError(err);
-		});
 	}
 }
