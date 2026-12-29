@@ -901,7 +901,6 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 		if(unrollMode && chain!=null && chain.eligible){
 			for(Status s:chain.chain){
 				List<StatusDisplayItem> postItems=buildDisplayItems(s);
-				populateNestedQuotes(postItems);
 				displayItems.addAll(postItems);
 				Integer replies=chain.sideBranchCounts.get(s.id);
 				if(replies!=null && replies>0){
@@ -919,10 +918,10 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 		}else{
 			for(Status s:data){
 				List<StatusDisplayItem> postItems=buildDisplayItems(s);
-				populateNestedQuotes(postItems);
 				displayItems.addAll(postItems);
 			}
 		}
+		populateNestedQuotes(displayItems);
 		adapter.notifyDataSetChanged();
 	}
 

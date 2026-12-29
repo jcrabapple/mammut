@@ -205,7 +205,6 @@ public class CatchUpFragment extends HomeSnapshotFillFragment{
 					cardOf.add(cardId);
 					displayItems.add(new org.joinmastodon.android.ui.displayitems.CatchUpTimestampStatusDisplayItem("catchup_ts_"+s.id, this, getActivity(), s.createdAt));
 					List<StatusDisplayItem> postItems=buildDisplayItems(s, StatusDisplayItem.FLAG_NO_HEADER);
-					populateNestedQuotes(postItems);
 					// MAMMUT: with no header row, a media-only post starts flush against the
 					// divider above it. Give the first block a gap so it reads as a post.
 					for(StatusDisplayItem di:postItems){
@@ -241,6 +240,7 @@ public class CatchUpFragment extends HomeSnapshotFillFragment{
 					displayItems.addAll(postItems);
 				}
 			}
+			populateNestedQuotes(displayItems);
 			addTrailingRow();
 		}else{
 			// Filtered-to-empty has no end footer (spec §6): its state lives in the
