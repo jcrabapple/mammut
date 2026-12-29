@@ -203,7 +203,7 @@ public class SettingsDataFragment extends BaseSettingsFragment<Void>{
 		if(activity==null)
 			return;
 		Context appCtx=activity.getApplicationContext();
-		MastodonAPIController.runInBackground(()->{
+		MastodonAPIController.runBlockingIO(()->{
 			ImageCache.getInstance(appCtx).clear();
 			activity.runOnUiThread(()->{
 				Activity current=getActivity();

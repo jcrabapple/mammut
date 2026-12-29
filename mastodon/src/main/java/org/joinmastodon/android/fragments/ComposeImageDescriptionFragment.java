@@ -101,7 +101,7 @@ public class ComposeImageDescriptionFragment extends MastodonToolbarFragment{
 	}
 
 	private void loadVideoThumbIntoView(ImageView target, Uri uri){
-		MastodonAPIController.runInBackground(()->{
+		MastodonAPIController.runBlockingIO(()->{
 			Context context=getActivity();
 			if(context==null)
 				return;

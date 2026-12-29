@@ -84,6 +84,11 @@ public class UploadAttachment extends MastodonAPIRequest<Attachment>{
 	}
 
 	@Override
+	protected boolean hasBlockingRequestBody(){
+		return true;
+	}
+
+	@Override
 	public RequestBody getRequestBody() throws IOException{
 		releaseRequestResources();
 		RequestBody fileBody;

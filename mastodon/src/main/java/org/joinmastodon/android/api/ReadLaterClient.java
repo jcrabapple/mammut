@@ -912,7 +912,7 @@ public final class ReadLaterClient{
 			String serverUrl,
 			boolean trustUserCerts,
 			Callback<ReadLaterTlsHelper.ServerCertInfo> callback){
-		MastodonAPIController.runInBackground(()->{
+		MastodonAPIController.runBlockingIO(()->{
 			try{
 				ReadLaterTlsHelper.ServerCertInfo info=ReadLaterTlsHelper.inspectServerCertificate(serverUrl, trustUserCerts);
 				UiUtils.runOnUiThread(()->callback.onSuccess(info));
@@ -934,7 +934,7 @@ public final class ReadLaterClient{
 		}
 		if(cfg.service==ReadLaterService.WALLABAG){
 			clearCachedWallabagToken(cfg);
-			MastodonAPIController.runInBackground(()->{
+			MastodonAPIController.runBlockingIO(()->{
 				if(handle.isCanceled())
 					return;
 				String token;
@@ -956,7 +956,7 @@ public final class ReadLaterClient{
 			return handle;
 		}
 
-		MastodonAPIController.runInBackground(()->{
+		MastodonAPIController.runBlockingIO(()->{
 			if(handle.isCanceled())
 				return;
 			try{
@@ -984,7 +984,7 @@ public final class ReadLaterClient{
 		final String trackingKey=item.canonicalKey.isEmpty() ? item.url : item.canonicalKey;
 		markInFlight(trackingKey, true);
 
-		MastodonAPIController.runInBackground(()->{
+		MastodonAPIController.runBlockingIO(()->{
 			try{
 				if(handle.isCanceled())
 					return;

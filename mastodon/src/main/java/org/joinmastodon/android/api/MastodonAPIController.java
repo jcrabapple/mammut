@@ -36,7 +36,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import androidx.annotation.NonNull;
@@ -67,7 +71,14 @@ public class MastodonAPIController{
 			.registerTypeAdapter(Status.class, new Status.StatusDeserializer())
 			.create();
 
+	static final int BLOCKING_IO_POOL_SIZE=4;
+	static final long BLOCKING_IO_KEEP_ALIVE_SECONDS=30L;
+
 	private static WorkerThread thread=new WorkerThread("MastodonAPIController");
+	private static final BlockingIoDispatcher dispatcher=new BlockingIoDispatcher(
+			action->thread.postRunnable(action, 0),
+			BlockingIoDispatcher.createExecutor(BLOCKING_IO_POOL_SIZE, BLOCKING_IO_KEEP_ALIVE_SECONDS)
+	);
 	private static OkHttpClient httpClient=new OkHttpClient.Builder()
 			.connectTimeout(60, TimeUnit.SECONDS)
 			.writeTimeout(60, TimeUnit.SECONDS)
@@ -90,7 +101,7 @@ public class MastodonAPIController{
 	}
 
 	public <T> void submitRequest(final MastodonAPIRequest<T> req){
-		thread.postRunnable(()->{
+		dispatcher.dispatchRequest(req.hasBlockingRequestBody(), ()->{
 			try{
 				// Audit R2 F9: cheap lock-free pre-check; the authoritative recheck is
 				// gate.claim() after the body has been constructed.
@@ -264,11 +275,21 @@ public class MastodonAPIController{
 					Log.w(TAG, logTag(session)+"error creating and sending http request", x);
 				req.onError(x.getLocalizedMessage(), 0, x);
 			}
-		}, 0);
+		});
 	}
 
 	public static void runInBackground(Runnable action){
-		thread.postRunnable(action, 0);
+		dispatcher.runInBackground(action);
+	}
+
+	/**
+	 * Executes heavy blocking I/O or CPU work (such as synchronous HTTP/TLS calls,
+	 * media staging, bitmap decoding/encoding, or disk cache clearing) on a dedicated
+	 * bounded thread pool so it cannot stall lightweight API request dispatch on
+	 * {@link #thread}.
+	 */
+	public static void runBlockingIO(Runnable action){
+		dispatcher.runBlockingIO(action);
 	}
 
 	public static OkHttpClient getHttpClient(){
@@ -389,5 +410,58 @@ public class MastodonAPIController{
 		public Runnable upcomingApiCall;
 		public MastodonAPIRequest<?> currentApiCall;
 		public int resultCount;
+	}
+
+	/**
+	 * Pure-Java routing seam shared by {@link MastodonAPIController} and JVM concurrency tests.
+	 * Isolates blocking request-body construction and heavy blocking I/O onto a bounded
+	 * {@link ThreadPoolExecutor} while preserving single-threaded FIFO dispatch on the API
+	 * worker for lightweight requests and state-mutating background tasks.
+	 */
+	static final class BlockingIoDispatcher{
+		private final Executor apiExecutor;
+		private final ThreadPoolExecutor blockingIoExecutor;
+
+		BlockingIoDispatcher(Executor apiExecutor, ThreadPoolExecutor blockingIoExecutor){
+			this.apiExecutor=apiExecutor;
+			this.blockingIoExecutor=blockingIoExecutor;
+		}
+
+		static ThreadPoolExecutor createExecutor(int maxThreads, long keepAliveSeconds){
+			AtomicInteger threadCounter=new AtomicInteger(1);
+			ThreadPoolExecutor executor=new ThreadPoolExecutor(
+					maxThreads,
+					maxThreads,
+					keepAliveSeconds,
+					TimeUnit.SECONDS,
+					new LinkedBlockingQueue<>(),
+					r->{
+						Thread t=new Thread(r, "MastodonAPIController-BlockingIO-"+threadCounter.getAndIncrement());
+						t.setDaemon(true);
+						return t;
+					}
+			);
+			executor.allowCoreThreadTimeOut(true);
+			return executor;
+		}
+
+		void runInBackground(Runnable action){
+			apiExecutor.execute(action);
+		}
+
+		void runBlockingIO(Runnable action){
+			blockingIoExecutor.execute(action);
+		}
+
+		void dispatchRequest(boolean hasBlockingRequestBody, Runnable task){
+			if(hasBlockingRequestBody)
+				blockingIoExecutor.execute(task);
+			else
+				apiExecutor.execute(task);
+		}
+
+		ThreadPoolExecutor getBlockingIoExecutor(){
+			return blockingIoExecutor;
+		}
 	}
 }

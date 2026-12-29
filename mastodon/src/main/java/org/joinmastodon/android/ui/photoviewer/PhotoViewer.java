@@ -886,7 +886,7 @@ public class PhotoViewer implements ZoomPanView.Listener{
 		Attachment att=attachments.get(pager.getCurrentItem());
 		if(att.type==Attachment.Type.IMAGE){
 			UrlImageLoaderRequest req=new UrlImageLoaderRequest(att.url);
-			MastodonAPIController.runInBackground(()->{
+			MastodonAPIController.runBlockingIO(()->{
 				try{
 					File file=ImageCache.getInstance(activity).getFile(req);
 					if(file==null){
@@ -932,7 +932,7 @@ public class PhotoViewer implements ZoomPanView.Listener{
 
 	private void saveViaDownloadManager(Attachment att){
 		// Resolving the file name may require a network request, so keep it off the main thread.
-		MastodonAPIController.runInBackground(()->{
+		MastodonAPIController.runBlockingIO(()->{
 			String fileName=resolveFileName(att);
 			activity.runOnUiThread(()->{
 				if(activity.isFinishing() || activity.isDestroyed())

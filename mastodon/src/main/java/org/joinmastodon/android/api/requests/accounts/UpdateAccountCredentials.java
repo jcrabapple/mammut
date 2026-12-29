@@ -50,6 +50,11 @@ public class UpdateAccountCredentials extends MastodonAPIRequest<Account>{
 	}
 
 	@Override
+	protected boolean hasBlockingRequestBody(){
+		return true;
+	}
+
+	@Override
 	public RequestBody getRequestBody() throws IOException{
 		releaseRequestResources();
 		MultipartBody.Builder bldr=new MultipartBody.Builder()

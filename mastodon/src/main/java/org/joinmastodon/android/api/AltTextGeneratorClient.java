@@ -682,7 +682,7 @@ public class AltTextGeneratorClient{
 		}
 		Context ctx=appContext.getApplicationContext();
 
-		MastodonAPIController.runInBackground(()->{
+		MastodonAPIController.runBlockingIO(()->{
 			if(handle.isCanceled())
 				return;
 			String imageUrlOrDataUri;

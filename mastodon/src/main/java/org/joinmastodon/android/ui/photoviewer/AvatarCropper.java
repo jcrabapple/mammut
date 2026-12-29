@@ -244,7 +244,7 @@ public class AvatarCropper implements ZoomPanView.Listener{
 		c.translate(-x, -y);
 		drawable.draw(c);
 
-		MastodonAPIController.runInBackground(()->{
+		MastodonAPIController.runBlockingIO(()->{
 			String mimetype;
 			if("file".equals(originalUri.getScheme())){
 				mimetype=UiUtils.getFileMediaType(new File(originalUri.getPath())).type();

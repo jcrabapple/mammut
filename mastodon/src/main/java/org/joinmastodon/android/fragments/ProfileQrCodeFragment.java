@@ -389,7 +389,7 @@ public class ProfileQrCodeFragment extends AppKitFragment{
 		c.scale(factor, factor);
 		codeContainer.draw(c);
 		Activity activity=getActivity();
-		MastodonAPIController.runInBackground(()->{
+		MastodonAPIController.runBlockingIO(()->{
 			String fileName=account.username+"_"+accountDomain+".png";
 			try(OutputStream os=destinationStreamForFile(fileName)){
 				bmp.compress(Bitmap.CompressFormat.PNG, 100, os);

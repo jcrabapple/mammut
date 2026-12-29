@@ -181,6 +181,16 @@ public abstract class MastodonAPIRequest<T> extends APIRequest<T>{
 		return requestBody==null ? null : new JsonObjectRequestBody(requestBody);
 	}
 
+	/**
+	 * Returns {@code true} when {@link #getRequestBody()} performs blocking disk or CPU work
+	 * (such as decoding, resizing, or fsyncing media) and should therefore be dispatched on
+	 * {@link MastodonAPIController}'s bounded blocking I/O executor instead of the single API
+	 * dispatch thread.
+	 */
+	protected boolean hasBlockingRequestBody(){
+		return false;
+	}
+
 	@Override
 	public MastodonAPIRequest<T> setCallback(Callback<T> callback){
 		if(callback==null){
