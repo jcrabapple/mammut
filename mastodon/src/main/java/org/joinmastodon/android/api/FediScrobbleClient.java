@@ -25,7 +25,9 @@ import org.jsoup.nodes.Element;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetAddress;
 import java.net.URLDecoder;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -48,6 +50,7 @@ import androidx.annotation.Nullable;
 import me.grishka.appkit.api.Callback;
 import me.grishka.appkit.api.ErrorResponse;
 import okhttp3.Call;
+import okhttp3.Dns;
 import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -79,26 +82,10 @@ public class FediScrobbleClient{
 	private static final MediaType JSON_MEDIA_TYPE=MediaType.parse("application/json; charset=utf-8");
 
 	private static final Pattern BARE_HTTPS_URL=Pattern.compile("https?://[^\\s<>\"']+", Pattern.CASE_INSENSITIVE);
-	private static final Pattern FIELD_LABEL_HINT_RE=Pattern.compile(
-			"\\b(fediscrobble|scrobbl\\w*|listening|now\\s*playing|music)\\b",
-			Pattern.CASE_INSENSITIVE
-	);
-	private static final Pattern BIO_LABEL_HINT_RE=Pattern.compile(
-			"(?:^|[\\s(>])(?:fediscrobble|scrobbl\\w*)(?:\\s+(?:at|on|profile))?\\s*(?:[:\\u2014\\u2013\\-@]\\s*)?$",
-			Pattern.CASE_INSENSITIVE
-	);
 	private static final Pattern BIO_ANCHOR_TAG_RE=Pattern.compile(
 			"<a\\b[^>]*\\bhref=[\"'](https?://[^\"']+)[\"'][^>]*>",
 			Pattern.CASE_INSENSITIVE
 	);
-	// Splits distinct bio paragraphs/links/bullets while keeping <br> as whitespace so
-	// "FediScrobble:\nhttps://..." on consecutive lines within one paragraph matches cleanly.
-	private static final Pattern BIO_CLAUSE_BOUNDARY_RE=Pattern.compile(
-			"(?:</a>|</p>|<p\\b[^>]*>|</?li\\b[^>]*>|[|\\u2022\\u00b7])",
-			Pattern.CASE_INSENSITIVE
-	);
-	private static final Pattern HTML_TAG_RE=Pattern.compile("<[^>]+>");
-	private static final Pattern WHITESPACE_RE=Pattern.compile("\\s+");
 
 	private static volatile OkHttpClient shortTimeoutClient;
 	private static volatile Handler mainHandler;
@@ -374,17 +361,113 @@ public class FediScrobbleClient{
 		return s==null || s.trim().isEmpty();
 	}
 
+	static OkHttpClient buildClient(OkHttpClient base){
+		return base.newBuilder()
+				.connectTimeout(2500, TimeUnit.MILLISECONDS)
+				.writeTimeout(2500, TimeUnit.MILLISECONDS)
+				.readTimeout(2500, TimeUnit.MILLISECONDS)
+				.followRedirects(false)
+				.followSslRedirects(false)
+				.dns(createSafeDns(Dns.SYSTEM))
+				.build();
+	}
+
+	static Dns createSafeDns(Dns delegate){
+		return hostname->{
+			List<InetAddress> addresses=delegate.lookup(hostname);
+			if(addresses==null || addresses.isEmpty())
+				throw new UnknownHostException("No addresses resolved for "+hostname);
+			for(InetAddress address:addresses){
+				if(isBlockedInetAddress(address))
+					throw new UnknownHostException("Blocked non-public address for "+hostname);
+			}
+			return addresses;
+		};
+	}
+
+	private static boolean isBlockedIpv4(int b0, int b1, int b2, int b3){
+		// 0.0.0.0/8 ("this network")
+		if(b0==0)
+			return true;
+		// 10.0.0.0/8 (RFC 1918)
+		if(b0==10)
+			return true;
+		// 100.64.0.0/10 (CGNAT / shared address space, RFC 6598)
+		if(b0==100 && (b1 & 0xC0)==64)
+			return true;
+		// 127.0.0.0/8 (loopback)
+		if(b0==127)
+			return true;
+		// 169.254.0.0/16 (link-local)
+		if(b0==169 && b1==254)
+			return true;
+		// 172.16.0.0/12 (RFC 1918)
+		if(b0==172 && (b1 & 0xF0)==16)
+			return true;
+		// 192.0.0.0/24 (IETF protocol assignments)
+		if(b0==192 && b1==0 && b2==0)
+			return true;
+		// 192.168.0.0/16 (RFC 1918)
+		if(b0==192 && b1==168)
+			return true;
+		// 198.18.0.0/15 (RFC 2544 benchmarking)
+		if(b0==198 && (b1 & 0xFE)==18)
+			return true;
+		// 224.0.0.0/4 (multicast) and 240.0.0.0/4 (reserved / broadcast)
+		return b0>=224;
+	}
+
+	private static boolean allZero(byte[] bytes, int from, int toExclusive){
+		for(int i=from; i<toExclusive; i++){
+			if(bytes[i]!=0)
+				return false;
+		}
+		return true;
+	}
+
+	static boolean isBlockedInetAddress(@Nullable InetAddress address){
+		if(address==null)
+			return true;
+		if(address.isAnyLocalAddress()
+				|| address.isLoopbackAddress()
+				|| address.isLinkLocalAddress()
+				|| address.isSiteLocalAddress()
+				|| address.isMulticastAddress()){
+			return true;
+		}
+		byte[] bytes=address.getAddress();
+		if(bytes.length==4){
+			return isBlockedIpv4(bytes[0] & 0xFF, bytes[1] & 0xFF, bytes[2] & 0xFF, bytes[3] & 0xFF);
+		}else if(bytes.length==16){
+			int b0=bytes[0] & 0xFF;
+			int b1=bytes[1] & 0xFF;
+			int b2=bytes[2] & 0xFF;
+			int b3=bytes[3] & 0xFF;
+			// fc00::/7 (IPv6 Unique Local Address, RFC 4193)
+			if((b0 & 0xFE)==0xFC)
+				return true;
+			// 2001:db8::/32 (documentation range, RFC 3849)
+			if(b0==0x20 && b1==0x01 && b2==0x0D && b3==0xB8)
+				return true;
+			// Check embedded IPv4 addresses: ::ffff:0:0/96, ::/96, ::ffff:0:0:0/96, and NAT64 64:ff9b::/96.
+			boolean isIpv4Mapped=allZero(bytes, 0, 10) && (bytes[10] & 0xFF)==0xFF && (bytes[11] & 0xFF)==0xFF;
+			boolean isIpv4Compatible=allZero(bytes, 0, 12);
+			boolean isSiitTranslated=allZero(bytes, 0, 8) && (bytes[8] & 0xFF)==0xFF && (bytes[9] & 0xFF)==0xFF && bytes[10]==0 && bytes[11]==0;
+			boolean isNat64WellKnown=b0==0x00 && b1==0x64 && b2==0xFF && b3==0x9B && allZero(bytes, 4, 12);
+			if(isIpv4Mapped || isIpv4Compatible || isSiitTranslated || isNat64WellKnown){
+				return isBlockedIpv4(bytes[12] & 0xFF, bytes[13] & 0xFF, bytes[14] & 0xFF, bytes[15] & 0xFF);
+			}
+		}
+		return false;
+	}
+
 	private static OkHttpClient getClient(){
 		OkHttpClient c=shortTimeoutClient;
 		if(c!=null)
 			return c;
 		synchronized(FediScrobbleClient.class){
 			if(shortTimeoutClient==null){
-				shortTimeoutClient=MastodonAPIController.getHttpClient().newBuilder()
-						.connectTimeout(2500, TimeUnit.MILLISECONDS)
-						.writeTimeout(2500, TimeUnit.MILLISECONDS)
-						.readTimeout(2500, TimeUnit.MILLISECONDS)
-						.build();
+				shortTimeoutClient=buildClient(MastodonAPIController.getHttpClient());
 			}
 			return shortTimeoutClient;
 		}
@@ -447,9 +530,10 @@ public class FediScrobbleClient{
 	public static String sanitizeHttpUrl(@Nullable String rawUrl, @Nullable String fallback){
 		if(!isBlank(rawUrl)){
 			HttpUrl parsed=HttpUrl.parse(rawUrl.trim());
-			if(parsed!=null && ("https".equalsIgnoreCase(parsed.scheme()) || "http".equalsIgnoreCase(parsed.scheme()))){
-				if(parsed.encodedUsername().isEmpty() && parsed.encodedPassword().isEmpty())
-					return parsed.toString();
+			if(parsed!=null && parsed.isHttps()
+					&& !isDisallowedHost(parsed.host())
+					&& parsed.encodedUsername().isEmpty() && parsed.encodedPassword().isEmpty()){
+				return parsed.toString();
 			}
 		}
 		return fallback;
@@ -471,7 +555,16 @@ public class FediScrobbleClient{
 			return null;
 		if(!parsed.encodedUsername().isEmpty() || !parsed.encodedPassword().isEmpty())
 			return null;
-		return parsed.scheme()+"://"+parsed.host()+(parsed.port()!=443 ? ":"+parsed.port() : "");
+		String host=stripTrailingDots(parsed.host().toLowerCase(Locale.ROOT));
+		if(isDisallowedHost(host))
+			return null;
+		return "https://"+host+(parsed.port()!=443 ? ":"+parsed.port() : "");
+	}
+
+	private static String stripTrailingDots(String host){
+		while(host.endsWith("."))
+			host=host.substring(0, host.length()-1);
+		return host;
 	}
 
 	public static boolean isStatusEligibleForPostPill(@Nullable Status status){
@@ -617,10 +710,13 @@ public class FediScrobbleClient{
 	@Nullable
 	private static ProfileTarget computeProfileTarget(Account account, @Nullable String normConfigured, boolean requireVerified){
 		String customHost=null;
+		int customPort=443;
 		if(normConfigured!=null){
 			HttpUrl parsed=HttpUrl.parse(normConfigured);
-			if(parsed!=null)
+			if(parsed!=null){
 				customHost=parsed.host().toLowerCase(Locale.ROOT);
+				customPort=parsed.port();
+			}
 		}
 
 		ProfileTarget unverifiedFieldMatch=null;
@@ -631,11 +727,10 @@ public class FediScrobbleClient{
 				boolean verified=field.verifiedAt!=null;
 				if(requireVerified && !verified)
 					continue;
-				boolean labelHint=field.name!=null && FIELD_LABEL_HINT_RE.matcher(field.name).find();
 				String candidateUrl=extractFirstUrl(field.value);
 				if(candidateUrl==null)
 					continue;
-				ProfileTarget target=parseProfileUrl(candidateUrl, customHost, labelHint, verified, "field");
+				ProfileTarget target=parseProfileUrl(candidateUrl, customHost, customPort, verified, "field");
 				if(target==null)
 					continue;
 				if(verified)
@@ -650,7 +745,7 @@ public class FediScrobbleClient{
 
 		// Fallback: inspect account.note (bio HTML) when rel="me" verification isn't required
 		if(!requireVerified && !isBlank(account.note)){
-			ProfileTarget bioMatch=discoverFromBioHtml(account.note, customHost);
+			ProfileTarget bioMatch=discoverFromBioHtml(account.note, customHost, customPort);
 			if(bioMatch!=null)
 				return bioMatch;
 		}
@@ -659,58 +754,32 @@ public class FediScrobbleClient{
 	}
 
 	@Nullable
-	static ProfileTarget discoverFromBioHtml(String bioHtml, @Nullable String customHost){
-		List<BioLinkCandidate> candidates=extractBioLinkCandidates(bioHtml);
-		for(BioLinkCandidate candidate:candidates){
-			boolean precedingLabelHint=BIO_LABEL_HINT_RE.matcher(candidate.precedingText).find();
-			ProfileTarget target=parseProfileUrl(candidate.url, customHost, precedingLabelHint, false, "bio");
+	static ProfileTarget discoverFromBioHtml(String bioHtml, @Nullable String customHost, int customPort){
+		List<String> candidates=extractBioLinkCandidates(bioHtml);
+		for(String candidateUrl:candidates){
+			ProfileTarget target=parseProfileUrl(candidateUrl, customHost, customPort, false, "bio");
 			if(target!=null)
 				return target;
 		}
 		return null;
 	}
 
-	private static final class BioLinkCandidate{
-		final String url;
-		final String precedingText;
-
-		BioLinkCandidate(String url, String precedingText){
-			this.url=url;
-			this.precedingText=precedingText;
-		}
-	}
-
-	private static List<BioLinkCandidate> extractBioLinkCandidates(String html){
-		List<BioLinkCandidate> out=new ArrayList<>();
+	private static List<String> extractBioLinkCandidates(String html){
+		List<String> out=new ArrayList<>();
 		Matcher anchorMatcher=BIO_ANCHOR_TAG_RE.matcher(html);
 		while(anchorMatcher.find()){
 			String href=anchorMatcher.group(1);
 			if(isBlank(href))
 				continue;
-			int idx=anchorMatcher.start();
-			String before=html.substring(Math.max(0, idx-200), idx);
-			out.add(new BioLinkCandidate(href.trim(), extractImmediatePrecedingClause(before)));
+			out.add(href.trim());
 		}
 		if(out.isEmpty()){
 			Matcher plainMatcher=BARE_HTTPS_URL.matcher(html);
 			while(plainMatcher.find()){
-				String url=plainMatcher.group();
-				int idx=plainMatcher.start();
-				String before=html.substring(Math.max(0, idx-200), idx);
-				out.add(new BioLinkCandidate(url.trim(), extractImmediatePrecedingClause(before)));
+				out.add(plainMatcher.group().trim());
 			}
 		}
 		return out;
-	}
-
-	private static String extractImmediatePrecedingClause(String htmlBeforeLink){
-		String[] parts=BIO_CLAUSE_BOUNDARY_RE.split(htmlBeforeLink, -1);
-		String tail=parts.length>0 ? parts[parts.length-1] : "";
-		String withoutTags=HTML_TAG_RE.matcher(tail).replaceAll(" ").replace("&nbsp;", " ");
-		String stripped=WHITESPACE_RE.matcher(withoutTags).replaceAll(" ").trim();
-		if(stripped.length()>70)
-			stripped=stripped.substring(stripped.length()-70);
-		return stripped;
 	}
 
 	@Nullable
@@ -729,24 +798,60 @@ public class FediScrobbleClient{
 		return m.find() ? m.group() : null;
 	}
 
+	static boolean isDisallowedHost(@Nullable String host){
+		if(isBlank(host))
+			return true;
+		String lower=stripTrailingDots(host.trim().toLowerCase(Locale.ROOT));
+		if(lower.isEmpty())
+			return true;
+		if("localhost".equals(lower) || lower.endsWith(".localhost")
+				|| "local".equals(lower) || lower.endsWith(".local")
+				|| "internal".equals(lower) || lower.endsWith(".internal")
+				|| "home.arpa".equals(lower) || lower.endsWith(".home.arpa")
+				|| "localdomain".equals(lower) || lower.endsWith(".localdomain")){
+			return true;
+		}
+		if(lower.indexOf(':')>=0 || lower.indexOf('[')>=0 || lower.indexOf(']')>=0)
+			return true;
+		int lastDot=lower.lastIndexOf('.');
+		if(lastDot<0)
+			return true;
+		String lastLabel=lower.substring(lastDot+1);
+		if(lastLabel.isEmpty())
+			return true;
+		boolean allDigits=true;
+		for(int i=0; i<lastLabel.length(); i++){
+			char c=lastLabel.charAt(i);
+			if(c<'0' || c>'9'){
+				allDigits=false;
+				break;
+			}
+		}
+		return allDigits;
+	}
+
 	static boolean isKnownFediScrobbleHost(String lowerHost, @Nullable String customHost){
 		return "fediscrobble.app".equals(lowerHost)
 				|| "www.fediscrobble.app".equals(lowerHost)
-				|| lowerHost.startsWith("fediscrobble.")
-				|| lowerHost.contains(".fediscrobble.")
 				|| (customHost!=null && customHost.equals(lowerHost));
 	}
 
 	@Nullable
-	static ProfileTarget parseProfileUrl(String rawUrl, @Nullable String customHost, boolean hasLabelHint, boolean verified, String source){
+	static ProfileTarget parseProfileUrl(String rawUrl, @Nullable String customHost, int customPort, boolean verified, String source){
 		HttpUrl url=HttpUrl.parse(rawUrl);
-		if(url==null || (!"https".equalsIgnoreCase(url.scheme()) && !"http".equalsIgnoreCase(url.scheme())))
+		if(url==null || !url.isHttps())
 			return null;
 		if(!url.encodedUsername().isEmpty() || !url.encodedPassword().isEmpty())
 			return null;
-		String host=url.host().toLowerCase(Locale.ROOT);
-		boolean knownHost=isKnownFediScrobbleHost(host, customHost);
-		if(!knownHost && !hasLabelHint)
+		String host=stripTrailingDots(url.host().toLowerCase(Locale.ROOT));
+		if(isDisallowedHost(host))
+			return null;
+		if(!isKnownFediScrobbleHost(host, customHost))
+			return null;
+		boolean matchesDefaultOrigin=("fediscrobble.app".equals(host) || "www.fediscrobble.app".equals(host))
+				&& url.port()==443;
+		boolean matchesCustomOrigin=customHost!=null && customHost.equals(host) && url.port()==customPort;
+		if(!matchesDefaultOrigin && !matchesCustomOrigin)
 			return null;
 
 		List<String> segments=new ArrayList<>();
@@ -768,8 +873,8 @@ public class FediScrobbleClient{
 		}catch(Exception e){
 			handle=rawHandle;
 		}
-		int defaultPort="https".equalsIgnoreCase(url.scheme()) ? 443 : 80;
-		String origin=url.scheme()+"://"+url.host()+(url.port()!=defaultPort ? ":"+url.port() : "");
+		String canonicalHost="www.fediscrobble.app".equals(host) ? "fediscrobble.app" : host;
+		String origin="https://"+canonicalHost+(url.port()!=443 ? ":"+url.port() : "");
 		return new ProfileTarget(origin, handle, verified, source);
 	}
 
@@ -778,7 +883,7 @@ public class FediScrobbleClient{
 		if(target==null || isBlank(target.origin) || isBlank(target.handle))
 			return null;
 		HttpUrl base=HttpUrl.parse(target.origin);
-		if(base==null)
+		if(base==null || !base.isHttps() || isDisallowedHost(base.host()))
 			return null;
 		return base.newBuilder()
 				.addPathSegment("api")
@@ -795,7 +900,7 @@ public class FediScrobbleClient{
 		if(target==null || isBlank(target.origin) || isBlank(target.handle))
 			return null;
 		HttpUrl base=HttpUrl.parse(target.origin);
-		if(base==null)
+		if(base==null || !base.isHttps() || isDisallowedHost(base.host()))
 			return null;
 		return base.newBuilder()
 				.addPathSegment("api")

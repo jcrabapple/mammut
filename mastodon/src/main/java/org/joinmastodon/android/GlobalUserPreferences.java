@@ -97,7 +97,7 @@ public class GlobalUserPreferences{
 	public static boolean fediScrobbleShowOnProfiles=true;
 	public static boolean fediScrobbleShowArtwork=true;
 	public static boolean fediScrobbleRequireVerified=false;
-	public static boolean fediScrobbleFollowingOnly=false;
+	public static boolean fediScrobbleFollowingOnly=true;
 	public static String fediScrobbleUrl="";
 	// MAMMUT: automatic GitHub release update check
 	public static boolean autoCheckUpdates=true;
@@ -216,7 +216,7 @@ public class GlobalUserPreferences{
 		fediScrobbleShowOnProfiles=prefs.getBoolean("fediScrobbleShowOnProfiles", true);
 		fediScrobbleShowArtwork=prefs.getBoolean("fediScrobbleShowArtwork", true);
 		fediScrobbleRequireVerified=prefs.getBoolean("fediScrobbleRequireVerified", false);
-		fediScrobbleFollowingOnly=prefs.getBoolean("fediScrobbleFollowingOnly", false);
+		fediScrobbleFollowingOnly=prefs.getBoolean("fediScrobbleFollowingOnly", true);
 		fediScrobbleUrl=prefs.getString("fediScrobbleUrl", "");
 		autoCheckUpdates=prefs.getBoolean("autoCheckUpdates", true);
 		topLinksEnabled=prefs.getBoolean("topLinksEnabled", false);

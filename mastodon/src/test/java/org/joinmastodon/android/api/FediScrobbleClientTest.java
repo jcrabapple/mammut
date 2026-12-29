@@ -1,5 +1,6 @@
 package org.joinmastodon.android.api;
 
+import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.model.Account;
 import org.joinmastodon.android.model.AccountField;
 import org.joinmastodon.android.model.Quote;
@@ -8,6 +9,8 @@ import org.joinmastodon.android.model.StatusPrivacy;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -18,11 +21,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
+import okhttp3.Dns;
+import okhttp3.OkHttpClient;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class FediScrobbleClientTest{
@@ -94,11 +101,15 @@ public class FediScrobbleClientTest{
 	}
 
 	@Test
-	public void discoversCustomDomainBioLinksOnlyWithImmediatePrecedingLabelHint(){
+	public void discoversCustomDomainBioLinksOnlyWhenExplicitlyConfigured(){
 		Account customBio=new Account();
 		customBio.fields=Collections.emptyList();
 		customBio.note="<p>FediScrobble:<br><a href=\"https://music.example.org/@alice\">music.example.org/@alice</a></p>";
-		FediScrobbleClient.ProfileTarget found=FediScrobbleClient.discoverProfileTarget(customBio, null, false);
+		// Unconfigured custom domain must be rejected even with a preceding FediScrobble label
+		assertNull(FediScrobbleClient.discoverProfileTarget(customBio, null, false));
+
+		// Explicitly configuring the custom origin allows discovery
+		FediScrobbleClient.ProfileTarget found=FediScrobbleClient.discoverProfileTarget(customBio, "https://music.example.org", false);
 		assertNotNull(found);
 		assertEquals("https://music.example.org", found.origin);
 		assertEquals("alice", found.handle);
@@ -109,24 +120,20 @@ public class FediScrobbleClientTest{
 		mastodonBio.fields=Collections.emptyList();
 		mastodonBio.note="<p>Follow me: <a href=\"https://mastodon.example.org/@alice\">@alice</a></p>";
 		assertNull(FediScrobbleClient.discoverProfileTarget(mastodonBio, null, false));
-
-		// Clause boundary prevents an earlier "FediScrobble" mention from matching a subsequent unrelated link
-		Account separatedClauses=new Account();
-		separatedClauses.fields=Collections.emptyList();
-		separatedClauses.note="<p>FediScrobble: <a href=\"https://example.org/about\">about</a> | <a href=\"https://mastodon.example.org/@alice\">@alice</a></p>";
-		assertNull(FediScrobbleClient.discoverProfileTarget(separatedClauses, null, false));
 	}
 
 	@Test
-	public void discoversExtendedFieldLabelsOnCustomDomains(){
+	public void rejectsUnconfiguredCustomDomainsEvenWithMusicFieldLabels(){
 		Account listeningField=accountWithFields(field("Now Playing", "<a href=\"https://spins.example.net/users/bob\">bob</a>", false));
-		FediScrobbleClient.ProfileTarget t1=FediScrobbleClient.discoverProfileTarget(listeningField, null, false);
+		assertNull(FediScrobbleClient.discoverProfileTarget(listeningField, null, false));
+		FediScrobbleClient.ProfileTarget t1=FediScrobbleClient.discoverProfileTarget(listeningField, "https://spins.example.net", false);
 		assertNotNull(t1);
 		assertEquals("https://spins.example.net", t1.origin);
 		assertEquals("bob", t1.handle);
 
 		Account musicField=accountWithFields(field("Music", "https://tracks.example.net/@carol", true));
-		FediScrobbleClient.ProfileTarget t2=FediScrobbleClient.discoverProfileTarget(musicField, null, true);
+		assertNull(FediScrobbleClient.discoverProfileTarget(musicField, null, true));
+		FediScrobbleClient.ProfileTarget t2=FediScrobbleClient.discoverProfileTarget(musicField, "https://tracks.example.net", true);
 		assertNotNull(t2);
 		assertEquals("https://tracks.example.net", t2.origin);
 		assertEquals("carol", t2.handle);
@@ -146,16 +153,149 @@ public class FediScrobbleClientTest{
 	}
 
 	@Test
-	public void respectsRequireVerifiedAndDiscoversFediscrobbleSubdomains(){
+	public void respectsRequireVerifiedAndRejectsUnconfiguredFediscrobbleSubdomains(){
 		Account unverified=accountWithFields(field("FediScrobble", "https://fediscrobble.snakepit.us/users/jason", false));
-		assertNotNull(FediScrobbleClient.discoverProfileTarget(unverified, null, false));
-		assertNull(FediScrobbleClient.discoverProfileTarget(unverified, null, true));
+		assertNull(FediScrobbleClient.discoverProfileTarget(unverified, null, false));
+		assertNotNull(FediScrobbleClient.discoverProfileTarget(unverified, "https://fediscrobble.snakepit.us", false));
+		assertNull(FediScrobbleClient.discoverProfileTarget(unverified, "https://fediscrobble.snakepit.us", true));
 
 		Account verifiedSubdomain=accountWithFields(field("Website", "<a href=\"https://fediscrobble.snakepit.us/users/jason\" rel=\"me\">me</a>", true));
-		FediScrobbleClient.ProfileTarget target=FediScrobbleClient.discoverProfileTarget(verifiedSubdomain, null, true);
+		assertNull(FediScrobbleClient.discoverProfileTarget(verifiedSubdomain, null, true));
+		FediScrobbleClient.ProfileTarget target=FediScrobbleClient.discoverProfileTarget(verifiedSubdomain, "https://fediscrobble.snakepit.us", true);
 		assertNotNull(target);
 		assertEquals("https://fediscrobble.snakepit.us", target.origin);
 		assertEquals("jason", target.handle);
+	}
+
+	@Test
+	public void rejectsUntrustedOriginsHttpIpLiteralsLocalHostsAndNonDefaultPorts(){
+		Account external=accountWithFields(field("Music", "https://tracker.example.invalid/@viewer", false));
+		Account spoofedPrefix=accountWithFields(field("Website", "https://fediscrobble.attacker.example.invalid/@viewer", false));
+		Account spoofedSubdomain=accountWithFields(field("Website", "https://evil.fediscrobble.example.invalid/@viewer", false));
+		Account loopback=accountWithFields(field("Music", "https://127.0.0.1:8443/@probe", false));
+		Account rfc1918=accountWithFields(field("Music", "https://192.168.1.10:8443/@probe", false));
+		Account httpLoopback=accountWithFields(field("Music", "http://127.0.0.1:8080/@probe", false));
+		Account httpDefaultHost=accountWithFields(field("FediScrobble", "http://fediscrobble.app/@alice", false));
+		Account ipv6Loopback=accountWithFields(field("Music", "https://[::1]/@probe", false));
+		Account localhost=accountWithFields(field("Music", "https://localhost/@probe", false));
+		Account dotLocal=accountWithFields(field("Music", "https://music.local/@probe", false));
+		Account nonDefaultPort=accountWithFields(field("FediScrobble", "https://fediscrobble.app:8443/@alice", false));
+
+		assertNull(FediScrobbleClient.discoverProfileTarget(external, "", false));
+		assertNull(FediScrobbleClient.discoverProfileTarget(spoofedPrefix, "", false));
+		assertNull(FediScrobbleClient.discoverProfileTarget(spoofedSubdomain, "", false));
+		assertNull(FediScrobbleClient.discoverProfileTarget(loopback, "", false));
+		assertNull(FediScrobbleClient.discoverProfileTarget(rfc1918, "", false));
+		assertNull(FediScrobbleClient.discoverProfileTarget(httpLoopback, "", false));
+		assertNull(FediScrobbleClient.discoverProfileTarget(httpDefaultHost, "", false));
+		assertNull(FediScrobbleClient.discoverProfileTarget(ipv6Loopback, "", false));
+		assertNull(FediScrobbleClient.discoverProfileTarget(localhost, "", false));
+		assertNull(FediScrobbleClient.discoverProfileTarget(dotLocal, "", false));
+		assertNull(FediScrobbleClient.discoverProfileTarget(nonDefaultPort, "", false));
+
+		// www.fediscrobble.app on default HTTPS port canonicalizes to fediscrobble.app
+		Account wwwDefault=accountWithFields(field("Website", "https://www.fediscrobble.app/@alice", false));
+		FediScrobbleClient.ProfileTarget wwwTarget=FediScrobbleClient.discoverProfileTarget(wwwDefault, "", false);
+		assertNotNull(wwwTarget);
+		assertEquals("https://fediscrobble.app", wwwTarget.origin);
+		assertEquals("alice", wwwTarget.handle);
+
+		// Explicit custom origin with non-default port matches only that exact port
+		Account customPortAcc=accountWithFields(field("FediScrobble", "https://scrobble.snakepit.us:8443/@jason", false));
+		assertNull(FediScrobbleClient.discoverProfileTarget(customPortAcc, "https://scrobble.snakepit.us", false));
+		FediScrobbleClient.ProfileTarget matchedCustomPort=FediScrobbleClient.discoverProfileTarget(customPortAcc, "https://scrobble.snakepit.us:8443", false);
+		assertNotNull(matchedCustomPort);
+		assertEquals("https://scrobble.snakepit.us:8443", matchedCustomPort.origin);
+		assertEquals("jason", matchedCustomPort.handle);
+	}
+
+	@Test
+	public void normalizeOriginRejectsHttpIpLiteralsAndLocalHosts(){
+		assertEquals("https://scrobble.snakepit.us", FediScrobbleClient.normalizeOrigin("https://scrobble.snakepit.us/"));
+		assertEquals("https://scrobble.snakepit.us:8443", FediScrobbleClient.normalizeOrigin("https://SCROBBLE.SNAKEPIT.US:8443/"));
+		assertNull(FediScrobbleClient.normalizeOrigin("http://scrobble.snakepit.us"));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://127.0.0.1:8443"));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://192.168.1.10"));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://169.254.169.254"));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://[::1]:8443"));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://localhost"));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://sub.localhost"));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://server.local"));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://router"));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://metadata.internal"));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://nas.home.arpa"));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://printer.localdomain"));
+		assertEquals("https://scrobble.snakepit.us", FediScrobbleClient.normalizeOrigin("https://scrobble.snakepit.us."));
+		assertNull(FediScrobbleClient.normalizeOrigin("https://user:pass@scrobble.snakepit.us"));
+	}
+
+	@Test
+	public void sanitizeHttpUrlAndEndpointBuildersEnforceHttpsAndPublicHosts(){
+		assertEquals("https://coverartarchive.org/release/1/front.jpg",
+				FediScrobbleClient.sanitizeHttpUrl("https://coverartarchive.org/release/1/front.jpg", null));
+		assertNull(FediScrobbleClient.sanitizeHttpUrl("http://coverartarchive.org/release/1/front.jpg", null));
+		assertNull(FediScrobbleClient.sanitizeHttpUrl("https://127.0.0.1/img.jpg", null));
+		assertNull(FediScrobbleClient.sanitizeHttpUrl("https://localhost/img.jpg", null));
+		assertNull(FediScrobbleClient.sanitizeHttpUrl("https://router/img.jpg", null));
+
+		assertNull(FediScrobbleClient.buildNowPlayingUrl(new FediScrobbleClient.ProfileTarget("http://fediscrobble.app", "alice")));
+		assertNull(FediScrobbleClient.buildNowPlayingUrl(new FediScrobbleClient.ProfileTarget("https://127.0.0.1", "alice")));
+		assertNull(FediScrobbleClient.buildAtUrl(new FediScrobbleClient.ProfileTarget("http://fediscrobble.app", "alice")));
+		assertNull(FediScrobbleClient.buildAtUrl(new FediScrobbleClient.ProfileTarget("https://localhost", "alice")));
+	}
+
+	@Test
+	public void okHttpClientDisablesRedirectsAndSafeDnsBlocksNonPublicAddresses() throws Exception{
+		OkHttpClient client=FediScrobbleClient.buildClient(new OkHttpClient());
+		assertFalse(client.followRedirects());
+		assertFalse(client.followSslRedirects());
+
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("127.0.0.1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("10.0.0.1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("172.16.0.1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("192.168.1.10")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("169.254.169.254")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("224.0.0.1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("0.0.0.0")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("100.64.0.1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("::1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("fe80::1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("fc00::1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("ff02::1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("198.18.0.1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("192.0.0.1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByName("2001:db8::1")));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByAddress(new byte[]{
+				0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 127, 0, 0, 1
+		})));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByAddress(new byte[]{
+				0, 0x64, (byte) 0xFF, (byte) 0x9B, 0, 0, 0, 0, 0, 0, 0, 0, 127, 0, 0, 1
+		})));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByAddress(new byte[]{
+				0, 0x64, (byte) 0xFF, (byte) 0x9B, 0, 0, 0, 0, 0, 0, 0, 0, (byte) 169, (byte) 254, (byte) 169, (byte) 254
+		})));
+		assertTrue(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByAddress(new byte[]{
+				0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (byte) 0xFF, (byte) 0xFF, 10, 0, 0, 1
+		})));
+		assertFalse(FediScrobbleClient.isBlockedInetAddress(InetAddress.getByAddress(new byte[]{
+				0, 0x64, (byte) 0xFF, (byte) 0x9B, 0, 0, 0, 0, 0, 0, 0, 0, 93, (byte) 184, (byte) 216, 34
+		})));
+
+		InetAddress publicV4=InetAddress.getByName("93.184.216.34");
+		InetAddress publicV6=InetAddress.getByName("2606:2800:220:1:248:1893:25c8:1946");
+		assertFalse(FediScrobbleClient.isBlockedInetAddress(publicV4));
+		assertFalse(FediScrobbleClient.isBlockedInetAddress(publicV6));
+
+		Dns safePublicDns=FediScrobbleClient.createSafeDns(host->List.of(publicV4));
+		assertEquals(List.of(publicV4), safePublicDns.lookup("fediscrobble.app"));
+
+		Dns rebindingDns=FediScrobbleClient.createSafeDns(host->List.of(publicV4, InetAddress.getByName("127.0.0.1")));
+		assertThrows(UnknownHostException.class, ()->rebindingDns.lookup("rebind.example.org"));
+	}
+
+	@Test
+	public void defaultsFollowingOnlyToTrue(){
+		assertTrue(GlobalUserPreferences.fediScrobbleFollowingOnly);
 	}
 
 	@Test
@@ -322,16 +462,14 @@ public class FediScrobbleClientTest{
 		assertNotNull(FediScrobbleClient.discoverProfileTarget(acc, "https://scrobble.snakepit.us", true));
 		assertEquals(5L, FediScrobbleClient.getDiscoveryComputeCount());
 
-		// Modifying field.name to a label hint allows matching even without configuredOrigin
+		// Modifying field.name misses the cache, but still rejects unconfigured custom hosts
 		f.name="Music";
-		FediScrobbleClient.ProfileTarget byLabelHint=FediScrobbleClient.discoverProfileTarget(acc, null, true);
-		assertNotNull(byLabelHint);
-		assertEquals("jason", byLabelHint.handle);
+		assertNull(FediScrobbleClient.discoverProfileTarget(acc, null, true));
 		assertEquals(6L, FediScrobbleClient.getDiscoveryComputeCount());
 
-		// Modifying field.value updates the discovered handle
+		// Modifying field.value updates the discovered handle for the configured origin
 		f.value="<a href=\"https://scrobble.snakepit.us/users/alice\">link</a>";
-		FediScrobbleClient.ProfileTarget updatedValue=FediScrobbleClient.discoverProfileTarget(acc, null, true);
+		FediScrobbleClient.ProfileTarget updatedValue=FediScrobbleClient.discoverProfileTarget(acc, "https://scrobble.snakepit.us", true);
 		assertNotNull(updatedValue);
 		assertEquals("alice", updatedValue.handle);
 		assertEquals(7L, FediScrobbleClient.getDiscoveryComputeCount());
