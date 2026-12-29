@@ -144,6 +144,25 @@ public class DirectMessagesIntegrationTest{
 	}
 
 	@Test
+	public void initialLoadSatisfyingDirtyGenerationDoesNotTriggerDuplicateRefresh(){
+		ConversationsListFragment.RefreshCoordinator rc=new ConversationsListFragment.RefreshCoordinator();
+		// DM sent before ConversationsListFragment has loaded for the first time.
+		assertFalse(rc.onDirectMessageCreated(false, false));
+		assertTrue(rc.isDirectMessageDirty());
+		int initialGen=rc.getDirtyGeneration();
+		assertEquals(1, initialGen);
+
+		// First-page load is already in flight when the user opens DMs.
+		assertFalse(rc.onShown(false, true, true));
+
+		// That initial first-page load completes with generation 1 -> clears both dirty and queued refresh.
+		rc.onFirstPageNetworkSucceeded(initialGen);
+		assertFalse(rc.isDirectMessageDirty());
+		assertFalse(rc.onNetworkLoadFinished(true));
+		assertFalse(rc.isRefreshAfterLoadingQueued());
+	}
+
+	@Test
 	public void statusCreatedEventFilterMatchesOnlyDirectForActiveAccount(){
 		Status direct=new Status();
 		direct.visibility=StatusPrivacy.DIRECT;

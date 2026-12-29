@@ -84,11 +84,15 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 	public void onDestroy(){
 		super.onDestroy();
 		E.unregister(eventListener);
+		cancelBackgroundRefresh();
+	}
+
+	private void cancelBackgroundRefresh(){
 		if(backgroundRefreshRequest!=null){
 			backgroundRefreshRequest.cancel();
 			backgroundRefreshRequest=null;
-			backgroundRefreshing=false;
 		}
+		backgroundRefreshing=false;
 	}
 
 	@Override
@@ -187,6 +191,7 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 
 	@Override
 	protected void doLoadData(int offset, int count){
+		cancelBackgroundRefresh();
 		if(endMark!=null && !refreshing)
 			endMark.setVisibility(View.GONE);
 
@@ -233,6 +238,7 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 	}
 
 	private void loadFromNetwork(String maxID, int count){
+		cancelBackgroundRefresh();
 		boolean isFirstPage=maxID==null;
 		int requestDirtyGen=refreshCoordinator.getDirtyGeneration();
 		currentRequest=new GetConversations(maxID, count)
@@ -267,7 +273,7 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 	}
 
 	private void refreshFromNetwork(int count, boolean silentOnError){
-		if(backgroundRefreshing)
+		if(backgroundRefreshing || dataLoading)
 			return;
 		backgroundRefreshing=true;
 		int requestDirtyGen=refreshCoordinator.getDirtyGeneration();
@@ -316,9 +322,7 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 			return true;
 		for(int i=list.getChildCount()-1;i>=0;i--){
 			if(list.getChildViewHolder(list.getChildAt(i)) instanceof StatusDisplayItem.Holder<?> itemHolder){
-				int index=RefreshCoordinator.indexOfConversation(data, itemHolder.getItemID());
-				if(index>=0)
-					return index<itemsPerPage;
+				return RefreshCoordinator.isWithinFirstPage(data, itemHolder.getItemID(), itemsPerPage);
 			}
 		}
 		return true;
@@ -730,8 +734,10 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 		}
 
 		void onFirstPageNetworkSucceeded(int requestDirtyGeneration){
-			if(dirtyGeneration==requestDirtyGeneration)
+			if(dirtyGeneration==requestDirtyGeneration){
 				directMessageDirty=false;
+				refreshAfterLoading=false;
+			}
 		}
 
 		boolean onNetworkLoadFinished(boolean succeeded){
