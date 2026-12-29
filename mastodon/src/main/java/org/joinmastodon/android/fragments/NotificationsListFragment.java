@@ -137,7 +137,8 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 	@Override
 	public void onAttach(Activity activity){
 		super.onAttach(activity);
-		defaultEmptyText=emptyText;
+		if(defaultEmptyText==null && !usedFilteredEmptyState)
+			defaultEmptyText=emptyText;
 		setTitle(R.string.notifications);
 		// MAMMUT: supporting line under the destination title
 		setSubtitle(R.string.nav_subtitle_notifications);
@@ -153,8 +154,6 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 			consecutiveEmptyPages=0;
 			loadGeneration++;
 			reloadPolicy();
-		}else if(!isAutoPaging){
-			consecutiveEmptyPages=0;
 		}
 		final int generation=loadGeneration;
 		final boolean requestOnlyMentions=onlyMentions;
@@ -209,6 +208,10 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 					public void onError(ErrorResponse error){
 						if(getActivity()==null || generation!=loadGeneration)
 							return;
+						reloadingFromCache=false;
+						consecutiveEmptyPages=0;
+						autoPagingEmptyResults=false;
+						refreshAfterLoading=false;
 						super.onError(error);
 					}
 				});
@@ -333,6 +336,8 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 		for(NotificationViewModel n:toRemove){
 			removeNotification(n);
 		}
+		if(!toRemove.isEmpty())
+			updateEmptyState();
 	}
 
 	@Override
