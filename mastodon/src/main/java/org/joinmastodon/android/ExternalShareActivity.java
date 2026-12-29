@@ -3,6 +3,8 @@ package org.joinmastodon.android;
 import android.app.Fragment;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ProviderInfo;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -19,6 +21,7 @@ import org.joinmastodon.android.utils.BundleIntentCompat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 import androidx.annotation.Nullable;
 import me.grishka.appkit.FragmentStackActivity;
@@ -85,6 +88,7 @@ public class ExternalShareActivity extends FragmentStackActivity{
 		// Mammut's own content providers (*.fileprovider, *.self_update_provider)
 		// never cross the external share boundary.
 		mediaUris=ShareBoundary.sanitize(mediaUris, getPackageName());
+		mediaUris=dropOwnResolvedProviders(mediaUris);
 
 		Bundle args=new Bundle();
 		args.putString("account", accountID);
@@ -95,6 +99,26 @@ public class ExternalShareActivity extends FragmentStackActivity{
 		Fragment fragment=new ComposeFragment();
 		fragment.setArguments(args);
 		showFragmentClearingBackStack(fragment);
+	}
+
+	private List<Uri> dropOwnResolvedProviders(List<Uri> uris){
+		if(uris==null || uris.isEmpty())
+			return uris;
+		PackageManager pm=getPackageManager();
+		String ownPackage=getPackageName();
+		if(pm==null || ownPackage==null || ownPackage.isEmpty())
+			return Collections.emptyList();
+		ArrayList<Uri> out=new ArrayList<>(uris.size());
+		for(Uri uri:uris){
+			String hostAuthority=ShareBoundary.stripUserId(uri.getAuthority());
+			if(hostAuthority==null || hostAuthority.isEmpty())
+				continue;
+			ProviderInfo providerInfo=pm.resolveContentProvider(hostAuthority, 0);
+			if(providerInfo!=null && ownPackage.equals(providerInfo.packageName))
+				continue;
+			out.add(uri);
+		}
+		return out;
 	}
 
 	private static List<Uri> getClipDataUris(Intent intent){
@@ -120,12 +144,40 @@ public class ExternalShareActivity extends FragmentStackActivity{
 			return "content".equals(scheme);
 		}
 
-		/** Rejects our own app authorities so an external app cannot use Mammut as a confused deputy. */
+		/** Strips any leading <userId>@ prefix the way Android's ContentResolver does. */
+		static String stripUserId(String authority){
+			if(authority==null)
+				return null;
+			int at=authority.lastIndexOf('@');
+			return at>=0 ? authority.substring(at+1) : authority;
+		}
+
+		/**
+		 * Rejects malformed '@' prefixes and our own app authorities (including numeric user-ID
+		 * prefixed forms used by ContentResolver) so an external app cannot use Mammut as a
+		 * confused deputy, while allowing legitimate cross-profile external shares.
+		 */
 		static boolean acceptsAuthority(String authority, String ownPackageName){
 			if(authority==null || authority.isEmpty())
 				return false;
+			String hostAuthority=authority;
+			int at=authority.indexOf('@');
+			if(at>=0){
+				if(at==0 || authority.indexOf('@', at+1)>=0)
+					return false;
+				for(int i=0; i<at; i++){
+					char c=authority.charAt(i);
+					if(c<'0' || c>'9')
+						return false;
+				}
+				hostAuthority=stripUserId(authority);
+				if(hostAuthority==null || hostAuthority.isEmpty())
+					return false;
+			}
 			if(ownPackageName!=null && !ownPackageName.isEmpty()){
-				if(authority.equals(ownPackageName) || authority.startsWith(ownPackageName+"."))
+				String normalizedAuthority=hostAuthority.toLowerCase(Locale.ROOT);
+				String normalizedOwn=ownPackageName.toLowerCase(Locale.ROOT);
+				if(normalizedAuthority.equals(normalizedOwn) || normalizedAuthority.startsWith(normalizedOwn+"."))
 					return false;
 			}
 			return true;
@@ -142,7 +194,9 @@ public class ExternalShareActivity extends FragmentStackActivity{
 				return null;
 			ArrayList<Uri> out=new ArrayList<>(uris.size());
 			for(Uri uri:uris){
-				if(uri!=null && acceptsScheme(uri.getScheme()) && acceptsAuthority(uri.getAuthority(), ownPackageName))
+				if(uri!=null && acceptsScheme(uri.getScheme())
+						&& acceptsAuthority(uri.getAuthority(), ownPackageName)
+						&& acceptsAuthority(uri.getHost(), ownPackageName))
 					out.add(uri);
 			}
 			return out;
