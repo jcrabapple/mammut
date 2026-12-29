@@ -46,6 +46,7 @@ public abstract class BaseEditListFragment extends BaseSettingsFragment<Void>{
 	protected FloatingHintEditTextLayout titleEditLayout;
 	protected EditText titleEdit;
 	protected Spinner showRepliesSpinner;
+	protected boolean listDeleted;
 	private APIRequest<?> getMembersRequest;
 
 	@Override
@@ -120,6 +121,8 @@ public abstract class BaseEditListFragment extends BaseSettingsFragment<Void>{
 				.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(Void result){
+						listDeleted=true;
+						onListDeleted();
 						AccountSessionManager.get(accountID).getCacheController().deleteList(followList.id);
 						E.post(new ListDeletedEvent(accountID, followList.id));
 						Nav.finish(BaseEditListFragment.this);
@@ -136,6 +139,8 @@ public abstract class BaseEditListFragment extends BaseSettingsFragment<Void>{
 				.wrapProgress(getActivity(), R.string.loading, true)
 				.exec(accountID);
 	}
+
+	protected void onListDeleted(){}
 
 	private void onMembersClick(){
 		Bundle args=new Bundle();

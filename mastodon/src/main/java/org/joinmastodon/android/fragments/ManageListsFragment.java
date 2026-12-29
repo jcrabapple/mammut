@@ -83,7 +83,7 @@ public class ManageListsFragment extends BaseSettingsFragment<FollowList> implem
 		Bundle args=new Bundle();
 		args.putString("account", accountID);
 		args.putParcelable("list", Parcels.wrap(item.parentObject));
-		Nav.go(getActivity(), ListTimelineFragment.class, args);
+		Nav.go(getActivity(), ListTimelineCustomFragment.class, args);
 	}
 
 	@Override

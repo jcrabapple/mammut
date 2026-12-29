@@ -3,6 +3,7 @@ package org.joinmastodon.android.fragments;
 import android.app.Activity;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Parcelable;
 import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
@@ -11,25 +12,28 @@ import android.view.ViewGroup;
 
 import androidx.annotation.Nullable;
 
+import com.squareup.otto.Subscribe;
+
 import org.joinmastodon.android.E;
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.requests.lists.GetList;
 import org.joinmastodon.android.api.requests.timelines.GetListTimeline;
-import org.joinmastodon.android.api.requests.lists.UpdateList;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.events.ListDeletedEvent;
-import org.joinmastodon.android.events.ListUpdatedCreatedEvent;
+import org.joinmastodon.android.events.ListUpdatedEvent;
 import org.joinmastodon.android.model.FilterContext;
 import org.joinmastodon.android.model.FollowList;
 import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.model.TimelineDefinition;
-import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.utils.UiUtils;
-import org.joinmastodon.android.ui.views.ListEditor;
+import org.joinmastodon.android.utils.BundleIntentCompat;
+import org.parceler.Parcels;
 
 import java.util.List;
+import java.util.Objects;
 
 import me.grishka.appkit.Nav;
+import me.grishka.appkit.api.APIRequest;
 import me.grishka.appkit.api.Callback;
 import me.grishka.appkit.api.ErrorResponse;
 import me.grishka.appkit.api.SimpleCallback;
@@ -41,6 +45,7 @@ public class ListTimelineCustomFragment extends PinnableStatusListFragment {
 	@Nullable
 	private FollowList.RepliesPolicy repliesPolicy;
 	private boolean exclusive;
+	private APIRequest<?> getListRequest;
 
 	@Override
 	protected boolean wantsComposeButton() {
@@ -48,33 +53,87 @@ public class ListTimelineCustomFragment extends PinnableStatusListFragment {
 	}
 
 	@Override
+	public void onCreate(Bundle savedInstanceState) {
+		super.onCreate(savedInstanceState);
+		E.register(this);
+	}
+
+	@Override
+	public void onDestroy() {
+		E.unregister(this);
+		if (getListRequest != null) {
+			getListRequest.cancel();
+			getListRequest = null;
+		}
+		super.onDestroy();
+	}
+
+	@Override
 	public void onAttach(Activity activity){
 		super.onAttach(activity);
 		Bundle args = getArguments();
-		listID = args.getString("listID");
-		listTitle = args.getString("listTitle");
-		exclusive = args.getBoolean("listIsExclusive");
-		repliesPolicy = FollowList.RepliesPolicy.values()[args.getInt("repliesPolicy", 0)];
+		FollowList parcelableList = args != null
+				? Parcels.unwrap(BundleIntentCompat.getParcelable(args, "list", Parcelable.class))
+				: null;
+		ListMetadata initial = parcelableList != null
+				? ListMetadata.fromFollowList(parcelableList)
+				: ListMetadata.fromDiscreteArgs(
+						args != null ? args.getString("listID") : null,
+						args != null ? args.getString("listTitle") : null,
+						args != null && args.getBoolean("listIsExclusive"),
+						args != null ? args.getInt("repliesPolicy", FollowList.RepliesPolicy.LIST.ordinal()) : FollowList.RepliesPolicy.LIST.ordinal()
+				);
+		listID = initial.id;
+		listTitle = initial.title;
+		exclusive = initial.exclusive;
+		repliesPolicy = initial.repliesPolicy;
 
 		setTitle(listTitle);
 		setHasOptionsMenu(true);
 
-		new GetList(listID).setCallback(new Callback<>() {
-			@Override
-			public void onSuccess(FollowList followList) {
-				if(getActivity()==null) return;
-				// TODO: save updated info
-				if (!followList.title.equals(listTitle)) setTitle(followList.title);
-				if (followList.repliesPolicy != null && !followList.repliesPolicy.equals(repliesPolicy)) {
-					repliesPolicy = followList.repliesPolicy;
+		if (listID != null && accountID != null) {
+			if (getListRequest != null)
+				getListRequest.cancel();
+			getListRequest = new GetList(listID).setCallback(new Callback<>() {
+				@Override
+				public void onSuccess(FollowList followList) {
+					getListRequest = null;
+					if (getActivity() == null || followList == null) return;
+					applyFollowList(followList);
+					AccountSessionManager.get(accountID).getCacheController().updateList(followList);
 				}
-			}
 
-			@Override
-			public void onError(ErrorResponse error) {
-				error.showToast(getContext());
-			}
-		});
+				@Override
+				public void onError(ErrorResponse error) {
+					getListRequest = null;
+					Activity a = getActivity();
+					if (a == null) return;
+					error.showToast(a);
+				}
+			}).exec(accountID);
+		}
+	}
+
+	private void applyFollowList(FollowList followList) {
+		ListMetadata updated = ListMetadata.fromFollowList(followList);
+		listTitle = updated.title;
+		repliesPolicy = updated.repliesPolicy;
+		exclusive = updated.exclusive;
+		setTitle(listTitle);
+	}
+
+	private FollowList buildFollowList() {
+		FollowList list = new FollowList();
+		list.id = listID;
+		list.title = listTitle != null ? listTitle : "";
+		list.repliesPolicy = repliesPolicy != null ? repliesPolicy : FollowList.RepliesPolicy.LIST;
+		list.exclusive = exclusive;
+		return list;
+	}
+
+	private boolean isEmbeddedTab() {
+		Bundle args = getArguments();
+		return ListEventPolicy.isEmbeddedTab(args != null && args.getBoolean("__is_tab", false), getParentFragment() != null);
 	}
 
 	@Override
@@ -87,43 +146,43 @@ public class ListTimelineCustomFragment extends PinnableStatusListFragment {
 	@Override
 	public boolean onOptionsItemSelected(MenuItem item) {
 		if (super.onOptionsItemSelected(item)) return true;
-		if (item.getItemId() == R.id.edit) {
-			ListEditor editor = new ListEditor(getContext());
-			editor.applyList(listTitle, exclusive, repliesPolicy);
-			new M3AlertDialogBuilder(getActivity())
-					.setTitle(R.string.sk_edit_list_title)
-					.setIcon(R.drawable.ic_fluent_people_28_regular)
-					.setView(editor)
-					.setPositiveButton(R.string.save, (d, which) -> {
-						String newTitle = editor.getTitle().trim();
-						setTitle(newTitle);
-						new UpdateList(listID, newTitle, editor.getRepliesPolicy(), editor.isExclusive()).setCallback(new Callback<>() {
-							@Override
-							public void onSuccess(FollowList list) {
-								if(getActivity()==null) return;
-								setTitle(list.title);
-								listTitle = list.title;
-								repliesPolicy = list.repliesPolicy;
-								exclusive = list.exclusive;
-								E.post(new ListUpdatedCreatedEvent(listID, listTitle, exclusive, repliesPolicy));
-							}
-
-							@Override
-							public void onError(ErrorResponse error) {
-								setTitle(listTitle);
-								error.showToast(getContext());
-							}
-						}).exec(accountID);
-					})
-					.setNegativeButton(R.string.cancel, (d, which) -> {})
-					.show();
-		} else if (item.getItemId() == R.id.delete) {
+		int id = item.getItemId();
+		if (id == R.id.members) {
+			Bundle args = new Bundle();
+			args.putString("account", accountID);
+			args.putParcelable("list", Parcels.wrap(buildFollowList()));
+			Nav.go(getActivity(), ListMembersFragment.class, args);
+			return true;
+		} else if (id == R.id.edit) {
+			Bundle args = new Bundle();
+			args.putString("account", accountID);
+			args.putParcelable("list", Parcels.wrap(buildFollowList()));
+			Nav.go(getActivity(), EditListFragment.class, args);
+			return true;
+		} else if (id == R.id.delete) {
 			UiUtils.confirmDeleteList(getActivity(), accountID, listID, listTitle, () -> {
+				AccountSessionManager.get(accountID).getCacheController().deleteList(listID);
 				E.post(new ListDeletedEvent(accountID, listID));
-				Nav.finish(this);
 			});
+			return true;
 		}
-		return true;
+		return false;
+	}
+
+	@Subscribe
+	public void onListUpdated(ListUpdatedEvent ev) {
+		if (!ListEventPolicy.matchesUpdate(accountID, listID, ev))
+			return;
+		applyFollowList(ev.list);
+	}
+
+	@Subscribe
+	public void onListDeleted(ListDeletedEvent ev) {
+		if (!ListEventPolicy.shouldFinishOnDelete(accountID, listID, ev, isEmbeddedTab()))
+			return;
+		if (getActivity() != null) {
+			Nav.finish(this);
+		}
 	}
 
 	@Override
@@ -165,7 +224,6 @@ public class ListTimelineCustomFragment extends PinnableStatusListFragment {
 		((ViewGroup.MarginLayoutParams) fab.getLayoutParams()).bottomMargin=V.dp(24)+inset;
 	}
 
-
 	@Override
 	protected FilterContext getFilterContext() {
 		return FilterContext.HOME;
@@ -174,5 +232,54 @@ public class ListTimelineCustomFragment extends PinnableStatusListFragment {
 	@Override
 	public Uri getWebUri(Uri.Builder base) {
 		return base.path("/lists/" + listID).build();
+	}
+
+	/** Pure-Java representation of list metadata parsed from parcelable or discrete arguments. */
+	static final class ListMetadata {
+		final String id;
+		final String title;
+		final boolean exclusive;
+		final FollowList.RepliesPolicy repliesPolicy;
+
+		ListMetadata(String id, String title, boolean exclusive, FollowList.RepliesPolicy repliesPolicy) {
+			this.id = id;
+			this.title = title;
+			this.exclusive = exclusive;
+			this.repliesPolicy = repliesPolicy != null ? repliesPolicy : FollowList.RepliesPolicy.LIST;
+		}
+
+		static ListMetadata fromFollowList(FollowList list) {
+			return new ListMetadata(list.id, list.title, list.exclusive, list.repliesPolicy);
+		}
+
+		static ListMetadata fromDiscreteArgs(String id, String title, boolean exclusive, int repliesPolicyOrdinal) {
+			FollowList.RepliesPolicy[] policies = FollowList.RepliesPolicy.values();
+			FollowList.RepliesPolicy policy = (repliesPolicyOrdinal >= 0 && repliesPolicyOrdinal < policies.length)
+					? policies[repliesPolicyOrdinal]
+					: FollowList.RepliesPolicy.LIST;
+			return new ListMetadata(id, title, exclusive, policy);
+		}
+	}
+
+	/** Pure-Java event matching and embedded-tab finish rules for {@link ListTimelineCustomFragment}. */
+	static final class ListEventPolicy {
+		private ListEventPolicy() {}
+
+		static boolean isEmbeddedTab(boolean isTabArg, boolean hasParentFragment) {
+			return isTabArg || hasParentFragment;
+		}
+
+		static boolean matchesUpdate(String accountID, String listID, ListUpdatedEvent ev) {
+			return ev != null
+					&& accountID != null && accountID.equals(ev.accountID)
+					&& ev.list != null && Objects.equals(listID, ev.list.id);
+		}
+
+		static boolean shouldFinishOnDelete(String accountID, String listID, ListDeletedEvent ev, boolean embeddedTab) {
+			return !embeddedTab
+					&& ev != null
+					&& accountID != null && accountID.equals(ev.accountID)
+					&& Objects.equals(listID, ev.listID);
+		}
 	}
 }
