@@ -71,10 +71,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import androidx.annotation.NonNull;
@@ -106,6 +109,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	protected TypedObjectPool<MediaGridStatusDisplayItem.GridItemType, MediaAttachmentViewController> attachmentViewsPool=new TypedObjectPool<>(this::makeNewMediaAttachmentView);
 	protected HashMap<String, Status> knownStatuses=new HashMap<>();
 	protected HashSet<APIRequest<?>> requestsToCancelWhenListClears=new HashSet<>();
+	private final NestedQuoteLoader nestedQuoteLoader=new NestedQuoteLoader(knownStatuses);
 	private SpringAnimation listShakeAnimation;
 	private StatusListItemDecoration statusListItemDecoration;
 	private final PostSeparationPolicy.AlternatingPostParityTracker postParityTracker=new PostSeparationPolicy.AlternatingPostParityTracker();
@@ -353,13 +357,16 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 			addAccountToKnown(s);
 		}
 		postprocessNewlyLoadedStatuses(items);
+		ArrayList<StatusDisplayItem> addedItems=new ArrayList<>();
 		for(T s:items){
 			if(!shouldIncludeItemInList(s))
 				continue;
 			List<StatusDisplayItem> newItems=buildDisplayItems(s);
-			populateNestedQuotes(newItems);
+			addedItems.addAll(newItems);
 			displayItems.addAll(newItems);
 		}
+		if(!addedItems.isEmpty())
+			populateNestedQuotes(addedItems);
 		loadRelationships(items.stream().map(DisplayItemsParent::getAccountID).filter(Objects::nonNull).collect(Collectors.toSet()));
 	}
 
@@ -368,6 +375,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		super.onClearItems();
 		displayItems.clear();
 		knownStatuses.clear();
+		nestedQuoteLoader.clear();
 		postParityTracker.clear();
 		if(statusListItemDecoration!=null)
 			statusListItemDecoration.markPostBlocksDirty();
@@ -391,14 +399,17 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 			addAccountToKnown(s);
 		}
 		postprocessNewlyLoadedStatuses(items);
+		ArrayList<StatusDisplayItem> addedItems=new ArrayList<>();
 		for(T s:items){
 			if(!shouldIncludeItemInList(s))
 				continue;
 			List<StatusDisplayItem> toAdd=buildDisplayItems(s);
-			populateNestedQuotes(toAdd);
+			addedItems.addAll(toAdd);
 			displayItems.addAll(offset, toAdd);
 			offset+=toAdd.size();
 		}
+		if(!addedItems.isEmpty())
+			populateNestedQuotes(addedItems);
 		if(notify)
 			adapter.notifyItemRangeInserted(0, offset);
 		loadRelationships(items.stream().map(DisplayItemsParent::getAccountID).filter(Objects::nonNull).collect(Collectors.toSet()));
@@ -416,49 +427,138 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	}
 
 	protected void populateNestedQuotes(List<StatusDisplayItem> items){
-		HashSet<String> needExtraStatuses=new HashSet<>();
-		ArrayList<StatusDisplayItem> itemsWithMissingStatuses=new ArrayList<>();
-		populateNestedQuotes(items, needExtraStatuses, itemsWithMissingStatuses);
-		if(!needExtraStatuses.isEmpty()){
-			APIRequest<?>[] req=new APIRequest[1];
-			req[0]=new GetStatusesByIDs(needExtraStatuses)
-					.setCallback(new Callback<>(){
-						@Override
-						public void onSuccess(List<Status> result){
-							requestsToCancelWhenListClears.remove(req[0]);
-							for(Status s:result){
-								knownStatuses.put(s.id, s);
-							}
-							populateNestedQuotes(itemsWithMissingStatuses, null, null);
-						}
-
-						@Override
-						public void onError(ErrorResponse error){
-							requestsToCancelWhenListClears.remove(req[0]);
-						}
-					})
-					.exec(accountID);
-			requestsToCancelWhenListClears.add(req[0]);
-		}
+		nestedQuoteLoader.populate(items, this::rebindNestedQuoteItem, this::dispatchNestedQuoteChunk);
 	}
 
-	private void populateNestedQuotes(List<StatusDisplayItem> items, Set<String> needExtraStatuses, List<StatusDisplayItem> itemsWithMissingStatuses){
-		for(StatusDisplayItem item:items){
-			if(item instanceof NestedQuoteStatusDisplayItem nq && nq.status==null && nq.statusID!=null){
-				Status status=knownStatuses.get(nq.statusID);
-				if(status!=null){
-					nq.status=status;
-					nq.quote.quotedStatus=status;
-					StatusDisplayItem.Holder<NestedQuoteStatusDisplayItem> holder=findHolderForItem(nq);
-					if(holder!=null)
-						holder.rebind();
-				}else if(needExtraStatuses!=null){
-					needExtraStatuses.add(nq.statusID);
-					itemsWithMissingStatuses.add(nq);
-				}
-			}else if(item instanceof SpoilerStatusDisplayItem spoiler){
-				populateNestedQuotes(spoiler.contentItems, needExtraStatuses, itemsWithMissingStatuses);
+	private void rebindNestedQuoteItem(NestedQuoteStatusDisplayItem nq){
+		StatusDisplayItem.Holder<NestedQuoteStatusDisplayItem> holder=findHolderForItem(nq);
+		if(holder!=null)
+			holder.rebind();
+	}
+
+	private void dispatchNestedQuoteChunk(List<String> chunk, int generation){
+		boolean[] completed=new boolean[1];
+		GetStatusesByIDs req=new GetStatusesByIDs(chunk);
+		req.setCallback(new Callback<>(){
+			@Override
+			public void onSuccess(List<Status> result){
+				completed[0]=true;
+				requestsToCancelWhenListClears.remove(req);
+				nestedQuoteLoader.onChunkSuccess(chunk, result, generation, BaseStatusListFragment.this::rebindNestedQuoteItem);
 			}
+
+			@Override
+			public void onError(ErrorResponse error){
+				completed[0]=true;
+				requestsToCancelWhenListClears.remove(req);
+				nestedQuoteLoader.onChunkError(chunk, generation);
+			}
+		});
+		requestsToCancelWhenListClears.add(req);
+		req.exec(accountID);
+		if(completed[0])
+			requestsToCancelWhenListClears.remove(req);
+	}
+
+	static final int NESTED_QUOTE_BATCH_SIZE=40;
+
+	static final class NestedQuoteLoader{
+		@FunctionalInterface
+		interface ChunkDispatcher{
+			void dispatch(List<String> chunk, int generation);
+		}
+
+		private final Map<String, Status> knownStatuses;
+		private final HashMap<String, Set<NestedQuoteStatusDisplayItem>> inFlightWaiters=new HashMap<>();
+		private int generation;
+
+		NestedQuoteLoader(Map<String, Status> knownStatuses){
+			this.knownStatuses=knownStatuses;
+		}
+
+		void populate(List<StatusDisplayItem> items, Consumer<NestedQuoteStatusDisplayItem> onResolved, ChunkDispatcher dispatcher){
+			if(items==null || items.isEmpty())
+				return;
+			LinkedHashSet<String> idsToFetch=new LinkedHashSet<>();
+			collectNestedQuotes(items, onResolved, idsToFetch);
+			if(idsToFetch.isEmpty())
+				return;
+			ArrayList<String> idList=new ArrayList<>(idsToFetch);
+			int requestGeneration=generation;
+			for(int i=0;i<idList.size();i+=NESTED_QUOTE_BATCH_SIZE){
+				List<String> chunk=new ArrayList<>(idList.subList(i, Math.min(idList.size(), i+NESTED_QUOTE_BATCH_SIZE)));
+				dispatcher.dispatch(chunk, requestGeneration);
+			}
+		}
+
+		private void collectNestedQuotes(List<StatusDisplayItem> items, Consumer<NestedQuoteStatusDisplayItem> onResolved, LinkedHashSet<String> idsToFetch){
+			for(StatusDisplayItem item:items){
+				if(item instanceof NestedQuoteStatusDisplayItem nq && nq.status==null && nq.statusID!=null){
+					Status status=knownStatuses.get(nq.statusID);
+					if(status!=null){
+						nq.status=status;
+						if(nq.quote!=null)
+							nq.quote.quotedStatus=status;
+						onResolved.accept(nq);
+					}else{
+						Set<NestedQuoteStatusDisplayItem> waiters=inFlightWaiters.get(nq.statusID);
+						if(waiters!=null){
+							waiters.add(nq);
+						}else{
+							waiters=new LinkedHashSet<>();
+							waiters.add(nq);
+							inFlightWaiters.put(nq.statusID, waiters);
+							idsToFetch.add(nq.statusID);
+						}
+					}
+				}else if(item instanceof SpoilerStatusDisplayItem spoiler){
+					collectNestedQuotes(spoiler.contentItems, onResolved, idsToFetch);
+				}
+			}
+		}
+
+		void onChunkSuccess(List<String> chunk, @Nullable List<Status> result, int requestGeneration, Consumer<NestedQuoteStatusDisplayItem> onResolved){
+			if(requestGeneration!=generation)
+				return;
+			if(result!=null){
+				for(Status s:result){
+					if(s!=null && s.id!=null)
+						knownStatuses.put(s.id, s);
+				}
+			}
+			for(String id:chunk){
+				Set<NestedQuoteStatusDisplayItem> waiters=inFlightWaiters.remove(id);
+				if(waiters==null)
+					continue;
+				Status resolved=knownStatuses.get(id);
+				if(resolved==null)
+					continue;
+				for(NestedQuoteStatusDisplayItem nq:waiters){
+					if(nq.status==null){
+						nq.status=resolved;
+						if(nq.quote!=null)
+							nq.quote.quotedStatus=resolved;
+						onResolved.accept(nq);
+					}
+				}
+			}
+		}
+
+		void onChunkError(List<String> chunk, int requestGeneration){
+			if(requestGeneration!=generation)
+				return;
+			for(String id:chunk){
+				inFlightWaiters.remove(id);
+			}
+		}
+
+		void clear(){
+			generation++;
+			inFlightWaiters.clear();
+		}
+
+		int inFlightIdCount(){
+			return inFlightWaiters.size();
 		}
 	}
 

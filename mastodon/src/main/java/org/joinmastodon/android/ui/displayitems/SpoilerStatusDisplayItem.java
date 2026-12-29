@@ -36,7 +36,7 @@ public class SpoilerStatusDisplayItem extends StatusDisplayItem{
 		this.status=status;
 		this.type=type;
 		this.spoilerType=spoilerType;
-		if(TextUtils.isEmpty(title)){
+		if(title==null || title.isEmpty()){
 			parsedTitle=HtmlParser.parseCustomEmoji(statusForContent.spoilerText, statusForContent.emojis);
 			emojiHelper=new CustomEmojiHelper();
 			emojiHelper.setText(parsedTitle);

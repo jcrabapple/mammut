@@ -292,6 +292,7 @@ public class TopLinksFragment extends HomeSnapshotFillFragment{
 			}
 		}
 
+		populateNestedQuotes(displayItems);
 		syncCardDecoration();
 		adapter.notifyDataSetChanged();
 		updateEmptyView(result);
@@ -360,6 +361,7 @@ public class TopLinksFragment extends HomeSnapshotFillFragment{
 				addLinkGroupCard(g, groupIndex++, newItems, newGroups);
 			}
 			if(!newItems.isEmpty()){
+				populateNestedQuotes(newItems);
 				displayItems.addAll(sectionStart, newItems);
 				cardGroups.addAll(sectionStart, newGroups);
 			}
@@ -409,6 +411,7 @@ public class TopLinksFragment extends HomeSnapshotFillFragment{
 			for(int k=0;k<extraItems.size();k++)
 				extraGroups.add(cardId);
 			if(!extraItems.isEmpty()){
+				populateNestedQuotes(extraItems);
 				displayItems.addAll(expandIndex, extraItems);
 				cardGroups.addAll(expandIndex, extraGroups);
 			}
@@ -463,7 +466,6 @@ public class TopLinksFragment extends HomeSnapshotFillFragment{
 		if(current!=null)
 			s=current;
 		List<StatusDisplayItem> postItems=buildDisplayItems(s, StatusDisplayItem.FLAG_NO_LINK_CARD | StatusDisplayItem.FLAG_FULL_WIDTH);
-		populateNestedQuotes(postItems);
 		for(StatusDisplayItem di:postItems){
 			adjustCardItemInsets(di);
 		}
@@ -800,12 +802,15 @@ public class TopLinksFragment extends HomeSnapshotFillFragment{
 		}
 		if(getActivity()==null)
 			return;
+		ArrayList<StatusDisplayItem> replacedItems=new ArrayList<>();
 		for(Status s:updatedStatuses){
-			updateStatusDisplayItemsInPlace(s);
+			updateStatusDisplayItemsInPlace(s, replacedItems);
 		}
+		if(!replacedItems.isEmpty())
+			populateNestedQuotes(replacedItems);
 	}
 
-	private void updateStatusDisplayItemsInPlace(Status s){
+	private void updateStatusDisplayItemsInPlace(Status s, List<StatusDisplayItem> replacedItems){
 		int i=0;
 		while(i<displayItems.size()){
 			if(s.id.equals(displayItems.get(i).parentID)){
@@ -816,6 +821,7 @@ public class TopLinksFragment extends HomeSnapshotFillFragment{
 				int oldSize=i-start;
 				int cardId=cardGroups.get(start);
 				List<StatusDisplayItem> newPostItems=buildCardPostDisplayItems(s);
+				replacedItems.addAll(newPostItems);
 				int newSize=newPostItems.size();
 
 				List<StatusDisplayItem> subList=displayItems.subList(start, i);
