@@ -342,9 +342,13 @@ public class UiUtils{
 			Locale effectiveLocale=locale!=null ? locale : Locale.getDefault();
 			String skeleton=skeletonFor(includeYear, is24Hour);
 			String pattern=resolver!=null ? resolver.resolve(effectiveLocale, skeleton) : null;
-			if(pattern==null || pattern.isBlank())
+			if(pattern==null || pattern.trim().isEmpty())
 				pattern=fallbackPatternFor(includeYear, is24Hour);
-			return DateTimeFormatter.ofPattern(pattern, effectiveLocale);
+			try{
+				return DateTimeFormatter.ofPattern(pattern, effectiveLocale);
+			}catch(IllegalArgumentException e){
+				return DateTimeFormatter.ofPattern(fallbackPatternFor(includeYear, is24Hour), effectiveLocale);
+			}
 		}
 
 		public static String format(ZonedDateTime dt, int currentYear, Locale locale, boolean is24Hour, PatternResolver resolver){

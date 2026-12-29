@@ -69,4 +69,17 @@ public class ScheduleDateFormatterTest{
 		assertTrue(formatted.contains("18:05"));
 		assertTrue(formatted.contains("Mai"));
 	}
+
+	@Test
+	public void fallsBackGracefullyWhenIcuPatternContainsUnsupportedLetter(){
+		ZonedDateTime dt=ZonedDateTime.of(2026, 1, 6, 9, 0, 0, 0, UTC);
+		// 'b' is an ICU flexible day-period letter rejected by java.time.DateTimeFormatter (JDK 17 & Android API 23-33).
+		String formatted=ScheduleDateFormatter.format(dt, 2026, Locale.US, false,
+				(locale, skeleton)->"EEE, d MMM, b h:mm");
+		assertEquals("Tue, Jan 6, 9:00 AM", formatted);
+
+		String blankFallback=ScheduleDateFormatter.format(dt, 2026, Locale.US, true,
+				(locale, skeleton)->"   ");
+		assertEquals("Tue, Jan 6, 09:00", blankFallback);
+	}
 }

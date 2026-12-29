@@ -240,7 +240,8 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 		public void onStartPageOne(boolean hasExistingItems){
 			refreshing=true;
 			paginationState=PaginationState.IDLE;
-			uiState=hasExistingItems ? UiState.CONTENT : UiState.INITIAL_LOADING;
+			if(!hasExistingItems)
+				uiState=UiState.INITIAL_LOADING;
 		}
 
 		public void onPageOneSuccess(boolean resultEmpty, String newNextMaxID){
@@ -278,12 +279,23 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 		}
 
 		public void onLoadMoreSuccess(String newNextMaxID){
-			nextMaxID=newNextMaxID;
+			onLoadMoreSuccess(false, newNextMaxID);
+		}
+
+		public void onLoadMoreSuccess(boolean isEmpty, String newNextMaxID){
 			paginationState=PaginationState.IDLE;
+			if(isEmpty){
+				uiState=UiState.EMPTY;
+				nextMaxID=null;
+				return;
+			}
+			nextMaxID=newNextMaxID;
 			uiState=UiState.CONTENT;
 		}
 
 		public void onLoadMoreError(){
+			if(uiState!=UiState.CONTENT)
+				return;
 			paginationState=PaginationState.ERROR;
 		}
 
@@ -578,6 +590,18 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 			return view;
 		}
 
+		@Override
+		public void onDestroyView(){
+			list=null;
+			emptyView=null;
+			errorView=null;
+			errorRetryButton=null;
+			progressBar=null;
+			refreshLayout=null;
+			adapter=null;
+			super.onDestroyView();
+		}
+
 		private void cancelCurrentRequest(){
 			if(currentLoadRequest!=null){
 				currentLoadRequest.cancel();
@@ -593,7 +617,10 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 		private void reload(){
 			cancelCurrentRequest();
 			boolean hadFooter=state.hasFooter();
-			state.onStartPageOne(!statuses.isEmpty());
+			ScheduledStateMachine.UiState currentState=state.getUiState();
+			boolean keepCurrentState=!statuses.isEmpty()
+					|| (pullToRefreshActive && (currentState==ScheduledStateMachine.UiState.EMPTY || currentState==ScheduledStateMachine.UiState.INITIAL_ERROR));
+			state.onStartPageOne(keepCurrentState);
 			applyState();
 			if(hadFooter)
 				notifyAdapterChangedSafe();
@@ -610,9 +637,9 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 		}
 
 		private void retryLoadMore(){
-			cancelCurrentRequest();
 			if(!state.canStartLoadMore())
 				return;
+			cancelCurrentRequest();
 			String maxID=state.getNextMaxID();
 			state.onStartLoadMore();
 			notifyAdapterChangedSafe();
@@ -648,7 +675,7 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 							}else{
 								statuses.addAll(result);
 								statuses.sort(Comparator.comparing(s->s.scheduledAt));
-								state.onLoadMoreSuccess(result.getNextPageMaxID());
+								state.onLoadMoreSuccess(statuses.isEmpty(), result.getNextPageMaxID());
 							}
 							if(getActivity()==null || list==null || adapter==null)
 								return;
@@ -748,7 +775,10 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 							if(idx>=0){
 								boolean hadFooter=state.hasFooter();
 								statuses.remove(idx);
-								state.onItemRemoved(statuses.isEmpty());
+								boolean isEmpty=statuses.isEmpty();
+								if(isEmpty)
+									cancelCurrentRequest();
+								state.onItemRemoved(isEmpty);
 								if(adapter!=null){
 									if(hadFooter!=state.hasFooter())
 										adapter.notifyDataSetChanged();
@@ -781,7 +811,7 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 			@NonNull
 			@Override
 			public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType){
-				LayoutInflater inflater=getActivity().getLayoutInflater();
+				LayoutInflater inflater=LayoutInflater.from(parent.getContext());
 				if(viewType==TYPE_FOOTER)
 					return new FooterHolder(inflater.inflate(R.layout.item_scheduled_footer, parent, false));
 				return new ScheduledHolder(inflater.inflate(R.layout.item_scheduled_status, parent, false));

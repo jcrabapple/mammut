@@ -131,4 +131,27 @@ public class ScheduledStateMachineTest{
 		assertFalse(sm.hasFooter());
 		assertNull(sm.getNextMaxID());
 	}
+
+	@Test
+	public void emptyLoadMoreAndErrorAfterDeleteNeverReturnToBlankContent(){
+		ScheduledStateMachine sm=new ScheduledStateMachine();
+		sm.onStartPageOne(false);
+		sm.onPageOneSuccess(false, "cursor-2");
+		sm.onStartLoadMore();
+		sm.onItemRemoved(true);
+		assertEquals(UiState.EMPTY, sm.getUiState());
+
+		// Stale empty loadMore completion must keep EMPTY, never blank CONTENT.
+		sm.onLoadMoreSuccess(true, "cursor-3");
+		assertEquals(UiState.EMPTY, sm.getUiState());
+		assertEquals(PaginationState.IDLE, sm.getPaginationState());
+		assertNull(sm.getNextMaxID());
+		assertFalse(sm.hasFooter());
+
+		// Stale loadMore error while EMPTY must not enter pagination ERROR state.
+		sm.onLoadMoreError();
+		assertEquals(UiState.EMPTY, sm.getUiState());
+		assertEquals(PaginationState.IDLE, sm.getPaginationState());
+		assertFalse(sm.hasFooter());
+	}
 }
