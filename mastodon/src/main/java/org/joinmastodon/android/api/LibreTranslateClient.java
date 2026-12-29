@@ -49,36 +49,7 @@ public class LibreTranslateClient{
 	private static final Pattern HANDLE_PATTERN=Pattern.compile("(?<!\\S)@[\\w.-]+(?:@[\\w.-]+)?");
 
 	/** Cancellable handle covering both the optional {@code /detect} step and {@code /translate}. */
-	public static final class TranslationHandle{
-		private boolean canceled;
-		private Call currentCall;
-
-		public boolean isCanceled(){
-			synchronized(this){
-				return canceled;
-			}
-		}
-
-		boolean attach(Call call){
-			synchronized(this){
-				if(canceled)
-					return false;
-				currentCall=call;
-				return true;
-			}
-		}
-
-		public void cancel(){
-			Call toCancel;
-			synchronized(this){
-				canceled=true;
-				toCancel=currentCall;
-				currentCall=null;
-			}
-			if(toCancel!=null)
-				toCancel.cancel();
-		}
-	}
+	public static final class TranslationHandle extends CancellableHttpCall{}
 
 	private LibreTranslateClient(){}
 

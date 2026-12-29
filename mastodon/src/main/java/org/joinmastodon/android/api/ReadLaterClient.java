@@ -67,7 +67,6 @@ public final class ReadLaterClient{
 
 	static final int MAX_RESPONSE_BYTES=256*1024;
 	private static final int TIMEOUT_SECONDS=20;
-	private static final int MAX_ERROR_MESSAGE_LENGTH=320;
 	private static final int MAX_SAVED_CACHE=500;
 	private static final long WALLABAG_EXPIRY_MARGIN_MS=60_000L;
 
@@ -238,36 +237,7 @@ public final class ReadLaterClient{
 	}
 
 	/** Cancellable handle covering any multi-step HTTP flow. */
-	public static final class Handle{
-		private boolean canceled;
-		private Call currentCall;
-
-		public boolean isCanceled(){
-			synchronized(this){
-				return canceled;
-			}
-		}
-
-		boolean attach(Call call){
-			synchronized(this){
-				if(canceled)
-					return false;
-				currentCall=call;
-				return true;
-			}
-		}
-
-		public void cancel(){
-			Call toCancel;
-			synchronized(this){
-				canceled=true;
-				toCancel=currentCall;
-				currentCall=null;
-			}
-			if(toCancel!=null)
-				toCancel.cancel();
-		}
-	}
+	public static final class Handle extends CancellableHttpCall{}
 
 	private static final class TokenCacheEntry{
 		final String accessToken;
@@ -810,51 +780,12 @@ public final class ReadLaterClient{
 
 	/** Extract a concise, user-facing error message from an HTTP response. */
 	public static String extractErrorMessage(int httpCode, @Nullable String responseBody){
-		String detail=parseErrorDetail(responseBody);
-		if(detail!=null && !detail.isEmpty()){
-			if(detail.length()>MAX_ERROR_MESSAGE_LENGTH)
-				detail=detail.substring(0, MAX_ERROR_MESSAGE_LENGTH-1)+"…";
-			return detail+" (HTTP "+httpCode+")";
-		}
-		if(httpCode==401 || httpCode==403)
-			return "Authentication failed (HTTP "+httpCode+"). Check your credentials.";
-		if(httpCode==404)
-			return "Endpoint not found (HTTP 404). Check your server URL.";
-		if(httpCode==429)
-			return "Rate limit exceeded (HTTP 429). Please try again shortly.";
-		if(httpCode>=500)
-			return "Server error (HTTP "+httpCode+"). Please try again later.";
-		return "Request failed (HTTP "+httpCode+").";
-	}
-
-	@Nullable
-	private static String parseErrorDetail(@Nullable String body){
-		if(body==null || body.trim().isEmpty())
-			return null;
-		try{
-			JsonElement root=JsonParser.parseString(body);
-			if(!root.isJsonObject())
-				return null;
-			JsonObject obj=root.getAsJsonObject();
-			if(obj.has("error_description") && obj.get("error_description").isJsonPrimitive())
-				return obj.get("error_description").getAsString().trim();
-			if(obj.has("error")){
-				JsonElement err=obj.get("error");
-				if(err.isJsonObject()){
-					JsonObject errObj=err.getAsJsonObject();
-					if(errObj.has("message") && errObj.get("message").isJsonPrimitive())
-						return errObj.get("message").getAsString().trim();
-				}else if(err.isJsonPrimitive()){
-					return err.getAsString().trim();
-				}
-			}
-			if(obj.has("message") && obj.get("message").isJsonPrimitive())
-				return obj.get("message").getAsString().trim();
-			if(obj.has("detail") && obj.get("detail").isJsonPrimitive())
-				return obj.get("detail").getAsString().trim();
-		}catch(Exception ignored){
-		}
-		return null;
+		return ExternalHttpUtils.extractErrorMessage(
+				httpCode,
+				responseBody,
+				true,
+				"Authentication failed (HTTP "+httpCode+"). Check your credentials.",
+				"Endpoint not found (HTTP 404). Check your server URL.");
 	}
 
 	public static boolean isSavedInSession(@Nullable String canonicalKey){
@@ -929,7 +860,7 @@ public final class ReadLaterClient{
 	public static Handle testConnection(Config cfg, Callback<Void> callback){
 		Handle handle=new Handle();
 		if(!isConfigured(cfg)){
-			deliverError(handle, callback, new MastodonErrorResponse("Read-later settings are incomplete.", 0, null));
+			ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("Read-later settings are incomplete.", 0, null));
 			return handle;
 		}
 		if(cfg.service==ReadLaterService.WALLABAG){
@@ -948,7 +879,7 @@ public final class ReadLaterClient{
 					return;
 				try{
 					executeSpecSync(cfg, buildTestRequestSpec(cfg, token), handle);
-					deliverSuccess(handle, callback, null);
+					ExternalHttpUtils.deliverSuccess(handle, callback, null);
 				}catch(Exception e){
 					handleFailureException(handle, callback, e, "Connection test failed.");
 				}
@@ -961,7 +892,7 @@ public final class ReadLaterClient{
 				return;
 			try{
 				executeSpecSync(cfg, buildTestRequestSpec(cfg, null), handle);
-				deliverSuccess(handle, callback, null);
+				ExternalHttpUtils.deliverSuccess(handle, callback, null);
 			}catch(Exception e){
 				handleFailureException(handle, callback, e, "Connection test failed.");
 			}
@@ -973,11 +904,11 @@ public final class ReadLaterClient{
 	public static Handle save(Config cfg, ReadLaterItem item, Callback<Void> callback){
 		Handle handle=new Handle();
 		if(!isConfigured(cfg)){
-			deliverError(handle, callback, new MastodonErrorResponse("Read-later is not configured.", 0, null));
+			ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("Read-later is not configured.", 0, null));
 			return handle;
 		}
 		if(item==null || item.url.isEmpty()){
-			deliverError(handle, callback, new MastodonErrorResponse("No valid URL found to save.", 0, null));
+			ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("No valid URL found to save.", 0, null));
 			return handle;
 		}
 
@@ -998,7 +929,7 @@ public final class ReadLaterClient{
 					}
 				}
 				markSaved(trackingKey);
-				deliverSuccess(handle, callback, null);
+				ExternalHttpUtils.deliverSuccess(handle, callback, null);
 			}catch(Exception e){
 				handleFailureException(handle, callback, e, "Failed to save link.");
 			}finally{
@@ -1235,17 +1166,17 @@ public final class ReadLaterClient{
 		if(handle.isCanceled())
 			return;
 		if(e instanceof HttpFailureException hfe){
-			deliverError(handle, callback, new MastodonErrorResponse(hfe.getMessage(), hfe.httpCode, null));
+			ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse(hfe.getMessage(), hfe.httpCode, null));
 			return;
 		}
 		if(ReadLaterTlsHelper.isCertificateException(e)){
-			deliverError(handle, callback, new MastodonErrorResponse(getUntrustedCertMessage(), 0, e));
+			ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse(getUntrustedCertMessage(), 0, e));
 			return;
 		}
 		String msg=(e instanceof IOException ioe && ioe.getMessage()!=null && !ioe.getMessage().trim().isEmpty())
 				? ioe.getMessage().trim()
 				: fallbackMsg;
-		deliverError(handle, callback, new MastodonErrorResponse(msg, 0, e));
+		ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse(msg, 0, e));
 	}
 
 	private static String getUntrustedCertMessage(){
@@ -1257,20 +1188,6 @@ public final class ReadLaterClient{
 			}
 		}
 		return "Untrusted server certificate. Open Read-later settings and test the connection to inspect or trust a self-signed certificate.";
-	}
-
-	private static <T> void deliverSuccess(Handle handle, Callback<T> callback, T result){
-		UiUtils.runOnUiThread(()->{
-			if(!handle.isCanceled())
-				callback.onSuccess(result);
-		});
-	}
-
-	private static <T> void deliverError(Handle handle, Callback<T> callback, MastodonErrorResponse err){
-		UiUtils.runOnUiThread(()->{
-			if(!handle.isCanceled())
-				callback.onError(err);
-		});
 	}
 
 	private static String requireServerBase(@Nullable String serverUrl){
