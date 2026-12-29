@@ -26,14 +26,17 @@ import org.joinmastodon.android.ui.displayitems.StatusDisplayItem;
 import org.parceler.Parcels;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 
+import androidx.annotation.Nullable;
 import me.grishka.appkit.Nav;
 
 public abstract class BaseNotificationsListFragment extends BaseStatusListFragment<NotificationViewModel>{
 	protected String maxID;
 	protected View endMark;
 	private EventListener eventListener=new EventListener();
+	private final NotificationIndex notificationIndex=new NotificationIndex();
 
 	@Override
 	public void onCreate(Bundle savedInstanceState){
@@ -153,16 +156,31 @@ public abstract class BaseNotificationsListFragment extends BaseStatusListFragme
 		return s.status;
 	}
 
+	@Override
+	public void onAppendItems(List<NotificationViewModel> items){
+		notificationIndex.appendAll(items);
+		super.onAppendItems(items);
+	}
+
+	@Override
+	public void onClearItems(){
+		super.onClearItems();
+		notificationIndex.clear();
+	}
+
+	@Override
+	protected void prependItems(List<NotificationViewModel> items, boolean notify){
+		notificationIndex.prependAll(items);
+		super.prependItems(items, notify);
+	}
+
 	protected NotificationViewModel getNotificationByID(String id){
-		for(NotificationViewModel n:data){
-			if(n.getID().equals(id))
-				return n;
-		}
-		return null;
+		return notificationIndex.get(id);
 	}
 
 	public void removeNotification(NotificationViewModel n){
-		data.remove(n);
+		if(data.remove(n))
+			notificationIndex.remove(n, data);
 		preloadedData.remove(n);
 		int index=-1;
 		for(int i=0; i<displayItems.size(); i++){
@@ -279,6 +297,76 @@ public abstract class BaseNotificationsListFragment extends BaseStatusListFragme
 					nvm.status.update(ev);
 			}
 			return affected;
+		}
+	}
+
+	/**
+	 * O(1) notification-ID index scoped strictly to active loaded notifications ({@code data}),
+	 * preserving first-match lookup semantics while avoiding per-frame linear scans.
+	 */
+	static final class NotificationIndex{
+		private final HashMap<String, NotificationViewModel> byID=new HashMap<>();
+
+		@Nullable
+		private static String idOf(@Nullable NotificationViewModel n){
+			if(n==null || n.notification==null)
+				return null;
+			return n.getID();
+		}
+
+		@Nullable
+		NotificationViewModel get(@Nullable String id){
+			return id==null ? null : byID.get(id);
+		}
+
+		void appendAll(@Nullable List<NotificationViewModel> items){
+			if(items==null)
+				return;
+			for(int i=0; i<items.size(); i++){
+				NotificationViewModel n=items.get(i);
+				String id=idOf(n);
+				if(id!=null)
+					byID.putIfAbsent(id, n);
+			}
+		}
+
+		void prependAll(@Nullable List<NotificationViewModel> items){
+			if(items==null)
+				return;
+			for(int i=items.size()-1; i>=0; i--){
+				NotificationViewModel n=items.get(i);
+				String id=idOf(n);
+				if(id!=null)
+					byID.put(id, n);
+			}
+		}
+
+		void remove(@Nullable NotificationViewModel n, @Nullable List<NotificationViewModel> remainingData){
+			String id=idOf(n);
+			if(id==null)
+				return;
+			if(byID.remove(id, n) && remainingData!=null){
+				for(int i=0; i<remainingData.size(); i++){
+					NotificationViewModel candidate=remainingData.get(i);
+					if(id.equals(idOf(candidate))){
+						byID.put(id, candidate);
+						break;
+					}
+				}
+			}
+		}
+
+		void clear(){
+			byID.clear();
+		}
+
+		void rebuild(@Nullable List<NotificationViewModel> data){
+			byID.clear();
+			appendAll(data);
+		}
+
+		int size(){
+			return byID.size();
 		}
 	}
 }

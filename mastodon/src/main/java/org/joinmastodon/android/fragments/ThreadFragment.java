@@ -1147,6 +1147,10 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 	 * preference directly rather than {@code holder.isFullWidth()} so suppressing
 	 * the avatar indent on a row never falsely skips the reading line.
 	 */
+	static boolean shouldDrawUnrollGutter(boolean unrollMode, @Nullable ConversationChain chain, boolean fullWidthPosts){
+		return unrollMode && !fullWidthPosts && chain!=null && chain.eligible;
+	}
+
 	private class UnrollReadingLineDecoration extends RecyclerView.ItemDecoration{
 		private final Paint linePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
 		private final Paint numberPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1166,18 +1170,20 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 			// ADDRESS-LINE-SPEC §6: only when the gutter genuinely exists — with
 			// full-width posts on, chain rows reserve nothing; their n/N marker is
 			// the bound row built with the items.
-			if(!unrollMode || chain==null || !chain.eligible)
+			if(!shouldDrawUnrollGutter(unrollMode, chain, GlobalUserPreferences.fullWidthPosts))
 				return;
 			if(!(parent.getChildViewHolder(view) instanceof StatusDisplayItem.Holder<?> holder) || chain.indexOf(holder.getItemID())<0)
-				return;
-			if(GlobalUserPreferences.fullWidthPosts)
 				return;
 			outRect.left=V.dp(44);
 		}
 
 		@Override
 		public void onDrawOver(@NonNull Canvas c, @NonNull RecyclerView parent, @NonNull RecyclerView.State state){
-			if(!unrollMode || chain==null || !chain.eligible || getActivity()==null)
+			// ADDRESS-LINE-SPEC §6: with full-width posts on there is no gutter —
+			// no line, and no drawText numbering (theirs is the bound row, prepared
+			// with the items; nothing is formatted or drawn per frame). Check before
+			// inspecting children or resolving theme colors.
+			if(!shouldDrawUnrollGutter(unrollMode, chain, GlobalUserPreferences.fullWidthPosts) || getActivity()==null)
 				return;
 			// Grape neutral: the Mammut neutral ramp is built from Dusty Grape, so the
 			// outline-variant/OnSurfaceVariant pair is the quiet grape register — the
@@ -1192,13 +1198,6 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 					continue;
 				int chainIndex=chain.indexOf(holder.getItemID());
 				if(chainIndex<0)
-					continue;
-				// ADDRESS-LINE-SPEC §6: with full-width posts on there is no gutter —
-				// no line, and no drawText numbering (theirs is the bound row, prepared
-				// with the items; nothing is formatted or drawn per frame). The guard
-				// reads the preference directly so a row with a suppressed avatar
-				// indent still gets the reading line in the indented layout.
-				if(GlobalUserPreferences.fullWidthPosts)
 					continue;
 				parent.getDecoratedBoundsWithMargins(child, tmpRect);
 				// The line runs through every row of the chain posts; because the rows
