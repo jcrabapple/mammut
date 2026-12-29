@@ -295,7 +295,7 @@
 							android:layout_marginTop="12dp"
 							android:layout_marginLeft="16dp"
 							android:layout_marginRight="16dp"
-							android:layout_below="@id/poll_options"
+							android:layout_below="@id/poll_error"
 							android:gravity="center_vertical"
 							android:divider="@drawable/divider_vertical_variant_1dp"
 							android:showDividers="middle"
@@ -411,6 +411,19 @@
 							android:layout_marginHorizontal="16dp"
 							android:showDividers="middle"
 							android:orientation="vertical"/>
+						<TextView
+							android:id="@+id/poll_error"
+							android:layout_width="match_parent"
+							android:layout_height="wrap_content"
+							android:layout_below="@id/poll_options"
+							android:layout_marginHorizontal="20dp"
+							android:layout_marginTop="6dp"
+							android:textAppearance="@style/m3_body_small"
+							android:textColor="?colorM3Error"
+							android:accessibilityLiveRegion="polite"
+							android:visibility="gone"
+							tools:visibility="visible"
+							tools:text="@string/poll_error_duplicate"/>
 						<View
 							android:id="@+id/poll_poof"
 							android:layout_width="40dp"

@@ -93,4 +93,25 @@ public class ComposePollValidatorTest{
 	public void emptyPollIsNotAnError(){
 		assertTrue(validate(Collections.emptyList()).isValid());
 	}
+
+	@Test
+	public void findDuplicateIndicesMarksAllMatchingRows(){
+		assertEquals(
+				new java.util.HashSet<>(Arrays.asList(0, 2)),
+				PollValidator.findDuplicateIndices(Arrays.asList("Tuesday", "Wednesday", "Tuesday"))
+		);
+	}
+
+	@Test
+	public void findDuplicateIndicesTrimsAndIgnoresBlanks(){
+		assertEquals(
+				new java.util.HashSet<>(Arrays.asList(0, 3)),
+				PollValidator.findDuplicateIndices(Arrays.asList("Yes", "", "   ", "  Yes  "))
+		);
+	}
+
+	@Test
+	public void findDuplicateIndicesEmptyWhenAllUnique(){
+		assertTrue(PollValidator.findDuplicateIndices(Arrays.asList("One", "Two", "Three")).isEmpty());
+	}
 }
