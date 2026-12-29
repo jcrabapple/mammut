@@ -25,7 +25,6 @@ import org.joinmastodon.android.drafts.DraftAttachment;
 import org.joinmastodon.android.drafts.DraftStore;
 import org.joinmastodon.android.drafts.Segment;
 import org.joinmastodon.android.events.ScheduledStatusCreatedEvent;
-import org.joinmastodon.android.events.ScheduledStatusDeletedEvent;
 import org.joinmastodon.android.fragments.ComposeFragment;
 import org.joinmastodon.android.fragments.MastodonToolbarFragment;
 import org.joinmastodon.android.model.Attachment;
@@ -787,7 +786,6 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 								}
 								applyState();
 							}
-							E.post(new ScheduledStatusDeletedEvent(s.id, accountID));
 						}
 
 						@Override
