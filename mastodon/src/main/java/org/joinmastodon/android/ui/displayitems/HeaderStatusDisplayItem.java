@@ -6,11 +6,8 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.graphics.drawable.Animatable;
-import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
-import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -36,7 +33,6 @@ import org.joinmastodon.android.fragments.AddAccountToListsFragment;
 import org.joinmastodon.android.fragments.ComposeFragment;
 import org.joinmastodon.android.fragments.ConversationsListFragment;
 import org.joinmastodon.android.fragments.NotificationsListFragment;
-import org.joinmastodon.android.fragments.ProfileFragment;
 import org.joinmastodon.android.fragments.ThreadFragment;
 import org.joinmastodon.android.fragments.report.ReportReasonChoiceFragment;
 import org.joinmastodon.android.model.Account;
@@ -46,12 +42,9 @@ import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.model.StatusPrivacy;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.M3LoadingDialog;
-import org.joinmastodon.android.ui.OutlineProviders;
 import org.joinmastodon.android.ui.ReadLaterActions;
 import org.joinmastodon.android.ui.Snackbar;
 import org.joinmastodon.android.ui.sheets.ComposerVisibilitySheet;
-import org.joinmastodon.android.ui.text.HtmlParser;
-import org.joinmastodon.android.ui.utils.CustomEmojiHelper;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.utils.Tracking;
 import org.parceler.Parcels;
@@ -63,37 +56,18 @@ import androidx.annotation.LayoutRes;
 import me.grishka.appkit.Nav;
 import me.grishka.appkit.api.Callback;
 import me.grishka.appkit.api.ErrorResponse;
-import me.grishka.appkit.imageloader.ImageLoaderViewHolder;
-import me.grishka.appkit.imageloader.requests.ImageLoaderRequest;
-import me.grishka.appkit.imageloader.requests.UrlImageLoaderRequest;
 import me.grishka.appkit.utils.V;
 
-public class HeaderStatusDisplayItem extends StatusDisplayItem{
+public class HeaderStatusDisplayItem extends BaseHeaderStatusDisplayItem{
 	/** MAMMUT: suppresses the relative timestamp in the header subtitle. */
 	public boolean hideTimestamp;
 
-	private Account user;
-	private Instant createdAt;
-	private ImageLoaderRequest avaRequest;
-	private String accountID;
-	private CustomEmojiHelper emojiHelper=new CustomEmojiHelper();
-	private SpannableStringBuilder parsedName;
-	public final Status status;
 	private boolean hasVisibilityToggle;
 	boolean needBottomPadding;
 	private String extraText;
 
 	public HeaderStatusDisplayItem(String parentID, Account user, Instant createdAt, Callbacks callbacks, Context context, String accountID, Status status, String extraText){
-		super(parentID, callbacks, context);
-		this.user=user;
-		this.createdAt=createdAt;
-		avaRequest=new UrlImageLoaderRequest(GlobalUserPreferences.playGifs ? user.avatar : user.avatarStatic, V.dp(50), V.dp(50));
-		this.accountID=accountID;
-		parsedName=new SpannableStringBuilder(user.displayName);
-		this.status=status;
-		if(GlobalUserPreferences.customEmojiInNames)
-			HtmlParser.parseCustomEmoji(parsedName, user.emojis);
-		emojiHelper.setText(parsedName);
+		super(parentID, user, createdAt, callbacks, context, accountID, status);
 		if(status!=null){
 			hasVisibilityToggle=status.sensitive || !TextUtils.isEmpty(status.spoilerText);
 			if(!hasVisibilityToggle && !status.mediaAttachments.isEmpty()){
@@ -113,41 +87,19 @@ public class HeaderStatusDisplayItem extends StatusDisplayItem{
 		return Type.HEADER;
 	}
 
-	@Override
-	public int getImageCount(){
-		return 1+emojiHelper.getImageCount();
-	}
-
-	@Override
-	public ImageLoaderRequest getImageRequest(int index){
-		if(index>0){
-			return emojiHelper.getImageRequest(index-1);
-		}
-		return avaRequest;
-	}
-
-	public static class Holder extends StatusDisplayItem.Holder<HeaderStatusDisplayItem> implements ImageLoaderViewHolder{
-		private final TextView name, timeAndUsername, extraText;
-		private final ImageView avatar, more;
+	public static class Holder extends BaseHeaderStatusDisplayItem.Holder<HeaderStatusDisplayItem>{
+		private final TextView extraText;
+		private final ImageView more;
 		private final PopupMenu optionsMenu;
-		private final View clickableThing;
 
 		public Holder(Activity activity, ViewGroup parent){
 			this(activity, R.layout.display_item_header, parent);
 		}
 
 		protected Holder(Activity activity, @LayoutRes int layout, ViewGroup parent){
-			super(activity, layout, parent);
-			name=findViewById(R.id.name);
-			timeAndUsername=findViewById(R.id.time_and_username);
-			avatar=findViewById(R.id.avatar);
+			super(activity, layout, parent, 10);
 			more=findViewById(R.id.more);
 			extraText=findViewById(R.id.extra_text);
-			clickableThing=findViewById(R.id.clickable_thing);
-			if(clickableThing!=null)
-				clickableThing.setOnClickListener(this::onAvaClick);
-			avatar.setOutlineProvider(OutlineProviders.roundedRect(10));
-			avatar.setClipToOutline(true);
 			more.setOnClickListener(this::onMoreClick);
 
 			optionsMenu=new PopupMenu(activity, more);
@@ -308,12 +260,8 @@ public class HeaderStatusDisplayItem extends StatusDisplayItem{
 		@SuppressLint("SetTextI18n")
 		@Override
 		public void onBind(HeaderStatusDisplayItem item){
-			name.setText(item.parsedName);
-			String time;
-			if(item.status==null || item.status.editedAt==null)
-				time=UiUtils.formatRelativeTimestamp(itemView.getContext(), item.createdAt);
-			else
-				time=item.context.getString(R.string.edited_timestamp, UiUtils.formatRelativeTimestamp(itemView.getContext(), item.status.editedAt));
+			super.onBind(item);
+			String time=formatTimestamp(item);
 
 			// MAMMUT: port from upstream master — pronouns in timelines and threads
 			// MAMMUT: hosts that show the absolute time per post (Catch up) drop the
@@ -335,37 +283,6 @@ public class HeaderStatusDisplayItem extends StatusDisplayItem{
 				extraText.setVisibility(View.VISIBLE);
 				extraText.setText(item.extraText);
 			}
-			if(clickableThing!=null){
-				clickableThing.setContentDescription(item.context.getString(R.string.avatar_description, item.user.acct));
-			}
-		}
-
-		@Override
-		public void setImage(int index, Drawable drawable){
-			if(index>0){
-				item.emojiHelper.setImageDrawable(index-1, drawable);
-				name.invalidate();
-			}else{
-				avatar.setImageDrawable(drawable);
-			}
-			if(drawable instanceof Animatable)
-				((Animatable) drawable).start();
-		}
-
-		@Override
-		public void clearImage(int index){
-			if(index==0){
-				avatar.setImageResource(R.drawable.image_placeholder);
-				return;
-			}
-			setImage(index, null);
-		}
-
-		private void onAvaClick(View v){
-			Bundle args=new Bundle();
-			args.putString("account", item.accountID);
-			args.putParcelable("profileAccount", Parcels.wrap(item.user));
-			Nav.go((Activity) item.context, ProfileFragment.class, args);
 		}
 
 		private void onMoreClick(View v){
