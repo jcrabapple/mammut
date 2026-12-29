@@ -35,6 +35,7 @@ import org.joinmastodon.android.ui.views.CheckableRelativeLayout;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
@@ -329,6 +330,8 @@ public class AccountSwitcherSheet extends BottomSheet{
 
 		// MOSHIDON:
 		private void onExtraBtnClick(View view) {
+			if(dismissed)
+				return;
 			setOnDismissListener(null);
 			dismiss();
 			onClick.accept(item.getID(), true);
@@ -336,28 +339,38 @@ public class AccountSwitcherSheet extends BottomSheet{
 
 		@Override
 		public void onClick(){
+			if(dismissed)
+				return;
 			// MOSHIDON:
 			setOnDismissListener(null);
-			if (onClick != null) {
-				dismiss();
-				onClick.accept(item.getID(), false);
-				return;
-			}
-//			dismiss();
-			// /MOSHIDON
+			String accountId=item.getID();
+			boolean hasCustomOnClick=onClick!=null;
+			boolean isActiveAccount=!hasCustomOnClick
+					&& Objects.equals(AccountSessionManager.getInstance().getLastActiveAccountID(), accountId);
+			boolean accountExists=!hasCustomOnClick && !isActiveAccount
+					&& AccountSessionManager.getInstance().tryGetAccount(accountId)!=null;
 
-			if(AccountSessionManager.getInstance().getLastActiveAccountID().equals(item.getID())){
-				if(fragment!=null){
+			RowClickAction action=decideRowClickAction(hasCustomOnClick, isActiveAccount, fragment!=null, accountExists);
+			switch(action){
+				case PICKER_CALLBACK:
+					dismissWithMode(action.dismissalMode);
+					onClick.accept(accountId, false);
+					return;
+				case OPEN_SELF_PROFILE:
+					dismissWithMode(action.dismissalMode);
 					// MAMMUT: the profile tab is gone; open the own profile instead
-					fragment.openSelfProfile();
-				}
-				return;
-			}
-			if(AccountSessionManager.getInstance().tryGetAccount(item.getID())!=null){
-				AccountSessionManager.getInstance().setLastActiveAccountID(item.getID());
-
-				// MOSHIDON: use restart the activity due to themes
-				((MainActivity)activity).restartActivity();
+					if(fragment!=null && fragment.getActivity()!=null)
+						fragment.openSelfProfile();
+					return;
+				case SWITCH_ACCOUNT:
+					AccountSessionManager.getInstance().setLastActiveAccountID(accountId);
+					dismissWithMode(action.dismissalMode);
+					// MOSHIDON: use restart the activity due to themes
+					((MainActivity)activity).restartActivity();
+					return;
+				case DISMISS_ONLY:
+					dismissWithMode(action.dismissalMode);
+					return;
 			}
 		}
 
@@ -384,5 +397,40 @@ public class AccountSwitcherSheet extends BottomSheet{
 	// MOSHIDON:
 	public void setOnClick(BiConsumer<String, Boolean> onClick) {
 		this.onClick = onClick;
+	}
+
+	enum DismissalMode{
+		ANIMATED,
+		WITHOUT_ANIMATION
+	}
+
+	enum RowClickAction{
+		PICKER_CALLBACK(DismissalMode.ANIMATED),
+		OPEN_SELF_PROFILE(DismissalMode.ANIMATED),
+		SWITCH_ACCOUNT(DismissalMode.WITHOUT_ANIMATION),
+		DISMISS_ONLY(DismissalMode.ANIMATED);
+
+		final DismissalMode dismissalMode;
+
+		RowClickAction(DismissalMode dismissalMode){
+			this.dismissalMode=dismissalMode;
+		}
+	}
+
+	private void dismissWithMode(DismissalMode mode){
+		if(mode==DismissalMode.WITHOUT_ANIMATION)
+			dismissWithoutAnimation();
+		else
+			dismiss();
+	}
+
+	static RowClickAction decideRowClickAction(boolean hasCustomOnClick, boolean isActiveAccount, boolean hasHomeFragment, boolean accountExists){
+		if(hasCustomOnClick)
+			return RowClickAction.PICKER_CALLBACK;
+		if(isActiveAccount)
+			return hasHomeFragment ? RowClickAction.OPEN_SELF_PROFILE : RowClickAction.DISMISS_ONLY;
+		if(accountExists)
+			return RowClickAction.SWITCH_ACCOUNT;
+		return RowClickAction.DISMISS_ONLY;
 	}
 }
