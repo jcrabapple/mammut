@@ -58,6 +58,7 @@ import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.FediScrobbleClient;
 import org.joinmastodon.android.api.MastodonAPIRequest;
+import org.joinmastodon.android.api.MastodonErrorResponse;
 import org.joinmastodon.android.api.requests.accounts.GetAccountByID;
 import org.joinmastodon.android.api.requests.accounts.GetAccountFamiliarFollowers;
 import org.joinmastodon.android.api.requests.accounts.GetAccountRelationships;
@@ -174,6 +175,8 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 	private Account account;
 	private String accountID;
 	private Relationship relationship;
+	private RelationshipLoadState relationshipLoadState=RelationshipLoadState.LOADING;
+	private MastodonAPIRequest<List<Relationship>> relationshipRequest;
 	private boolean isOwnProfile;
 	private ArrayList<AccountField> fields=new ArrayList<>();
 	private List<Account> familiarFollowers=List.of();
@@ -236,6 +239,7 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		for(APIRequest<?> req:relationshipRequests)
 			req.cancel();
 		relationshipRequests.clear();
+		relationshipRequest=null;
 	}
 
 	@Override
@@ -457,6 +461,7 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 						isOwnProfile=AccountSessionManager.getInstance().isSelf(accountID, account);
 						bindHeaderView();
 						dataLoaded();
+						invalidateOptionsMenu();
 						if(!tabLayoutMediator.isAttached())
 							tabLayoutMediator.attach();
 						if(!isOwnProfile)
@@ -465,7 +470,8 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 							AccountSessionManager.getInstance().updateAccountInfo(accountID, account);
 						if(refreshing){
 							refreshing=false;
-							refreshLayout.setRefreshing(false);
+							if(refreshLayout!=null)
+								refreshLayout.setRefreshing(false);
 							if(timelineFragment.loaded)
 								timelineFragment.onRefresh();
 							if(featuredFragment.loaded)
@@ -474,6 +480,36 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 								savedFragment.onRefresh();
 						}
 						V.setVisibilityAnimated(fab, View.VISIBLE);
+					}
+
+					@Override
+					public void onError(ErrorResponse error){
+						if(loaded || refreshing){
+							dataLoading=false;
+							currentRequest=null;
+							refreshing=false;
+							if(refreshLayout!=null)
+								refreshLayout.setRefreshing(false);
+							if(!loaded){
+								super.onError(error);
+								return;
+							}
+							Activity activity=getActivity();
+							if(activity!=null){
+								new Snackbar.Builder(activity)
+										.setText(getErrorMessage(activity, error))
+										.setAction(R.string.retry, ()->{
+											if(getActivity()==null)
+												return;
+											if(refreshLayout!=null)
+												refreshLayout.setRefreshing(true);
+											onRefresh();
+										})
+										.show();
+							}
+						}else{
+							super.onError(error);
+						}
 					}
 				})
 				.exec(accountID);
@@ -486,7 +522,7 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		refreshing=true;
 
 		// MOSHIDON: save private note on refresh
-		if(!isOwnProfile){
+		if(!isOwnProfile && noteEdit!=null){
 			savePrivateNote(noteEdit.getText().toString());
 		}
 
@@ -885,17 +921,16 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		if(AccountSessionManager.getInstance().isSelf(accountID, account)){
 			actionButton.setVisibility(View.VISIBLE);
 			actionButton.setText(R.string.edit_profile);
-			TypedArray ta=actionButton.getContext().obtainStyledAttributes(R.style.Widget_Mastodon_M3_Button_Tonal, new int[]{android.R.attr.background});
-			actionButton.setBackground(ta.getDrawable(0));
-			ta.recycle();
-			ta=actionButton.getContext().obtainStyledAttributes(R.style.Widget_Mastodon_M3_Button_Tonal, new int[]{android.R.attr.textColor});
-			actionButton.setTextColor(ta.getColorStateList(0));
-			ta.recycle();
-		}else if(shouldShowActionButton(false, relationship!=null)){
-			actionButton.setVisibility(View.VISIBLE);
-			UiUtils.setRelationshipToActionButtonM3(relationship, actionButton);
-			actionProgress.setIndeterminateTintList(actionButton.getTextColors());
-			followsYouView.setVisibility(relationship.followedBy ? View.VISIBLE : View.GONE);
+			applyActionButtonStyle(R.style.Widget_Mastodon_M3_Button_Tonal);
+		}else if(shouldShowActionButton(false, relationshipLoadState)){
+			if(relationship!=null){
+				actionButton.setVisibility(View.VISIBLE);
+				UiUtils.setRelationshipToActionButtonM3(relationship, actionButton);
+				actionProgress.setIndeterminateTintList(actionButton.getTextColors());
+				followsYouView.setVisibility(relationship.followedBy ? View.VISIBLE : View.GONE);
+			}else{
+				bindRelationshipRetryActionButton();
+			}
 		}else{
 			actionButton.setVisibility(View.GONE);
 		}
@@ -955,7 +990,7 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 			editSaveMenuItem.setVisible(!isActionButtonInView());
 			return;
 		}
-		if(relationship==null && !isOwnProfile)
+		if(account==null)
 			return;
 		inflater.inflate(isOwnProfile ? R.menu.profile_own : R.menu.profile, menu);
 		menu.findItem(R.id.share).setTitle(R.string.share_user);
@@ -965,25 +1000,35 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		if(isOwnProfile)
 			return;
 
-		menu.findItem(R.id.mute).setTitle(getString(relationship.muting ? R.string.unmute_user : R.string.mute_user, account.getDisplayUsername()));
-		menu.findItem(R.id.remove_follower).setVisible(relationship.followedBy && UiUtils.supportsRemoveFollower(accountID));
-		menu.findItem(R.id.block).setTitle(makeRedString(getString(relationship.blocking ? R.string.unblock_user : R.string.block_user, account.getDisplayUsername())));
 		menu.findItem(R.id.report).setTitle(makeRedString(getString(R.string.report_user, account.getDisplayUsername())));
-		if(relationship.following)
-			menu.findItem(R.id.hide_boosts).setTitle(getString(relationship.showingReblogs ? R.string.hide_boosts_from_user : R.string.show_boosts_from_user));
-		else
+		if(relationship==null){
+			menu.findItem(R.id.mute).setVisible(false);
+			menu.findItem(R.id.remove_follower).setVisible(false);
+			menu.findItem(R.id.block).setVisible(false);
 			menu.findItem(R.id.hide_boosts).setVisible(false);
-		if(!account.isLocal())
-			menu.findItem(R.id.block_domain).setTitle(makeRedString(getString(relationship.domainBlocking ? R.string.unblock_domain : R.string.block_domain, account.getDomain())));
-		else
 			menu.findItem(R.id.block_domain).setVisible(false);
-		menu.findItem(R.id.add_to_list).setVisible(relationship.following);
+			menu.findItem(R.id.add_to_list).setVisible(false);
+			menu.findItem(R.id.notifications).setVisible(false);
+		}else{
+			menu.findItem(R.id.mute).setTitle(getString(relationship.muting ? R.string.unmute_user : R.string.mute_user, account.getDisplayUsername()));
+			menu.findItem(R.id.remove_follower).setVisible(relationship.followedBy && UiUtils.supportsRemoveFollower(accountID));
+			menu.findItem(R.id.block).setTitle(makeRedString(getString(relationship.blocking ? R.string.unblock_user : R.string.block_user, account.getDisplayUsername())));
+			if(relationship.following)
+				menu.findItem(R.id.hide_boosts).setTitle(getString(relationship.showingReblogs ? R.string.hide_boosts_from_user : R.string.show_boosts_from_user));
+			else
+				menu.findItem(R.id.hide_boosts).setVisible(false);
+			if(!account.isLocal())
+				menu.findItem(R.id.block_domain).setTitle(makeRedString(getString(relationship.domainBlocking ? R.string.unblock_domain : R.string.block_domain, account.getDomain())));
+			else
+				menu.findItem(R.id.block_domain).setVisible(false);
+			menu.findItem(R.id.add_to_list).setVisible(relationship.following);
 
-		if(relationship.following){
-			MenuItem notifications=menu.findItem(R.id.notifications);
-			notifications.setVisible(true);
-			notifications.setIcon(relationship.notifying ? R.drawable.ic_notifications_fill1_24px : R.drawable.ic_notifications_24px);
-			notifications.setTitle(getString(relationship.notifying ? R.string.disable_new_post_notifications : R.string.enable_new_post_notifications, account.getDisplayUsername()));
+			if(relationship.following){
+				MenuItem notifications=menu.findItem(R.id.notifications);
+				notifications.setVisible(true);
+				notifications.setIcon(relationship.notifying ? R.drawable.ic_notifications_fill1_24px : R.drawable.ic_notifications_24px);
+				notifications.setTitle(getString(relationship.notifying ? R.string.disable_new_post_notifications : R.string.enable_new_post_notifications, account.getDisplayUsername()));
+			}
 		}
 
 		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.P && !UiUtils.isEMUI() && !UiUtils.isMagic()){
@@ -997,11 +1042,14 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		if(id==R.id.share){
 			UiUtils.openSystemShareSheet(getActivity(), account);
 		}else if(id==R.id.mute){
-			confirmToggleMuted();
+			if(relationship!=null)
+				confirmToggleMuted();
 		}else if(id==R.id.remove_follower){
-			confirmRemoveFollower();
+			if(relationship!=null)
+				confirmRemoveFollower();
 		}else if(id==R.id.block){
-			confirmToggleBlocked();
+			if(relationship!=null)
+				confirmToggleBlocked();
 		}else if(id==R.id.report){
 			Bundle args=new Bundle();
 			args.putString("account", accountID);
@@ -1013,25 +1061,29 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		}else if(id==R.id.open_with_account){
 			UiUtils.pickOpenProfileInAccount(getActivity(), accountID, account);
 		}else if(id==R.id.block_domain){
-			UiUtils.confirmToggleBlockDomain(getActivity(), accountID, account, relationship.domainBlocking, ()->{
-				relationship.domainBlocking=!relationship.domainBlocking;
-				updateRelationship();
-			}, this::updateRelationship);
+			if(relationship!=null){
+				UiUtils.confirmToggleBlockDomain(getActivity(), accountID, account, relationship.domainBlocking, ()->{
+					relationship.domainBlocking=!relationship.domainBlocking;
+					updateRelationship();
+				}, this::updateRelationship);
+			}
 		}else if(id==R.id.hide_boosts){
-			new SetAccountFollowed(account.id, true, !relationship.showingReblogs, relationship.notifying)
-					.setCallback(new Callback<>(){
-						@Override
-						public void onSuccess(Relationship result){
-							updateRelationship(result);
-						}
+			if(relationship!=null){
+				new SetAccountFollowed(account.id, true, !relationship.showingReblogs, relationship.notifying)
+						.setCallback(new Callback<>(){
+							@Override
+							public void onSuccess(Relationship result){
+								updateRelationship(result);
+							}
 
-						@Override
-						public void onError(ErrorResponse error){
-							error.showToast(getActivity());
-						}
-					})
-					.wrapProgress(getActivity(), R.string.loading, false)
-					.exec(accountID);
+							@Override
+							public void onError(ErrorResponse error){
+								error.showToast(getActivity());
+							}
+						})
+						.wrapProgress(getActivity(), R.string.loading, false)
+						.exec(accountID);
+			}
 		}else if(id==R.id.save){
 			if(isInEditMode)
 				saveAndExitEditMode();
@@ -1060,23 +1112,25 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 			args.putParcelable("targetAccount", Parcels.wrap(account));
 			Nav.go(getActivity(), AddAccountToListsFragment.class, args);
 		}else if(id==R.id.notifications){
-			new SetAccountFollowed(account.id, true, relationship.showingReblogs, !relationship.notifying)
-					.setCallback(new Callback<>(){
-						@Override
-						public void onSuccess(Relationship result){
-							updateRelationship(result);
-							new Snackbar.Builder(getActivity())
-									.setText(result.notifying ? R.string.new_post_notifications_enabled : R.string.new_post_notifications_disabled)
-									.show();
-						}
+			if(relationship!=null){
+				new SetAccountFollowed(account.id, true, relationship.showingReblogs, !relationship.notifying)
+						.setCallback(new Callback<>(){
+							@Override
+							public void onSuccess(Relationship result){
+								updateRelationship(result);
+								new Snackbar.Builder(getActivity())
+										.setText(result.notifying ? R.string.new_post_notifications_enabled : R.string.new_post_notifications_disabled)
+										.show();
+							}
 
-						@Override
-						public void onError(ErrorResponse error){
-							error.showToast(getActivity());
-						}
-					})
-					.wrapProgress(getActivity(), R.string.loading, false)
-					.exec(accountID);
+							@Override
+							public void onError(ErrorResponse error){
+								error.showToast(getActivity());
+							}
+						})
+						.wrapProgress(getActivity(), R.string.loading, false)
+						.exec(accountID);
+			}
 		}else if(id==R.id.copy_link){
 			getActivity().getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(null, account.url));
 			UiUtils.maybeShowTextCopiedToast(getActivity());
@@ -1085,22 +1139,47 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 	}
 
 	private void loadRelationship(){
+		if(account==null || relationshipRequest!=null)
+			return;
+		if(relationship==null && relationshipLoadState!=RelationshipLoadState.FAILED)
+			relationshipLoadState=RelationshipLoadState.LOADING;
 		MastodonAPIRequest<List<Relationship>> relReq=new GetAccountRelationships(Collections.singletonList(account.id));
+		relationshipRequest=relReq;
 		relReq.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(List<Relationship> result){
 						relationshipRequests.remove(relReq);
+						if(relationshipRequest==relReq)
+							relationshipRequest=null;
 						if(getActivity()==null)
 							return;
+						setActionProgressVisible(false);
 						if(!result.isEmpty()){
 							relationship=result.get(0);
+							relationshipLoadState=RelationshipLoadState.LOADED;
 							updateRelationship();
+						}else if(relationship==null){
+							relationshipLoadState=RelationshipLoadState.FAILED;
+							bindRelationshipRetryActionButton();
 						}
 					}
 
 					@Override
 					public void onError(ErrorResponse error){
 						relationshipRequests.remove(relReq);
+						if(relationshipRequest==relReq)
+							relationshipRequest=null;
+						if(relationship==null)
+							relationshipLoadState=RelationshipLoadState.FAILED;
+						Activity activity=getActivity();
+						if(activity==null)
+							return;
+						setActionProgressVisible(false);
+						if(relationship==null)
+							bindRelationshipRetryActionButton();
+						new Snackbar.Builder(activity)
+								.setText(getErrorMessage(activity, error))
+								.show();
 					}
 				})
 				.exec(accountID);
@@ -1130,8 +1209,48 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		relationshipRequests.add(followersReq);
 	}
 
+	enum RelationshipLoadState{
+		LOADING,
+		LOADED,
+		FAILED
+	}
+
 	static boolean shouldShowActionButton(boolean isOwnProfile, boolean hasRelationship){
-		return isOwnProfile || hasRelationship;
+		return shouldShowActionButton(isOwnProfile, hasRelationship ? RelationshipLoadState.LOADED : RelationshipLoadState.LOADING);
+	}
+
+	static boolean shouldShowActionButton(boolean isOwnProfile, RelationshipLoadState relationshipLoadState){
+		return isOwnProfile || relationshipLoadState==RelationshipLoadState.LOADED || relationshipLoadState==RelationshipLoadState.FAILED;
+	}
+
+	private void applyActionButtonStyle(int styleRes){
+		TypedArray ta=actionButton.getContext().obtainStyledAttributes(styleRes, new int[]{android.R.attr.background});
+		actionButton.setBackground(ta.getDrawable(0));
+		ta.recycle();
+		ta=actionButton.getContext().obtainStyledAttributes(styleRes, new int[]{android.R.attr.textColor});
+		actionButton.setTextColor(ta.getColorStateList(0));
+		ta.recycle();
+	}
+
+	private void bindRelationshipRetryActionButton(){
+		if(actionButton==null)
+			return;
+		actionButton.setVisibility(View.VISIBLE);
+		actionButton.setEnabled(true);
+		actionButton.setText(R.string.retry);
+		applyActionButtonStyle(R.style.Widget_Mastodon_M3_Button_Tonal);
+		if(actionProgress!=null)
+			actionProgress.setIndeterminateTintList(actionButton.getTextColors());
+	}
+
+	private String getErrorMessage(Activity activity, ErrorResponse error){
+		if(error instanceof MastodonErrorResponse mer){
+			if(mer.messageResource>0)
+				return activity.getString(mer.messageResource, mer.error);
+			if(!TextUtils.isEmpty(mer.error))
+				return mer.error;
+		}
+		return activity.getString(R.string.error);
 	}
 
 	private void updateRelationship(){
@@ -1264,6 +1383,11 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 				loadAccountInfoAndEnterEditMode();
 			else
 				saveAndExitEditMode();
+		}else if(relationship==null){
+			if(relationshipLoadState==RelationshipLoadState.FAILED && relationshipRequest==null){
+				setActionProgressVisible(true);
+				loadRelationship();
+			}
 		}else{
 			UiUtils.performAccountAction(getActivity(), account, accountID, relationship, actionButton, this::setActionProgressVisible, this::updateRelationship);
 		}
@@ -1276,6 +1400,8 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 	}
 
 	private void setActionProgressVisible(boolean visible){
+		if(actionButton==null || actionProgress==null)
+			return;
 		actionButton.setTextVisible(!visible);
 		actionProgress.setVisibility(visible ? View.VISIBLE : View.GONE);
 		if(visible)
@@ -1511,6 +1637,8 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 
 	private void updateRelationship(Relationship r){
 		relationship=r;
+		if(r!=null)
+			relationshipLoadState=RelationshipLoadState.LOADED;
 		updateRelationship();
 	}
 
