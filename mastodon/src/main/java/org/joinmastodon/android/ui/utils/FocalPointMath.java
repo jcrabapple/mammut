@@ -17,8 +17,26 @@ import java.util.Locale;
  */
 public final class FocalPointMath{
 	public static final float DEFAULT_PREVIEW_ASPECT=16f/9f;
+	public static final float KEYBOARD_STEP=0.10f;
+	public static final float KEYBOARD_FINE_STEP=0.05f;
+	public static final float PICKER_HEIGHT_FRACTION=0.45f;
+	public static final int PICKER_MIN_HEIGHT_DP=160;
+	public static final int PICKER_MAX_HEIGHT_DP=320;
+	private static final float REGION_THRESHOLD=1f/3f;
 	private static final float CENTER_EPSILON=1e-4f;
 	private static final String LEGACY_UNSET_SENTINEL="-1,-1";
+
+	public enum Region{
+		TOP_LEFT,
+		TOP_CENTER,
+		TOP_RIGHT,
+		CENTER_LEFT,
+		CENTER,
+		CENTER_RIGHT,
+		BOTTOM_LEFT,
+		BOTTOM_CENTER,
+		BOTTOM_RIGHT
+	}
 
 	private FocalPointMath(){}
 
@@ -213,5 +231,66 @@ public final class FocalPointMath{
 	public static PointF parseDraftFocusPoint(@Nullable String raw){
 		float[] coords=parseDraftFocus(raw);
 		return coords!=null ? new PointF(coords[0], coords[1]) : null;
+	}
+
+	/**
+	 * Nudges a Mastodon focal coordinate by {@code delta}, clamping to {@code [-1.0, 1.0]}
+	 * and normalizing near-zero values to {@code 0f}.
+	 */
+	public static float nudgeCoordinate(float current, float delta){
+		float base=Float.isFinite(current) ? clamp(current, -1f, 1f) : 0f;
+		float step=Float.isFinite(delta) ? delta : 0f;
+		return normalizeZero(clamp(base+step, -1f, 1f));
+	}
+
+	/**
+	 * Computes the maximum height in pixels for {@code FocalPointPickerView} as a fraction
+	 * of the current display height, clamped between {@code minHeightPx} and {@code maxHeightPx}.
+	 */
+	public static int computePickerMaxHeightPx(int displayHeightPx, int minHeightPx, int maxHeightPx){
+		int lower=Math.min(minHeightPx, maxHeightPx);
+		int upper=Math.max(minHeightPx, maxHeightPx);
+		if(displayHeightPx<=0)
+			return upper;
+		int target=Math.round(displayHeightPx*PICKER_HEIGHT_FRACTION);
+		return Math.max(lower, Math.min(upper, target));
+	}
+
+	/**
+	 * Converts Mastodon focus X ({@code [-1, 1]}, left-to-right) to an integer percentage {@code [0, 100]}.
+	 */
+	public static int toHorizontalPercent(float focusX){
+		return Math.round(toNormalizedX(focusX)*100f);
+	}
+
+	/**
+	 * Converts Mastodon focus Y ({@code [-1, 1]}, bottom-to-top) to an integer top-to-bottom percentage {@code [0, 100]}.
+	 */
+	public static int toVerticalPercent(float focusY){
+		return Math.round(toNormalizedY(focusY)*100f);
+	}
+
+	/**
+	 * Classifies a Mastodon focal point {@code (focusX, focusY)} into one of 9 readable regions.
+	 */
+	public static Region classifyRegion(float focusX, float focusY){
+		float x=Float.isFinite(focusX) ? clamp(focusX, -1f, 1f) : 0f;
+		float y=Float.isFinite(focusY) ? clamp(focusY, -1f, 1f) : 0f;
+
+		int col=x<-REGION_THRESHOLD ? 0 : (x>REGION_THRESHOLD ? 2 : 1);
+		// Remember Mastodon Y: +1 is top, -1 is bottom
+		int row=y>REGION_THRESHOLD ? 0 : (y<-REGION_THRESHOLD ? 2 : 1);
+
+		return switch(row*3+col){
+			case 0 -> Region.TOP_LEFT;
+			case 1 -> Region.TOP_CENTER;
+			case 2 -> Region.TOP_RIGHT;
+			case 3 -> Region.CENTER_LEFT;
+			case 5 -> Region.CENTER_RIGHT;
+			case 6 -> Region.BOTTOM_LEFT;
+			case 7 -> Region.BOTTOM_CENTER;
+			case 8 -> Region.BOTTOM_RIGHT;
+			default -> Region.CENTER;
+		};
 	}
 }

@@ -173,4 +173,79 @@ public class FocalPointMathTest{
 		assertEquals(1f, clamped[0], EPS);
 		assertEquals(-1f, clamped[1], EPS);
 	}
+
+	@Test
+	public void nudgeCoordinateStepsAndClampsAtBounds(){
+		assertEquals(0.10f, FocalPointMath.nudgeCoordinate(0f, FocalPointMath.KEYBOARD_STEP), EPS);
+		assertEquals(-0.10f, FocalPointMath.nudgeCoordinate(0f, -FocalPointMath.KEYBOARD_STEP), EPS);
+		assertEquals(0.05f, FocalPointMath.nudgeCoordinate(0f, FocalPointMath.KEYBOARD_FINE_STEP), EPS);
+		assertEquals(-0.05f, FocalPointMath.nudgeCoordinate(0f, -FocalPointMath.KEYBOARD_FINE_STEP), EPS);
+
+		// Clamping at [-1, 1]
+		assertEquals(1f, FocalPointMath.nudgeCoordinate(0.95f, FocalPointMath.KEYBOARD_STEP), EPS);
+		assertEquals(-1f, FocalPointMath.nudgeCoordinate(-0.95f, -FocalPointMath.KEYBOARD_STEP), EPS);
+		assertEquals(1f, FocalPointMath.nudgeCoordinate(1f, FocalPointMath.KEYBOARD_STEP), EPS);
+		assertEquals(-1f, FocalPointMath.nudgeCoordinate(-1f, -FocalPointMath.KEYBOARD_STEP), EPS);
+
+		// Returning to zero normalizes floating point drift
+		float moved=FocalPointMath.nudgeCoordinate(0f, FocalPointMath.KEYBOARD_STEP);
+		moved=FocalPointMath.nudgeCoordinate(moved, FocalPointMath.KEYBOARD_STEP);
+		moved=FocalPointMath.nudgeCoordinate(moved, FocalPointMath.KEYBOARD_STEP);
+		moved=FocalPointMath.nudgeCoordinate(moved, -FocalPointMath.KEYBOARD_STEP);
+		moved=FocalPointMath.nudgeCoordinate(moved, -FocalPointMath.KEYBOARD_STEP);
+		moved=FocalPointMath.nudgeCoordinate(moved, -FocalPointMath.KEYBOARD_STEP);
+		assertEquals(0f, moved, 0f);
+
+		// Non-finite inputs handled safely
+		assertEquals(0.10f, FocalPointMath.nudgeCoordinate(Float.NaN, FocalPointMath.KEYBOARD_STEP), EPS);
+		assertEquals(0.5f, FocalPointMath.nudgeCoordinate(0.5f, Float.NaN), EPS);
+	}
+
+	@Test
+	public void computePickerMaxHeightPxClampsToViewportBounds(){
+		// 360dp landscape viewport at 1x density -> 45% = 162px (within [160, 320])
+		assertEquals(162, FocalPointMath.computePickerMaxHeightPx(360, 160, 320));
+		// 420dp split-screen viewport -> 45% = 189px
+		assertEquals(189, FocalPointMath.computePickerMaxHeightPx(420, 160, 320));
+		// 800dp portrait viewport -> 45% = 360px -> capped at 320px
+		assertEquals(320, FocalPointMath.computePickerMaxHeightPx(800, 160, 320));
+		// 300dp ultra-compact viewport -> 45% = 135px -> floored at 160px
+		assertEquals(160, FocalPointMath.computePickerMaxHeightPx(300, 160, 320));
+		// Invalid display height falls back to max
+		assertEquals(320, FocalPointMath.computePickerMaxHeightPx(0, 160, 320));
+	}
+
+	@Test
+	public void percentageHelpersMapMastodonCoordinatesToZeroThroughHundred(){
+		assertEquals(0, FocalPointMath.toHorizontalPercent(-1f));
+		assertEquals(50, FocalPointMath.toHorizontalPercent(0f));
+		assertEquals(100, FocalPointMath.toHorizontalPercent(1f));
+		assertEquals(50, FocalPointMath.toHorizontalPercent(Float.NaN));
+
+		// Vertical: +1 is top (0%), 0 is center (50%), -1 is bottom (100%)
+		assertEquals(0, FocalPointMath.toVerticalPercent(1f));
+		assertEquals(50, FocalPointMath.toVerticalPercent(0f));
+		assertEquals(100, FocalPointMath.toVerticalPercent(-1f));
+		assertEquals(50, FocalPointMath.toVerticalPercent(Float.POSITIVE_INFINITY));
+	}
+
+	@Test
+	public void classifyRegionCoversAllNineRegionsAndEdgeCases(){
+		assertEquals(FocalPointMath.Region.TOP_LEFT, FocalPointMath.classifyRegion(-0.8f, 0.8f));
+		assertEquals(FocalPointMath.Region.TOP_CENTER, FocalPointMath.classifyRegion(0f, 0.8f));
+		assertEquals(FocalPointMath.Region.TOP_RIGHT, FocalPointMath.classifyRegion(0.8f, 0.8f));
+
+		assertEquals(FocalPointMath.Region.CENTER_LEFT, FocalPointMath.classifyRegion(-0.8f, 0f));
+		assertEquals(FocalPointMath.Region.CENTER, FocalPointMath.classifyRegion(0f, 0f));
+		assertEquals(FocalPointMath.Region.CENTER_RIGHT, FocalPointMath.classifyRegion(0.8f, 0f));
+
+		assertEquals(FocalPointMath.Region.BOTTOM_LEFT, FocalPointMath.classifyRegion(-0.8f, -0.8f));
+		assertEquals(FocalPointMath.Region.BOTTOM_CENTER, FocalPointMath.classifyRegion(0f, -0.8f));
+		assertEquals(FocalPointMath.Region.BOTTOM_RIGHT, FocalPointMath.classifyRegion(0.8f, -0.8f));
+
+		// Boundary values within center third remain CENTER
+		assertEquals(FocalPointMath.Region.CENTER, FocalPointMath.classifyRegion(0.3f, -0.3f));
+		// Non-finite falls back to CENTER
+		assertEquals(FocalPointMath.Region.CENTER, FocalPointMath.classifyRegion(Float.NaN, Float.NaN));
+	}
 }
