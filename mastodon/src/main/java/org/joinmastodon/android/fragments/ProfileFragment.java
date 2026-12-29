@@ -457,6 +457,14 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 				.setCallback(new SimpleCallback<>(this){
 					@Override
 					public void onSuccess(Account result){
+						if(isInEditMode){
+							dataLoading=false;
+							currentRequest=null;
+							refreshing=false;
+							if(refreshLayout!=null)
+								refreshLayout.setRefreshing(false);
+							return;
+						}
 						account=result;
 						isOwnProfile=AccountSessionManager.getInstance().isSelf(accountID, account);
 						bindHeaderView();
@@ -495,11 +503,11 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 								return;
 							}
 							Activity activity=getActivity();
-							if(activity!=null){
+							if(activity!=null && isAdded() && !isHidden()){
 								new Snackbar.Builder(activity)
 										.setText(getErrorMessage(activity, error))
 										.setAction(R.string.retry, ()->{
-											if(getActivity()==null)
+											if(getActivity()==null || !isAdded() || isHidden() || isInEditMode)
 												return;
 											if(refreshLayout!=null)
 												refreshLayout.setRefreshing(true);
@@ -1139,10 +1147,16 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 	}
 
 	private void loadRelationship(){
+		loadRelationship(relationship==null && relationshipLoadState==RelationshipLoadState.FAILED);
+	}
+
+	private void loadRelationship(boolean showButtonProgress){
 		if(account==null || relationshipRequest!=null)
 			return;
 		if(relationship==null && relationshipLoadState!=RelationshipLoadState.FAILED)
 			relationshipLoadState=RelationshipLoadState.LOADING;
+		if(showButtonProgress)
+			setActionProgressVisible(true);
 		MastodonAPIRequest<List<Relationship>> relReq=new GetAccountRelationships(Collections.singletonList(account.id));
 		relationshipRequest=relReq;
 		relReq.setCallback(new Callback<>(){
@@ -1153,8 +1167,9 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 							relationshipRequest=null;
 						if(getActivity()==null)
 							return;
-						setActionProgressVisible(false);
-						if(!result.isEmpty()){
+						if(showButtonProgress)
+							setActionProgressVisible(false);
+						if(result!=null && !result.isEmpty()){
 							relationship=result.get(0);
 							relationshipLoadState=RelationshipLoadState.LOADED;
 							updateRelationship();
@@ -1174,12 +1189,15 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 						Activity activity=getActivity();
 						if(activity==null)
 							return;
-						setActionProgressVisible(false);
+						if(showButtonProgress)
+							setActionProgressVisible(false);
 						if(relationship==null)
 							bindRelationshipRetryActionButton();
-						new Snackbar.Builder(activity)
-								.setText(getErrorMessage(activity, error))
-								.show();
+						if(isAdded() && !isHidden()){
+							new Snackbar.Builder(activity)
+									.setText(getErrorMessage(activity, error))
+									.show();
+						}
 					}
 				})
 				.exec(accountID);
@@ -1385,8 +1403,7 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 				saveAndExitEditMode();
 		}else if(relationship==null){
 			if(relationshipLoadState==RelationshipLoadState.FAILED && relationshipRequest==null){
-				setActionProgressVisible(true);
-				loadRelationship();
+				loadRelationship(true);
 			}
 		}else{
 			UiUtils.performAccountAction(getActivity(), account, accountID, relationship, actionButton, this::setActionProgressVisible, this::updateRelationship);
@@ -1508,6 +1525,16 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		bioEdit.setText(account.source.note);
 
 		aboutFragment.enterEditMode(account.source.fields);
+		if(refreshing){
+			if(currentRequest!=null){
+				currentRequest.cancel();
+				currentRequest=null;
+			}
+			dataLoading=false;
+			refreshing=false;
+			if(refreshLayout!=null)
+				refreshLayout.setRefreshing(false);
+		}
 		refreshLayout.setEnabled(false);
 		editDirty=false;
 		V.setVisibilityAnimated(fab, View.GONE);
