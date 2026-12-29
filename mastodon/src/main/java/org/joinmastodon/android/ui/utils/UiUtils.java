@@ -176,6 +176,8 @@ public class UiUtils{
 	private static Handler mainHandler=new Handler(Looper.getMainLooper());
 	private static final String DATE_PATTERN_SHORT_WITH_YEAR="d MMM uuuu", DATE_PATTERN_SHORT="d MMM";
 	private static DateTimeFormatter dateFormatterShortWithYear, dateFormatterShort;
+	private static DateTimeFormatter scheduleFormatter12, scheduleFormatter24;
+	private static DateTimeFormatter scheduleFormatterWithYear12, scheduleFormatterWithYear24;
 	private static final DateTimeFormatter TIME_FORMATTER=DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT);
 	public static final DateTimeFormatter DATE_TIME_FORMATTER=DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.SHORT);
 
@@ -306,12 +308,84 @@ public class UiUtils{
 		return context.getString(R.string.date_at_time, formattedDate, formattedTime);
 	}
 
+	/**
+	 * Pure-Java locale- and clock-aware scheduled timestamp formatter, extracted
+	 * into a static helper so JVM unit tests can exercise it without triggering
+	 * {@link UiUtils} static initialization.
+	 */
+	public static final class ScheduleDateFormatter{
+		public static final String SKELETON_12H="EEEMMMdhm";
+		public static final String SKELETON_24H="EEEMMMdHm";
+		public static final String SKELETON_WITH_YEAR_12H="yEEEMMMdhm";
+		public static final String SKELETON_WITH_YEAR_24H="yEEEMMMdHm";
+
+		@FunctionalInterface
+		public interface PatternResolver{
+			String resolve(Locale locale, String skeleton);
+		}
+
+		private ScheduleDateFormatter(){}
+
+		public static String skeletonFor(boolean includeYear, boolean is24Hour){
+			if(includeYear)
+				return is24Hour ? SKELETON_WITH_YEAR_24H : SKELETON_WITH_YEAR_12H;
+			return is24Hour ? SKELETON_24H : SKELETON_12H;
+		}
+
+		public static String fallbackPatternFor(boolean includeYear, boolean is24Hour){
+			if(includeYear)
+				return is24Hour ? "EEE, MMM d, uuuu, HH:mm" : "EEE, MMM d, uuuu, h:mm a";
+			return is24Hour ? "EEE, MMM d, HH:mm" : "EEE, MMM d, h:mm a";
+		}
+
+		public static DateTimeFormatter buildFormatter(Locale locale, boolean includeYear, boolean is24Hour, PatternResolver resolver){
+			Locale effectiveLocale=locale!=null ? locale : Locale.getDefault();
+			String skeleton=skeletonFor(includeYear, is24Hour);
+			String pattern=resolver!=null ? resolver.resolve(effectiveLocale, skeleton) : null;
+			if(pattern==null || pattern.trim().isEmpty())
+				pattern=fallbackPatternFor(includeYear, is24Hour);
+			try{
+				return DateTimeFormatter.ofPattern(pattern, effectiveLocale);
+			}catch(IllegalArgumentException e){
+				return DateTimeFormatter.ofPattern(fallbackPatternFor(includeYear, is24Hour), effectiveLocale);
+			}
+		}
+
+		public static String format(ZonedDateTime dt, int currentYear, Locale locale, boolean is24Hour, PatternResolver resolver){
+			boolean includeYear=dt.getYear()!=currentYear;
+			return buildFormatter(locale, includeYear, is24Hour, resolver).format(dt);
+		}
+
+		public static String format(ZonedDateTime dt, int currentYear, Locale locale, boolean is24Hour){
+			return format(dt, currentYear, locale, is24Hour, null);
+		}
+	}
+
 	public static void updateLocalizedDateFormatters(Context context) {
 		Locale locale=context.getResources().getConfiguration().locale;
+		if(locale==null)
+			locale=Locale.getDefault();
 		var localizedPatternWithYear=DateFormat.getBestDateTimePattern(locale, DATE_PATTERN_SHORT_WITH_YEAR);
 		dateFormatterShortWithYear=DateTimeFormatter.ofPattern(localizedPatternWithYear, locale);
 		var localizedPattern=DateFormat.getBestDateTimePattern(locale, DATE_PATTERN_SHORT);
 		dateFormatterShort=DateTimeFormatter.ofPattern(localizedPattern, locale);
+		scheduleFormatter12=ScheduleDateFormatter.buildFormatter(locale, false, false, DateFormat::getBestDateTimePattern);
+		scheduleFormatter24=ScheduleDateFormatter.buildFormatter(locale, false, true, DateFormat::getBestDateTimePattern);
+		scheduleFormatterWithYear12=ScheduleDateFormatter.buildFormatter(locale, true, false, DateFormat::getBestDateTimePattern);
+		scheduleFormatterWithYear24=ScheduleDateFormatter.buildFormatter(locale, true, true, DateFormat::getBestDateTimePattern);
+	}
+
+	public static String formatScheduledDateTime(Context context, Instant instant){
+		Context ctx=context!=null ? context : MastodonApp.context;
+		if(scheduleFormatter12==null || scheduleFormatter24==null || scheduleFormatterWithYear12==null || scheduleFormatterWithYear24==null)
+			updateLocalizedDateFormatters(ctx);
+		ZonedDateTime dt=instant.atZone(ZoneId.systemDefault());
+		boolean includeYear=dt.getYear()!=ZonedDateTime.now().getYear();
+		boolean is24Hour=DateFormat.is24HourFormat(ctx);
+		DateTimeFormatter formatter=includeYear
+				? (is24Hour ? scheduleFormatterWithYear24 : scheduleFormatterWithYear12)
+				: (is24Hour ? scheduleFormatter24 : scheduleFormatter12);
+		return formatter.format(dt);
 	}
 
 	private static String formatDateShort(ZonedDateTime dt){

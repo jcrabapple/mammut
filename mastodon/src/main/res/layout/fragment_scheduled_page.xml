@@ -1,31 +1,72 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<me.grishka.appkit.views.RecursiveSwipeRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
+	android:id="@+id/refresh_layout"
 	android:layout_width="match_parent"
 	android:layout_height="match_parent">
 
-	<me.grishka.appkit.views.UsableRecyclerView
-		android:id="@+id/list"
+	<FrameLayout
+		android:id="@+id/content_wrap"
 		android:layout_width="match_parent"
-		android:layout_height="match_parent"
-		android:scrollbars="vertical"
-		android:clipToPadding="false"/>
+		android:layout_height="match_parent">
 
-	<LinearLayout
-		android:id="@+id/empty"
-		android:layout_width="match_parent"
-		android:layout_height="match_parent"
-		android:orientation="vertical"
-		android:gravity="center"
-		android:visibility="gone">
+		<me.grishka.appkit.views.UsableRecyclerView
+			android:id="@+id/list"
+			android:layout_width="match_parent"
+			android:layout_height="match_parent"
+			android:scrollbars="vertical"
+			android:clipToPadding="false"
+			android:visibility="gone"/>
 
-		<TextView
+		<ProgressBar
+			android:id="@+id/progress"
 			android:layout_width="wrap_content"
 			android:layout_height="wrap_content"
-			android:layout_margin="32dp"
+			android:layout_gravity="center"/>
+
+		<LinearLayout
+			android:id="@+id/empty"
+			android:layout_width="match_parent"
+			android:layout_height="match_parent"
+			android:orientation="vertical"
 			android:gravity="center"
-			style="@style/empty_text"
-			android:text="@string/draft_scheduled_empty"/>
+			android:visibility="gone">
 
-	</LinearLayout>
+			<TextView
+				android:layout_width="wrap_content"
+				android:layout_height="wrap_content"
+				android:layout_margin="32dp"
+				android:gravity="center"
+				style="@style/empty_text"
+				android:text="@string/draft_scheduled_empty"/>
 
-</FrameLayout>
+		</LinearLayout>
+
+		<LinearLayout
+			android:id="@+id/error"
+			android:layout_width="match_parent"
+			android:layout_height="match_parent"
+			android:orientation="vertical"
+			android:gravity="center"
+			android:padding="32dp"
+			android:visibility="gone">
+
+			<TextView
+				android:id="@+id/error_text"
+				android:layout_width="wrap_content"
+				android:layout_height="wrap_content"
+				android:gravity="center"
+				style="@style/empty_text"
+				android:text="@string/scheduled_load_error"/>
+
+			<Button
+				android:id="@+id/error_retry"
+				android:layout_width="wrap_content"
+				android:layout_height="wrap_content"
+				android:layout_marginTop="16dp"
+				style="@style/Widget.Mastodon.M3.Button.Tonal"
+				android:text="@string/retry"/>
+
+		</LinearLayout>
+
+	</FrameLayout>
+</me.grishka.appkit.views.RecursiveSwipeRefreshLayout>

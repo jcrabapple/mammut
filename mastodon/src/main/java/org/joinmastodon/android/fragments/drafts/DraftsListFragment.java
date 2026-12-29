@@ -8,8 +8,10 @@ import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.PopupMenu;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import org.joinmastodon.android.MastodonApp;
@@ -34,9 +36,6 @@ import org.joinmastodon.android.ui.tabs.TabLayout;
 import org.joinmastodon.android.ui.utils.UiUtils;
 
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -48,9 +47,11 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.squareup.otto.Subscribe;
 
 import me.grishka.appkit.Nav;
+import me.grishka.appkit.api.APIRequest;
 import me.grishka.appkit.api.Callback;
 import me.grishka.appkit.api.ErrorResponse;
 import me.grishka.appkit.utils.V;
+import me.grishka.appkit.views.RecursiveSwipeRefreshLayout;
 import me.grishka.appkit.views.UsableRecyclerView;
 
 /**
@@ -166,7 +167,7 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 		// reload never fires on a tab switch. Refresh it as it appears, or
 		// a schedule created (or cancelled) while the Drafts tab was up
 		// would stay stale until the whole screen left and returned.
-		if(target==scheduledPage && ScheduledRefresh.shouldReloadOnShow(scheduledPage.loaded))
+		if(target==scheduledPage && ScheduledRefresh.shouldReloadOnShow(scheduledPage.isLoaded()))
 			scheduledPage.reload();
 	}
 
@@ -183,6 +184,127 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 
 		public static boolean shouldReloadOnCreateEvent(boolean pageHidden, boolean pageLoaded){
 			return pageHidden && pageLoaded;
+		}
+	}
+
+	/**
+	 * Pure-Java state machine for {@link ScheduledPageFragment}: tracks mutually
+	 * exclusive page-level UI states ({@link UiState}) and pagination footer
+	 * states ({@link PaginationState}) so initial loads, refresh errors, and
+	 * pagination errors are handled deterministically and unit-tested on the JVM.
+	 */
+	public static final class ScheduledStateMachine{
+		public enum UiState{
+			INITIAL_LOADING,
+			CONTENT,
+			EMPTY,
+			INITIAL_ERROR
+		}
+
+		public enum PaginationState{
+			IDLE,
+			LOADING_MORE,
+			ERROR
+		}
+
+		private UiState uiState=UiState.INITIAL_LOADING;
+		private PaginationState paginationState=PaginationState.IDLE;
+		private boolean loaded;
+		private boolean refreshing;
+		private String nextMaxID;
+
+		public UiState getUiState(){
+			return uiState;
+		}
+
+		public PaginationState getPaginationState(){
+			return paginationState;
+		}
+
+		public boolean isLoaded(){
+			return loaded;
+		}
+
+		public boolean isRefreshing(){
+			return refreshing;
+		}
+
+		public String getNextMaxID(){
+			return nextMaxID;
+		}
+
+		public boolean hasFooter(){
+			return uiState==UiState.CONTENT && (paginationState==PaginationState.LOADING_MORE || paginationState==PaginationState.ERROR);
+		}
+
+		public void onStartPageOne(boolean hasExistingItems){
+			refreshing=true;
+			paginationState=PaginationState.IDLE;
+			if(!hasExistingItems)
+				uiState=UiState.INITIAL_LOADING;
+		}
+
+		public void onPageOneSuccess(boolean resultEmpty, String newNextMaxID){
+			loaded=true;
+			refreshing=false;
+			nextMaxID=newNextMaxID;
+			paginationState=PaginationState.IDLE;
+			uiState=resultEmpty ? UiState.EMPTY : UiState.CONTENT;
+		}
+
+		public void onPageOneError(boolean hasExistingItems){
+			refreshing=false;
+			paginationState=PaginationState.IDLE;
+			uiState=hasExistingItems ? UiState.CONTENT : UiState.INITIAL_ERROR;
+		}
+
+		public boolean canAutoLoadMore(int lastVisiblePosition, int itemCount){
+			return uiState==UiState.CONTENT
+					&& !refreshing
+					&& paginationState==PaginationState.IDLE
+					&& nextMaxID!=null
+					&& itemCount>0
+					&& lastVisiblePosition>=itemCount-1;
+		}
+
+		public boolean canStartLoadMore(){
+			return uiState==UiState.CONTENT
+					&& !refreshing
+					&& paginationState!=PaginationState.LOADING_MORE
+					&& nextMaxID!=null;
+		}
+
+		public void onStartLoadMore(){
+			paginationState=PaginationState.LOADING_MORE;
+		}
+
+		public void onLoadMoreSuccess(String newNextMaxID){
+			onLoadMoreSuccess(false, newNextMaxID);
+		}
+
+		public void onLoadMoreSuccess(boolean isEmpty, String newNextMaxID){
+			paginationState=PaginationState.IDLE;
+			if(isEmpty){
+				uiState=UiState.EMPTY;
+				nextMaxID=null;
+				return;
+			}
+			nextMaxID=newNextMaxID;
+			uiState=UiState.CONTENT;
+		}
+
+		public void onLoadMoreError(){
+			if(uiState!=UiState.CONTENT)
+				return;
+			paginationState=PaginationState.ERROR;
+		}
+
+		public void onItemRemoved(boolean isNowEmpty){
+			if(isNowEmpty){
+				uiState=UiState.EMPTY;
+				paginationState=PaginationState.IDLE;
+				nextMaxID=null;
+			}
 		}
 	}
 
@@ -380,16 +502,23 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 	public static class ScheduledPageFragment extends Fragment{
 		private static final int PAGE_SIZE=20;
 		private static final int PREVIEW_MAX_CHARS=120;
-		private static final DateTimeFormatter TIME_FORMAT=DateTimeFormatter.ofPattern("EEE h:mm a");
 
 		private String accountID;
 		private final ArrayList<ScheduledStatus> statuses=new ArrayList<>();
+		private final ScheduledStateMachine state=new ScheduledStateMachine();
 		private ScheduledAdapter adapter;
+		private RecursiveSwipeRefreshLayout refreshLayout;
 		private UsableRecyclerView list;
+		private ProgressBar progressBar;
 		private View emptyView;
-		private boolean loaded;
-		private boolean loading;
-		private String nextMaxID;
+		private View errorView;
+		private Button errorRetryButton;
+		private boolean pullToRefreshActive;
+		private APIRequest<?> currentLoadRequest;
+
+		boolean isLoaded(){
+			return state.isLoaded();
+		}
 
 		@Override
 		public void onCreate(Bundle savedInstanceState){
@@ -403,10 +532,7 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 
 		@Override
 		public void onDestroy(){
-			if(currentLoadRequest!=null){
-				currentLoadRequest.cancel();
-				currentLoadRequest=null;
-			}
+			cancelCurrentRequest();
 			E.unregister(this);
 			super.onDestroy();
 		}
@@ -414,7 +540,7 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 		@Subscribe
 		public void onScheduledStatusCreated(ScheduledStatusCreatedEvent event){
 			if(accountID!=null && accountID.equals(event.accountID) &&
-					ScheduledRefresh.shouldReloadOnCreateEvent(isHidden(), loaded))
+					ScheduledRefresh.shouldReloadOnCreateEvent(isHidden(), state.isLoaded()))
 				reload();
 		}
 
@@ -424,15 +550,27 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 			// Returning from elsewhere must not show stale rows: a
 			// cancelled scheduled post (or one that just published) would
 			// still be listed. First creation loads in onCreateView.
-			if(loaded && list!=null)
+			if(state.isLoaded() && list!=null)
 				reload();
 		}
 
 		@Override
 		public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState){
 			View view=inflater.inflate(R.layout.fragment_scheduled_page, container, false);
+			refreshLayout=view.findViewById(R.id.refresh_layout);
 			list=view.findViewById(R.id.list);
+			progressBar=view.findViewById(R.id.progress);
 			emptyView=view.findViewById(R.id.empty);
+			errorView=view.findViewById(R.id.error);
+			errorRetryButton=view.findViewById(R.id.error_retry);
+			errorRetryButton.setOnClickListener(v->reload());
+
+			int colorBackground=UiUtils.getThemeColor(getActivity(), R.attr.colorM3Background);
+			int colorPrimary=UiUtils.getThemeColor(getActivity(), R.attr.colorM3Primary);
+			refreshLayout.setProgressBackgroundColorSchemeColor(UiUtils.alphaBlendColors(colorBackground, colorPrimary, 0.11f));
+			refreshLayout.setColorSchemeColors(colorPrimary);
+			refreshLayout.setOnRefreshListener(this::onRefresh);
+
 			list.setLayoutManager(new LinearLayoutManager(getActivity()));
 			adapter=new ScheduledAdapter();
 			list.setAdapter(adapter);
@@ -440,70 +578,151 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 				@Override
 				public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy){
 					LinearLayoutManager lm=(LinearLayoutManager) recyclerView.getLayoutManager();
-					if(!loading && nextMaxID!=null && lm!=null && lm.findLastVisibleItemPosition()>=statuses.size()-1)
-						loadPage(nextMaxID);
+					if(lm!=null && state.canAutoLoadMore(lm.findLastVisibleItemPosition(), statuses.size()))
+						loadMore();
 				}
 			});
-			if(savedInstanceState==null || !loaded)
+			if(savedInstanceState==null || !state.isLoaded()){
 				reload();
-			else
-				updateEmpty();
+			}else{
+				applyState();
+			}
 			return view;
 		}
 
-		private me.grishka.appkit.api.APIRequest<?> currentLoadRequest;
+		@Override
+		public void onDestroyView(){
+			list=null;
+			emptyView=null;
+			errorView=null;
+			errorRetryButton=null;
+			progressBar=null;
+			refreshLayout=null;
+			adapter=null;
+			super.onDestroyView();
+		}
 
-		private void reload(){
+		private void cancelCurrentRequest(){
 			if(currentLoadRequest!=null){
 				currentLoadRequest.cancel();
 				currentLoadRequest=null;
 			}
-			loading=false;
-			nextMaxID=null;
-			loadPage(null);
 		}
 
-		private void loadPage(String maxID){
-			loading=true;
-			currentLoadRequest=new GetScheduledStatuses(maxID, PAGE_SIZE)
-					.setCallback(new Callback<>(){
+		private void onRefresh(){
+			pullToRefreshActive=true;
+			reload();
+		}
+
+		private void reload(){
+			cancelCurrentRequest();
+			boolean hadFooter=state.hasFooter();
+			ScheduledStateMachine.UiState currentState=state.getUiState();
+			boolean keepCurrentState=!statuses.isEmpty()
+					|| (pullToRefreshActive && (currentState==ScheduledStateMachine.UiState.EMPTY || currentState==ScheduledStateMachine.UiState.INITIAL_ERROR));
+			state.onStartPageOne(keepCurrentState);
+			applyState();
+			if(hadFooter)
+				notifyAdapterChangedSafe();
+			startPageRequest(null);
+		}
+
+		private void loadMore(){
+			if(!state.canStartLoadMore())
+				return;
+			String maxID=state.getNextMaxID();
+			state.onStartLoadMore();
+			notifyAdapterChangedSafe();
+			startPageRequest(maxID);
+		}
+
+		private void retryLoadMore(){
+			if(!state.canStartLoadMore())
+				return;
+			cancelCurrentRequest();
+			String maxID=state.getNextMaxID();
+			state.onStartLoadMore();
+			notifyAdapterChangedSafe();
+			startPageRequest(maxID);
+		}
+
+		private void notifyAdapterChangedSafe(){
+			if(adapter==null)
+				return;
+			if(list!=null && list.isComputingLayout())
+				list.post(()->{
+					if(adapter!=null)
+						adapter.notifyDataSetChanged();
+				});
+			else
+				adapter.notifyDataSetChanged();
+		}
+
+		private void startPageRequest(String maxID){
+			final GetScheduledStatuses req=new GetScheduledStatuses(maxID, PAGE_SIZE);
+			req.setCallback(new Callback<>(){
 						@Override
 						public void onSuccess(HeaderPaginationList<ScheduledStatus> result){
+							if(currentLoadRequest!=req)
+								return;
 							currentLoadRequest=null;
-							loading=false;
-							loaded=true;
-							nextMaxID=result.getNextPageMaxID();
+							pullToRefreshActive=false;
+							if(maxID==null){
+								statuses.clear();
+								statuses.addAll(result);
+								statuses.sort(Comparator.comparing(s->s.scheduledAt));
+								state.onPageOneSuccess(statuses.isEmpty(), result.getNextPageMaxID());
+							}else{
+								statuses.addAll(result);
+								statuses.sort(Comparator.comparing(s->s.scheduledAt));
+								state.onLoadMoreSuccess(statuses.isEmpty(), result.getNextPageMaxID());
+							}
 							if(getActivity()==null || list==null || adapter==null)
 								return;
-							if(maxID==null)
-								statuses.clear();
-							statuses.addAll(result);
-							// Soonest first, whatever order a server
-							// interleaved across pages.
-							statuses.sort(Comparator.comparing(s->s.scheduledAt));
 							adapter.notifyDataSetChanged();
-							updateEmpty();
+							applyState();
 						}
 
 						@Override
 						public void onError(ErrorResponse error){
+							if(currentLoadRequest!=req)
+								return;
 							currentLoadRequest=null;
-							loading=false;
-							loaded=true;
-							updateEmpty();
-							if(getActivity()!=null)
+							pullToRefreshActive=false;
+							boolean showToast;
+							if(maxID==null){
+								boolean hasExisting=!statuses.isEmpty();
+								state.onPageOneError(hasExisting);
+								showToast=hasExisting;
+							}else{
+								state.onLoadMoreError();
+								showToast=false;
+							}
+							if(getActivity()==null || list==null || adapter==null)
+								return;
+							applyState();
+							adapter.notifyDataSetChanged();
+							if(showToast)
 								error.showToast(getActivity());
 						}
-					})
-					.exec(accountID);
+					});
+			currentLoadRequest=req;
+			req.exec(accountID);
 		}
 
-		private void updateEmpty(){
-			if(emptyView==null || list==null)
+		private void applyState(){
+			if(list==null || progressBar==null || emptyView==null || errorView==null)
 				return;
-			boolean empty=statuses.isEmpty();
-			emptyView.setVisibility(empty ? View.VISIBLE : View.GONE);
-			list.setVisibility(empty ? View.GONE : View.VISIBLE);
+			ScheduledStateMachine.UiState uiState=state.getUiState();
+			progressBar.setVisibility(uiState==ScheduledStateMachine.UiState.INITIAL_LOADING && !pullToRefreshActive ? View.VISIBLE : View.GONE);
+			list.setVisibility(uiState==ScheduledStateMachine.UiState.CONTENT ? View.VISIBLE : View.GONE);
+			emptyView.setVisibility(uiState==ScheduledStateMachine.UiState.EMPTY ? View.VISIBLE : View.GONE);
+			errorView.setVisibility(uiState==ScheduledStateMachine.UiState.INITIAL_ERROR ? View.VISIBLE : View.GONE);
+			if(refreshLayout!=null){
+				if(!pullToRefreshActive && refreshLayout.isRefreshing())
+					refreshLayout.setRefreshing(false);
+				refreshLayout.setEnabled(uiState!=ScheduledStateMachine.UiState.INITIAL_LOADING || pullToRefreshActive);
+			}
 		}
 
 		private String rowTitle(ScheduledStatus s){
@@ -516,7 +735,7 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 
 		private String rowSubtitle(ScheduledStatus s){
 			// Absolute time against the device clock, relative in parens.
-			String abs=TIME_FORMAT.format(s.scheduledAt.atZone(ZoneId.systemDefault()));
+			String abs=UiUtils.formatScheduledDateTime(getActivity(), s.scheduledAt);
 			String rel=UiUtils.formatRelativeTimestampAsMinutesAgo(getActivity(), s.scheduledAt, true);
 			List<String> parts=new ArrayList<>();
 			parts.add(getString(R.string.scheduled_time_relative, abs, rel));
@@ -554,10 +773,19 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 						public void onSuccess(Void result){
 							int idx=statuses.indexOf(s);
 							if(idx>=0){
+								boolean hadFooter=state.hasFooter();
 								statuses.remove(idx);
-								if(adapter!=null)
-									adapter.notifyItemRemoved(idx);
-								updateEmpty();
+								boolean isEmpty=statuses.isEmpty();
+								if(isEmpty)
+									cancelCurrentRequest();
+								state.onItemRemoved(isEmpty);
+								if(adapter!=null){
+									if(hadFooter!=state.hasFooter())
+										adapter.notifyDataSetChanged();
+									else
+										adapter.notifyItemRemoved(idx);
+								}
+								applyState();
 							}
 							E.post(new ScheduledStatusDeletedEvent(s.id, accountID));
 						}
@@ -571,26 +799,45 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 					.exec(accountID);
 		}
 
-		private class ScheduledAdapter extends RecyclerView.Adapter<ScheduledHolder>{
+		private class ScheduledAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder>{
+			private static final int TYPE_ITEM=0;
+			private static final int TYPE_FOOTER=1;
+
+			@Override
+			public int getItemViewType(int position){
+				return position<statuses.size() ? TYPE_ITEM : TYPE_FOOTER;
+			}
+
 			@NonNull
 			@Override
-			public ScheduledHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType){
-				return new ScheduledHolder(getActivity().getLayoutInflater().inflate(R.layout.item_scheduled_status, parent, false));
+			public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType){
+				LayoutInflater inflater=LayoutInflater.from(parent.getContext());
+				if(viewType==TYPE_FOOTER)
+					return new FooterHolder(inflater.inflate(R.layout.item_scheduled_footer, parent, false));
+				return new ScheduledHolder(inflater.inflate(R.layout.item_scheduled_status, parent, false));
 			}
 
 			@Override
-			public void onBindViewHolder(@NonNull ScheduledHolder holder, int position){
+			public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position){
+				if(holder instanceof FooterHolder footer){
+					boolean isError=state.getPaginationState()==ScheduledStateMachine.PaginationState.ERROR;
+					footer.progress.setVisibility(isError ? View.GONE : View.VISIBLE);
+					footer.errorWrap.setVisibility(isError ? View.VISIBLE : View.GONE);
+					footer.retryButton.setOnClickListener(v->retryLoadMore());
+					return;
+				}
+				ScheduledHolder itemHolder=(ScheduledHolder) holder;
 				ScheduledStatus s=statuses.get(position);
-				holder.title.setText(rowTitle(s));
-				holder.subtitle.setText(rowSubtitle(s));
-				holder.overflow.setOnClickListener(v->{
+				itemHolder.title.setText(rowTitle(s));
+				itemHolder.subtitle.setText(rowSubtitle(s));
+				itemHolder.overflow.setOnClickListener(v->{
 					Activity a=getActivity();
 					if(a==null)
 						return;
-					PopupMenu menu=new PopupMenu(a, holder.overflow);
+					PopupMenu menu=new PopupMenu(a, itemHolder.overflow);
 					menu.inflate(R.menu.scheduled_row);
 					menu.setOnMenuItemClickListener(item->{
-						int pos=holder.getAdapterPosition();
+						int pos=itemHolder.getAdapterPosition();
 						if(pos!=RecyclerView.NO_POSITION && pos<statuses.size())
 							confirmCancel(statuses.get(pos));
 						return true;
@@ -601,7 +848,7 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 
 			@Override
 			public int getItemCount(){
-				return statuses.size();
+				return statuses.size()+(state.hasFooter() ? 1 : 0);
 			}
 		}
 
@@ -614,6 +861,19 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 				title=itemView.findViewById(R.id.scheduled_title);
 				subtitle=itemView.findViewById(R.id.scheduled_subtitle);
 				overflow=itemView.findViewById(R.id.scheduled_overflow);
+			}
+		}
+
+		private static class FooterHolder extends RecyclerView.ViewHolder{
+			final ProgressBar progress;
+			final View errorWrap;
+			final Button retryButton;
+
+			FooterHolder(View itemView){
+				super(itemView);
+				progress=itemView.findViewById(R.id.load_more_progress);
+				errorWrap=itemView.findViewById(R.id.load_more_error);
+				retryButton=itemView.findViewById(R.id.error_retry);
 			}
 		}
 	}

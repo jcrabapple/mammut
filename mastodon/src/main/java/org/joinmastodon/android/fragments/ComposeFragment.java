@@ -132,7 +132,6 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -1980,8 +1979,6 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	// MAMMUT: Composer 2.0 (§5) — scheduling. Single-segment posts only:
 	// a scheduled thread cannot be chained, because each segment needs the
 	// id the previous one gets at publish time.
-	/** "Sat 9:00 PM" — the snackbar and row format for a schedule instant. */
-	private static final DateTimeFormatter SCHEDULE_TIME_FORMAT=DateTimeFormatter.ofPattern("EEE h:mm a");
 
 	private void onScheduleClicked(){
 		if(!extraSegments.isEmpty()){
@@ -2157,7 +2154,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 						removeBackCallback(emojiKeyboardHider);
 						E.post(new ScheduledStatusCreatedEvent(result, accountID));
 						Activity activity=getActivity();
-						String timeStr=SCHEDULE_TIME_FORMAT.format(when.atZone(ZoneId.systemDefault()));
+						String timeStr=UiUtils.formatScheduledDateTime(activity, when);
 						String snackText=getString(R.string.scheduled_for, timeStr);
 						Nav.finish(ComposeFragment.this);
 						// The appkit Snackbar lives in its own window, so it
