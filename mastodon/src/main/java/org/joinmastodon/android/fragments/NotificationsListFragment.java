@@ -15,7 +15,10 @@ import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import com.squareup.otto.Subscribe;
 
@@ -61,6 +64,7 @@ import me.grishka.appkit.api.Callback;
 import me.grishka.appkit.api.ErrorResponse;
 import me.grishka.appkit.api.SimpleCallback;
 import me.grishka.appkit.utils.MergeRecyclerAdapter;
+import me.grishka.appkit.utils.V;
 import org.joinmastodon.android.api.requests.accounts.GetFollowRequests;
 import org.joinmastodon.android.events.FollowRequestHandledEvent;
 import org.joinmastodon.android.model.Account;
@@ -68,6 +72,8 @@ import org.joinmastodon.android.model.HeaderPaginationList;
 import org.joinmastodon.android.GlobalUserPreferences;
 
 public class NotificationsListFragment extends BaseNotificationsListFragment{
+	static final int MAX_AUTO_EMPTY_PAGES=4;
+
 	private boolean onlyMentions;
 	private View tabBar;
 	private View mentionsTab, allTab;
@@ -85,6 +91,29 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 	private NotificationsPolicy lastPolicy;
 	private boolean refreshAfterLoading;
 	private APIRequest<?> policyRequest;
+	private CharSequence defaultEmptyText;
+	private boolean usedFilteredEmptyState;
+	private int consecutiveEmptyPages;
+	private boolean autoPagingEmptyResults;
+	private int loadGeneration;
+
+	static boolean shouldShowFilterTypesMenuItem(boolean onlyMentions){
+		return !onlyMentions;
+	}
+
+	static boolean hasMoreNotifications(String nextMaxID, String previousMaxID){
+		if(nextMaxID==null || nextMaxID.isEmpty())
+			return false;
+		return previousMaxID==null || !nextMaxID.equals(previousMaxID);
+	}
+
+	static boolean shouldAutoAdvanceEmptyPage(boolean onlyMentions, boolean hasActiveTypeFilter, boolean pageEmpty, boolean hasMore, int consecutiveEmptyPages){
+		return !onlyMentions && hasActiveTypeFilter && pageEmpty && hasMore && consecutiveEmptyPages<MAX_AUTO_EMPTY_PAGES;
+	}
+
+	static boolean shouldShowFilteredEmptyState(boolean onlyMentions, boolean dataEmpty, boolean hasActiveTypeFilter){
+		return !onlyMentions && dataEmpty && hasActiveTypeFilter;
+	}
 
 	@Override
 	public void onCreate(Bundle savedInstanceState){
@@ -108,6 +137,7 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 	@Override
 	public void onAttach(Activity activity){
 		super.onAttach(activity);
+		defaultEmptyText=emptyText;
 		setTitle(R.string.notifications);
 		// MAMMUT: supporting line under the destination title
 		setSubtitle(R.string.nav_subtitle_notifications);
@@ -115,28 +145,71 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 
 	@Override
 	protected void doLoadData(int offset, int count){
+		boolean isAutoPaging=autoPagingEmptyResults;
+		autoPagingEmptyResults=false;
 		if(!refreshing && !reloadingFromCache)
 			endMark.setVisibility(View.GONE);
-		if(offset==0)
+		if(offset==0 && !isAutoPaging){
+			consecutiveEmptyPages=0;
+			loadGeneration++;
 			reloadPolicy();
-		EnumSet<NotificationType> includeTypes=onlyMentions
+		}else if(!isAutoPaging){
+			consecutiveEmptyPages=0;
+		}
+		final int generation=loadGeneration;
+		final boolean requestOnlyMentions=onlyMentions;
+		EnumSet<NotificationType> excludedTypes=AccountSessionManager.get(accountID).getLocalPreferences().excludedNotificationTypes;
+		final boolean hasActiveTypeFilter=!requestOnlyMentions && NotificationTypeFilter.hasActiveFilter(excludedTypes);
+		EnumSet<NotificationType> includeTypes=requestOnlyMentions
 				? EnumSet.of(NotificationType.MENTION)
-				: NotificationTypeFilter.toIncludedTypes(AccountSessionManager.get(accountID).getLocalPreferences().excludedNotificationTypes);
+				: NotificationTypeFilter.toIncludedTypes(excludedTypes);
+		final String requestMaxID=(offset>0 || isAutoPaging) ? maxID : null;
 		AccountSessionManager.getInstance()
 				.getAccount(accountID).getCacheController()
-				.getNotifications(offset>0 ? maxID : null, count, onlyMentions, includeTypes, refreshing && !reloadingFromCache, new SimpleCallback<>(this){
+				.getNotifications(requestMaxID, count, requestOnlyMentions, includeTypes, refreshing && !reloadingFromCache, new SimpleCallback<>(this){
 					@Override
 					public void onSuccess(PaginatedResponse<List<NotificationViewModel>> result){
-						if(getActivity()==null)
+						if(getActivity()==null || generation!=loadGeneration)
 							return;
-						onDataLoaded(result.items, !result.items.isEmpty());
+						boolean hasMore=hasMoreNotifications(result.maxID, requestMaxID);
 						maxID=result.maxID;
-						endMark.setVisibility(result.items.isEmpty() ? View.VISIBLE : View.GONE);
+						if(shouldAutoAdvanceEmptyPage(requestOnlyMentions, hasActiveTypeFilter, result.items.isEmpty(), hasMore, consecutiveEmptyPages)){
+							consecutiveEmptyPages++;
+							reloadingFromCache=false;
+							if(data.isEmpty() || refreshing){
+								autoPagingEmptyResults=true;
+								doLoadData(1, count);
+							}else{
+								onDataLoaded(result.items, true);
+								endMark.setVisibility(View.GONE);
+								if(list!=null){
+									list.post(()->{
+										if(getActivity()==null || isDataLoading() || generation!=loadGeneration || !preloader.isMoreAvailable())
+											return;
+										autoPagingEmptyResults=true;
+										preloader.onScrolledToLastItem();
+									});
+								}
+							}
+							return;
+						}
+						if(!result.items.isEmpty())
+							consecutiveEmptyPages=0;
+						onDataLoaded(result.items, hasMore);
+						endMark.setVisibility(hasMore ? View.GONE : View.VISIBLE);
 						reloadingFromCache=false;
+						updateEmptyState();
 						if(refreshAfterLoading){
 							refreshAfterLoading=false;
 							refresh();
 						}
+					}
+
+					@Override
+					public void onError(ErrorResponse error){
+						if(getActivity()==null || generation!=loadGeneration)
+							return;
+						super.onError(error);
 					}
 				});
 	}
@@ -274,6 +347,11 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 		onlyMentions=newOnlyMentions;
 		mentionsTab.setSelected(onlyMentions);
 		allTab.setSelected(!onlyMentions);
+		updateFilterTypesMenuItem();
+		updateEmptyState();
+		loadGeneration++;
+		consecutiveEmptyPages=0;
+		autoPagingEmptyResults=false;
 		maxID=null;
 		showProgress();
 		refreshing=true;
@@ -316,7 +394,8 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 		if(id==R.id.mark_all_read){
 			markAsRead(true);
 		}else if(id==R.id.filter_types){
-			showNotificationTypeFilterDialog();
+			if(!onlyMentions)
+				showNotificationTypeFilterDialog();
 		}else if(id==R.id.filters){
 			showFiltersAlert();
 		}else if(id==R.id.clear_notifications){
@@ -471,11 +550,54 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 	private void updateFilterTypesMenuItem(){
 		if(filterTypesItem==null)
 			return;
+		boolean visible=shouldShowFilterTypesMenuItem(onlyMentions);
+		filterTypesItem.setVisible(visible);
+		if(!visible)
+			return;
 		boolean hasActiveFilter=NotificationTypeFilter.hasActiveFilter(
 				AccountSessionManager.get(accountID).getLocalPreferences().excludedNotificationTypes);
 		filterTypesItem.setIcon(hasActiveFilter
 				? R.drawable.ic_filter_notifications_24_badged
 				: R.drawable.ic_fluent_filter_24_regular);
+	}
+
+	private void updateEmptyState(){
+		boolean hasActiveFilter=!onlyMentions && NotificationTypeFilter.hasActiveFilter(
+				AccountSessionManager.get(accountID).getLocalPreferences().excludedNotificationTypes);
+		if(shouldShowFilteredEmptyState(onlyMentions, data.isEmpty(), hasActiveFilter)){
+			setEmptyText(R.string.mo_notifications_empty_filtered);
+			setEmptyButtonText(R.string.mo_notification_filter_reset);
+			setEmptyButtonVisible(true);
+			usedFilteredEmptyState=true;
+		}else if(usedFilteredEmptyState){
+			setEmptyText(defaultEmptyText);
+			setEmptyButtonVisible(false);
+			usedFilteredEmptyState=false;
+		}
+	}
+
+	@Override
+	protected void onEmptyViewBtnClick(){
+		if(!onlyMentions)
+			resetNotificationTypeFilters();
+	}
+
+	private void resetNotificationTypeFilters(){
+		AccountLocalPreferences lp=AccountSessionManager.get(accountID).getLocalPreferences();
+		lp.excludedNotificationTypes=EnumSet.noneOf(NotificationType.class);
+		lp.save();
+		updateFilterTypesMenuItem();
+		updateEmptyState();
+		if(!onlyMentions){
+			loadGeneration++;
+			consecutiveEmptyPages=0;
+			autoPagingEmptyResults=false;
+			maxID=null;
+			showProgress();
+			refreshing=true;
+			reloadingFromCache=false;
+			loadData(0, 20);
+		}
 	}
 
 	private int getNotificationTypeLabelRes(NotificationType type){
@@ -500,22 +622,32 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 		GenericListItemsViewController<NotificationType> controller=new GenericListItemsViewController<>(getActivity());
 		ArrayList<CheckableListItem<NotificationType>> checkItems=new ArrayList<>(NotificationTypeFilter.TOGGLEABLE_TYPES.size());
 		Button[] saveBtnHolder=new Button[1];
-		Runnable updateSaveEnabled=()->{
-			if(saveBtnHolder[0]==null)
-				return;
+		Button[] resetBtnHolder=new Button[1];
+		TextView emptyWarning=new TextView(getActivity());
+		emptyWarning.setText(R.string.mo_notification_filter_min_one);
+		emptyWarning.setTextAppearance(R.style.m3_body_medium);
+		emptyWarning.setTextColor(UiUtils.getThemeColor(getActivity(), R.attr.colorM3Error));
+		emptyWarning.setPadding(V.dp(24), V.dp(8), V.dp(24), V.dp(4));
+		emptyWarning.setVisibility(View.GONE);
+		Runnable updateDialogControls=()->{
 			boolean anyChecked=false;
+			boolean anyUnchecked=false;
 			for(CheckableListItem<NotificationType> checkItem:checkItems){
-				if(checkItem.checked){
+				if(checkItem.checked)
 					anyChecked=true;
-					break;
-				}
+				else
+					anyUnchecked=true;
 			}
-			saveBtnHolder[0].setEnabled(anyChecked);
+			if(saveBtnHolder[0]!=null)
+				saveBtnHolder[0].setEnabled(anyChecked);
+			if(resetBtnHolder[0]!=null)
+				resetBtnHolder[0].setEnabled(anyUnchecked);
+			emptyWarning.setVisibility(anyChecked ? View.GONE : View.VISIBLE);
 		};
 		Consumer<CheckableListItem<NotificationType>> toggler=item->{
 			item.toggle();
 			controller.rebindItem(item);
-			updateSaveEnabled.run();
+			updateDialogControls.run();
 		};
 		ArrayList<ListItem<NotificationType>> items=new ArrayList<>(NotificationTypeFilter.TOGGLEABLE_TYPES.size());
 		for(NotificationType type:NotificationTypeFilter.TOGGLEABLE_TYPES){
@@ -530,15 +662,34 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 			items.add(item);
 		}
 		controller.setItems(items);
+		LinearLayout content=new LinearLayout(getActivity());
+		content.setOrientation(LinearLayout.VERTICAL);
+		content.addView(controller.getView(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+		content.addView(emptyWarning, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 		AlertDialog dlg=new M3AlertDialogBuilder(getActivity())
 				.setTitle(R.string.mo_filter_notifications)
-				.setView(controller.getView())
+				.setSupportingText(R.string.mo_notification_filter_supporting_text)
+				.setView(content)
+				.setNeutralButton(R.string.mo_notification_filter_reset, null)
 				.setNegativeButton(R.string.cancel, null)
 				.setPositiveButton(R.string.save, null)
 				.show();
 		Button saveBtn=dlg.getButton(Dialog.BUTTON_POSITIVE);
+		Button resetBtn=dlg.getButton(Dialog.BUTTON_NEUTRAL);
 		saveBtnHolder[0]=saveBtn;
-		updateSaveEnabled.run();
+		resetBtnHolder[0]=resetBtn;
+		updateDialogControls.run();
+		if(resetBtn!=null){
+			resetBtn.setOnClickListener(v->{
+				for(CheckableListItem<NotificationType> checkItem:checkItems){
+					if(!checkItem.checked){
+						checkItem.checked=true;
+						controller.rebindItem(checkItem);
+					}
+				}
+				updateDialogControls.run();
+			});
+		}
 		saveBtn.setOnClickListener(v->{
 			EnumSet<NotificationType> newExcluded=EnumSet.noneOf(NotificationType.class);
 			for(CheckableListItem<NotificationType> checkItem:checkItems){
@@ -553,7 +704,11 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 			updateFilterTypesMenuItem();
 			dlg.dismiss();
 			if(!newExcluded.equals(currentExcluded) && !onlyMentions){
+				loadGeneration++;
+				consecutiveEmptyPages=0;
+				autoPagingEmptyResults=false;
 				maxID=null;
+				updateEmptyState();
 				showProgress();
 				refreshing=true;
 				reloadingFromCache=false;
