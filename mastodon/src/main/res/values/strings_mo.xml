@@ -83,7 +83,7 @@
     <string name="mo_instance_info_moderated_servers">Moderated servers</string>
     <string name="mo_severity_silence">Silenced</string>
     <string name="mo_severity_suspend">Blocked</string>
-	<string name="mo_filter_notifications">Filter notifications</string>
+	<string name="mo_filter_notifications">Filter notification types</string>
 
 	<string name="mo_repo_url" translatable="false">https://github.com/jcrabapple/mammut</string>
 	<string name="mo_donate_url" translatable="false">https://github.com/sponsors/LucasGGamerM</string>
@@ -183,4 +183,7 @@
 	<string name="mo_settings_fediscrobble_instance_reset">Use default</string>
 	<string name="mo_settings_fediscrobble_instance_invalid">Enter a valid https:// URL or leave blank for default</string>
 	<string name="mo_notification_type_quoted_update">Edited quoted posts</string>
+	<string name="mo_notification_filter_supporting_text">Safety, moderation, and admin notifications always stay visible.</string>
+	<string name="mo_notification_filter_min_one">Select at least one notification type.</string>
+	<string name="mo_notifications_empty_filtered">No notifications match your type filters</string>
 </resources>
