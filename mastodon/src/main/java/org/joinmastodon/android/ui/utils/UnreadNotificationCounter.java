@@ -2,6 +2,7 @@ package org.joinmastodon.android.ui.utils;
 
 import org.joinmastodon.android.api.requests.notifications.GetNotificationsV1;
 import org.joinmastodon.android.api.requests.notifications.GetUnreadNotificationsCount;
+import org.joinmastodon.android.api.session.AccountSession;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.model.Instance;
 import org.joinmastodon.android.model.Notification;
@@ -29,9 +30,17 @@ public class UnreadNotificationCounter{
 	private UnreadNotificationCounter(){}
 
 	public static void load(String accountID, CountCallback callback){
-		Instance instance=AccountSessionManager.get(accountID).getInstanceInfo();
-		if(instance==null)
+		load(accountID, callback, null);
+	}
+
+	public static void load(String accountID, CountCallback callback, Runnable onError){
+		AccountSession session=AccountSessionManager.getInstance().tryGetAccount(accountID);
+		Instance instance=session==null ? null : session.getInstanceInfo();
+		if(instance==null){
+			if(onError!=null)
+				onError.run();
 			return;
+		}
 		if(instance.getApiVersion()>=2){
 			new GetUnreadNotificationsCount(EnumSet.allOf(NotificationType.class), NotificationType.getGroupableTypes())
 					.setCallback(new Callback<>(){
@@ -41,14 +50,20 @@ public class UnreadNotificationCounter{
 						}
 
 						@Override
-						public void onError(ErrorResponse error){}
+						public void onError(ErrorResponse error){
+							if(onError!=null)
+								onError.run();
+						}
 					})
 					.exec(accountID);
 		}else{
 			List<Notification>[] notifications=new List[]{null};
 			String[] marker={null};
 			boolean[] markerReady={false};
-			AccountSessionManager.get(accountID).reloadNotificationsMarker(m->{
+			boolean[] failed={false};
+			session.reloadNotificationsMarker(m->{
+				if(failed[0])
+					return;
 				marker[0]=m;
 				markerReady[0]=true;
 				if(notifications[0]!=null)
@@ -59,13 +74,19 @@ public class UnreadNotificationCounter{
 					.setCallback(new Callback<>(){
 						@Override
 						public void onSuccess(List<Notification> result){
+							if(failed[0])
+								return;
 							notifications[0]=result;
 							if(markerReady[0])
 								updateUnreadCountV1(accountID, notifications[0], marker[0], callback);
 						}
 
 						@Override
-						public void onError(ErrorResponse error){}
+						public void onError(ErrorResponse error){
+							failed[0]=true;
+							if(onError!=null)
+								onError.run();
+						}
 					}).exec(accountID);
 		}
 	}

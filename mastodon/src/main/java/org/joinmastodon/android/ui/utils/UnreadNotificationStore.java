@@ -2,6 +2,7 @@ package org.joinmastodon.android.ui.utils;
 
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -32,10 +33,12 @@ public class UnreadNotificationStore{
 		void onUnreadCountChanged(int count, boolean more);
 	}
 
+	public static final long REFRESH_TTL_MS=30_000L;
+
 	private static final Map<String, List<Listener>> accountListeners=new HashMap<>();
 	private static final List<Listener> activeAccountListeners=new CopyOnWriteArrayList<>();
 	private static final Handler mainHandler=new Handler(Looper.getMainLooper());
-	private static final Tracker tracker=new Tracker();
+	private static final Tracker tracker=new Tracker(SystemClock::elapsedRealtime);
 	private static volatile String activeAccountID;
 
 	private UnreadNotificationStore(){}
@@ -71,12 +74,20 @@ public class UnreadNotificationStore{
 	}
 
 	public static void refresh(String accountID){
+		refresh(accountID, false);
+	}
+
+	public static void refresh(String accountID, boolean force){
+		if(accountID==null)
+			return;
 		activeAccountID=accountID;
-		long generation=tracker.beginEpoch(accountID);
+		long generation=tracker.tryBeginRefresh(accountID, REFRESH_TTL_MS, force);
+		if(generation==Tracker.SKIPPED)
+			return;
 		UnreadNotificationCounter.load(accountID, (count, more)->{
 			if(tracker.complete(accountID, generation, count, more))
 				dispatch(accountID);
-		});
+		}, ()->tracker.fail(accountID, generation));
 	}
 
 	/** Optimistic increment so a push is visible without waiting for a round trip. */
@@ -104,9 +115,10 @@ public class UnreadNotificationStore{
 
 	/** Authoritative publish (server count); supersedes any in-flight refresh. */
 	public static void publish(String accountID, int newCount, boolean newMore){
-		long generation=tracker.beginEpoch(accountID);
-		if(tracker.complete(accountID, generation, newCount, newMore))
-			dispatch(accountID);
+		if(accountID==null)
+			return;
+		tracker.publish(accountID, newCount, newMore, true);
+		dispatch(accountID);
 	}
 
 	public static void publish(int newCount, boolean newMore){
@@ -151,18 +163,59 @@ public class UnreadNotificationStore{
 	 * above owns threading and listener fan-out.
 	 */
 	public static class Tracker{
+		public interface Clock{
+			long elapsedRealtime();
+		}
+
+		public static final long SKIPPED=-1L;
+		public static final long NO_TIMESTAMP=Long.MIN_VALUE;
+
 		public static class State{
 			public long generation;
 			public int count;
 			public boolean more;
 			public boolean known;
+			public long lastSuccessMs=NO_TIMESTAMP;
+			public boolean inFlight;
 		}
 
 		private final HashMap<String, State> states=new HashMap<>();
+		private final Clock clock;
+
+		public Tracker(){
+			this(()->System.nanoTime()/1_000_000L);
+		}
+
+		public Tracker(Clock clock){
+			this.clock=clock;
+		}
 
 		public synchronized long beginEpoch(String accountID){
 			State s=state(accountID);
 			s.generation++;
+			s.inFlight=false;
+			return s.generation;
+		}
+
+		public synchronized long tryBeginRefresh(String accountID, long ttlMs, boolean force){
+			return tryBeginRefresh(accountID, clock.elapsedRealtime(), ttlMs, force);
+		}
+
+		/**
+		 * Attempts to start a refresh for {@code accountID}. Non-forced refreshes are skipped
+		 * when a request is already in flight or when the last successful refresh occurred
+		 * within {@code ttlMs}. Returns the new generation on start, or {@link #SKIPPED}.
+		 */
+		public synchronized long tryBeginRefresh(String accountID, long nowMs, long ttlMs, boolean force){
+			State s=state(accountID);
+			if(!force){
+				if(s.inFlight)
+					return SKIPPED;
+				if(s.lastSuccessMs!=NO_TIMESTAMP && (nowMs-s.lastSuccessMs)<ttlMs)
+					return SKIPPED;
+			}
+			s.generation++;
+			s.inFlight=true;
 			return s.generation;
 		}
 
@@ -171,13 +224,76 @@ public class UnreadNotificationStore{
 		 * or a newer refresh that arrived while the request was in flight makes this stale.
 		 */
 		public synchronized boolean complete(String accountID, long generation, int count, boolean more){
+			return complete(accountID, generation, count, more, clock.elapsedRealtime());
+		}
+
+		public synchronized boolean complete(String accountID, long generation, int count, boolean more, long nowMs){
 			State s=state(accountID);
 			if(s.generation!=generation)
 				return false;
 			s.count=Math.max(0, count);
 			s.more=more;
 			s.known=true;
+			s.inFlight=false;
+			s.lastSuccessMs=nowMs;
 			return true;
+		}
+
+		/**
+		 * Clears {@code inFlight} when an in-flight request fails, without advancing
+		 * {@code lastSuccessMs} so subsequent navigation events retry immediately.
+		 */
+		public synchronized boolean fail(String accountID, long generation){
+			State s=state(accountID);
+			if(s.generation!=generation)
+				return false;
+			s.inFlight=false;
+			return true;
+		}
+
+		/**
+		 * Seeds an initial count from local cache only when no value is known yet.
+		 * Does not advance {@code generation} (preserving any in-flight network refresh)
+		 * and does not stamp {@code lastSuccessMs}.
+		 */
+		public synchronized boolean seedIfUnknown(String accountID, int count, boolean more){
+			State s=state(accountID);
+			if(s.known)
+				return false;
+			s.count=Math.max(0, count);
+			s.more=more;
+			s.known=true;
+			return true;
+		}
+
+		/**
+		 * Authoritatively publishes a count, superseding any in-flight refresh. Advances
+		 * {@code lastSuccessMs} only when {@code markFresh} is true (fresh network data).
+		 */
+		public synchronized void publish(String accountID, int count, boolean more, boolean markFresh){
+			publish(accountID, count, more, markFresh, clock.elapsedRealtime());
+		}
+
+		public synchronized void publish(String accountID, int count, boolean more, boolean markFresh, long nowMs){
+			State s=state(accountID);
+			s.generation++;
+			s.count=Math.max(0, count);
+			s.more=more;
+			s.known=true;
+			s.inFlight=false;
+			if(markFresh)
+				s.lastSuccessMs=nowMs;
+		}
+
+		public synchronized boolean isFresh(String accountID, long ttlMs){
+			return isFresh(accountID, clock.elapsedRealtime(), ttlMs);
+		}
+
+		public synchronized boolean isFresh(String accountID, long nowMs, long ttlMs){
+			if(accountID==null)
+				return false;
+			State s=states.get(accountID);
+			return s!=null && s.lastSuccessMs!=NO_TIMESTAMP && (nowMs-s.lastSuccessMs)<ttlMs;
 		}
 
 		/** Optimistic increment; invalidates an in-flight refresh so it cannot clobber this. */
@@ -186,6 +302,7 @@ public class UnreadNotificationStore{
 			s.generation++;
 			s.count=Math.max(0, s.count+1);
 			s.known=true;
+			s.inFlight=false;
 			return s.count;
 		}
 
@@ -195,6 +312,7 @@ public class UnreadNotificationStore{
 			s.count=0;
 			s.more=false;
 			s.known=true;
+			s.inFlight=false;
 		}
 
 		public synchronized State snapshot(String accountID){
@@ -211,6 +329,8 @@ public class UnreadNotificationStore{
 				count=s.count;
 				more=s.more;
 				known=s.known;
+				lastSuccessMs=s.lastSuccessMs;
+				inFlight=s.inFlight;
 			}
 		}
 	}
