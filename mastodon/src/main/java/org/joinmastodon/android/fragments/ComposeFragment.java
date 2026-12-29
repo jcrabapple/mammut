@@ -41,6 +41,7 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.DatePicker;
 import android.widget.EditText;
@@ -50,6 +51,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.TimePicker;
 import android.widget.Toast;
@@ -2051,24 +2053,33 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 
 		picker.setOnTimeChangedListener((view, hourOfDay, minute)->errorView.setVisibility(View.GONE));
 
+		ScrollView scrollView=new ScrollView(getActivity());
+		scrollView.addView(container);
+
 		AlertDialog dialog=new M3AlertDialogBuilder(getActivity())
 				.setTitle(R.string.schedule_pick_time)
-				.setView(container)
+				.setView(scrollView)
 				.setPositiveButton(R.string.ok, null)
 				.setNegativeButton(R.string.cancel, null)
 				.show();
-		dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-			ZonedDateTime chosen=LocalDateTime.of(date, LocalTime.of(picker.getHour(), picker.getMinute())).atZone(ZoneId.systemDefault());
-			Instant when=chosen.toInstant();
-			int errorRes=validateScheduleInstant(when, Instant.now());
-			if(errorRes!=0){
-				errorView.setText(errorRes);
-				errorView.setVisibility(View.VISIBLE);
-				return;
-			}
-			dialog.dismiss();
-			actuallySchedule(when);
-		});
+		Button positive=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+		if(positive!=null){
+			positive.setOnClickListener(v->{
+				if(!dialog.isShowing())
+					return;
+				ZonedDateTime chosen=LocalDateTime.of(date, LocalTime.of(picker.getHour(), picker.getMinute())).atZone(ZoneId.systemDefault());
+				Instant when=chosen.toInstant();
+				int errorRes=validateScheduleInstant(when, Instant.now());
+				if(errorRes!=0){
+					errorView.setText(errorRes);
+					errorView.setVisibility(View.VISIBLE);
+					return;
+				}
+				positive.setEnabled(false);
+				dialog.dismiss();
+				actuallySchedule(when);
+			});
+		}
 	}
 
 	/**

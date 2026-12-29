@@ -9,6 +9,7 @@ import android.graphics.RectF;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
+import android.text.TextUtils;
 import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -224,13 +225,21 @@ public class ComposePollViewController{
 	private void updatePollValidationUi(){
 		if(pollErrorText==null)
 			return;
+		if(fragment.getActivity()==null || !fragment.isAdded())
+			return;
 		if(pollOptions.isEmpty()){
-			pollErrorText.setVisibility(View.GONE);
+			if(pollErrorText.getVisibility()!=View.GONE)
+				pollErrorText.setVisibility(View.GONE);
 			return;
 		}
 		ArrayList<String> raw=new ArrayList<>(pollOptions.size());
-		for(DraftPollOption opt:pollOptions)
-			raw.add(opt.edit.getText().toString());
+		boolean allBlank=true;
+		for(DraftPollOption opt:pollOptions){
+			String text=opt.edit.getText().toString();
+			raw.add(text);
+			if(!text.trim().isEmpty())
+				allBlank=false;
+		}
 		PollValidator validation=PollValidator.validate(raw, maxPollOptions, maxPollOptionLength);
 		Set<Integer> duplicateIndices=PollValidator.findDuplicateIndices(raw);
 		for(int i=0;i<pollOptions.size();i++){
@@ -241,22 +250,23 @@ public class ComposePollViewController{
 				updateOptionBorder(opt);
 			}
 		}
-		if(validation.isValid()){
-			pollErrorText.setVisibility(View.GONE);
-		}else{
-			String msg=switch(validation.issue){
+		String msg=null;
+		if(!validation.isValid() && !(validation.issue==PollValidator.Issue.TOO_FEW_OPTIONS && !pollChanged && allBlank)){
+			msg=switch(validation.issue){
 				case DUPLICATE_OPTION -> fragment.getString(R.string.poll_error_duplicate);
 				case TOO_FEW_OPTIONS -> fragment.getString(R.string.poll_error_too_few);
 				case OPTION_TOO_LONG -> fragment.getString(R.string.poll_error_too_long, maxPollOptionLength);
 				case TOO_MANY_OPTIONS -> fragment.getString(R.string.poll_error_too_many, maxPollOptions);
 				case NONE -> null;
 			};
-			if(msg!=null){
+		}
+		if(msg!=null){
+			if(!TextUtils.equals(pollErrorText.getText(), msg))
 				pollErrorText.setText(msg);
+			if(pollErrorText.getVisibility()!=View.VISIBLE)
 				pollErrorText.setVisibility(View.VISIBLE);
-			}else{
-				pollErrorText.setVisibility(View.GONE);
-			}
+		}else if(pollErrorText.getVisibility()!=View.GONE){
+			pollErrorText.setVisibility(View.GONE);
 		}
 	}
 
