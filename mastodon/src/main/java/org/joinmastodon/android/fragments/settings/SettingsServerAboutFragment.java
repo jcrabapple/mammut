@@ -38,8 +38,12 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.util.HashMap;
+import java.util.IllformedLocaleException;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import me.grishka.appkit.api.SimpleCallback;
 import me.grishka.appkit.fragments.LoaderFragment;
@@ -183,6 +187,11 @@ public class SettingsServerAboutFragment extends LoaderFragment{
 						templateParams.put("colorOnSurface", getThemeColorAsCss(R.attr.colorM3OnSurface, 1));
 						templateParams.put("colorPrimary", getThemeColorAsCss(R.attr.colorM3Primary, 1));
 						templateParams.put("colorPrimaryTransparent", getThemeColorAsCss(R.attr.colorM3Primary, 0.2f));
+						templateParams.put("lang", ServerAboutPolicy.resolveLanguage(instance!=null ? instance.languages : null));
+						templateParams.put("title", ServerAboutPolicy.buildDocumentTitle(
+								getString(R.string.about_server),
+								instance!=null ? instance.getDomain() : null,
+								instance!=null ? instance.title : null));
 						android.content.res.AssetManager assets=uiActivity.getAssets();
 						MastodonAPIController.runInBackground(()->{
 							String template;
@@ -201,11 +210,7 @@ public class SettingsServerAboutFragment extends LoaderFragment{
 							// MAMMUT: audit S1.5 — the description is instance-controlled HTML; strip
 							// active content before it reaches the WebView
 							templateParams.put("content", ServerAboutPolicy.sanitizeHtml(result.content));
-							for(Map.Entry<String, String> param:templateParams.entrySet()){
-								template=template.replace("{{"+param.getKey()+"}}", param.getValue());
-							}
-
-							final String html=template;
+							final String html=ServerAboutPolicy.renderTemplate(template, templateParams);
 							uiActivity.runOnUiThread(()->{
 								if(getActivity()==null || webView==null)
 									return;
@@ -286,12 +291,108 @@ public class SettingsServerAboutFragment extends LoaderFragment{
 				.addProtocols("a", "href", "https", "http", "mailto")
 				.addProtocols("img", "src", "https");
 
+		private static final Pattern BCP47_TAG_PATTERN=Pattern.compile("^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$");
+		private static final Pattern TEMPLATE_PLACEHOLDER_PATTERN=Pattern.compile("\\{\\{(\\w+)\\}\\}");
+
 		public static String sanitizeHtml(String html){
 			if(html==null)
 				return "";
 			org.jsoup.nodes.Document.OutputSettings settings=new org.jsoup.nodes.Document.OutputSettings()
 					.prettyPrint(false);
 			return org.jsoup.Jsoup.clean(html, "", ABOUT_SAFELIST, settings);
+		}
+
+		public static String resolveLanguage(List<String> languages){
+			return resolveLanguage(languages, Locale.getDefault());
+		}
+
+		public static String resolveLanguage(List<String> languages, Locale fallback){
+			if(languages!=null){
+				for(String candidate:languages){
+					String valid=normalizeLanguageTag(candidate);
+					if(valid!=null)
+						return valid;
+				}
+			}
+			if(fallback!=null){
+				String fallbackTag=normalizeLanguageTag(fallback.toLanguageTag());
+				if(fallbackTag!=null)
+					return fallbackTag;
+			}
+			return "en";
+		}
+
+		private static String normalizeLanguageTag(String candidate){
+			if(candidate==null)
+				return null;
+			String trimmed=candidate.trim();
+			if(trimmed.isEmpty() || !BCP47_TAG_PATTERN.matcher(trimmed).matches())
+				return null;
+			try{
+				Locale locale=new Locale.Builder().setLanguageTag(trimmed).build();
+				if(locale.getLanguage().isEmpty())
+					return null;
+				String tag=locale.toLanguageTag();
+				if(tag==null || tag.isEmpty() || "und".equalsIgnoreCase(tag) || !BCP47_TAG_PATTERN.matcher(tag).matches())
+					return null;
+				return tag;
+			}catch(IllformedLocaleException x){
+				return null;
+			}
+		}
+
+		public static String escapeHtml(String text){
+			if(text==null || text.isEmpty())
+				return "";
+			StringBuilder out=new StringBuilder(text.length());
+			for(int i=0;i<text.length();i++){
+				char c=text.charAt(i);
+				switch(c){
+					case '&' -> out.append("&amp;");
+					case '<' -> out.append("&lt;");
+					case '>' -> out.append("&gt;");
+					case '"' -> out.append("&quot;");
+					case '\'' -> out.append("&#39;");
+					default -> out.append(c);
+				}
+			}
+			return out.toString();
+		}
+
+		public static String buildDocumentTitle(String aboutLabel, String serverDomain, String serverTitle){
+			String label=aboutLabel!=null ? aboutLabel.trim() : "";
+			String server=serverDomain!=null ? serverDomain.trim() : "";
+			if(server.isEmpty() && serverTitle!=null)
+				server=serverTitle.trim();
+			String combined;
+			if(!label.isEmpty() && !server.isEmpty()){
+				combined=label+" — "+server;
+			}else if(!label.isEmpty()){
+				combined=label;
+			}else{
+				combined=server;
+			}
+			return escapeHtml(combined);
+		}
+
+		public static String renderTemplate(String template, Map<String, String> params){
+			if(template==null)
+				return "";
+			if(params==null || params.isEmpty())
+				return template;
+			Matcher matcher=TEMPLATE_PLACEHOLDER_PATTERN.matcher(template);
+			StringBuilder sb=new StringBuilder(template.length());
+			while(matcher.find()){
+				String key=matcher.group(1);
+				String replacement=params.get(key);
+				if(replacement!=null){
+					matcher.appendReplacement(sb, Matcher.quoteReplacement(replacement));
+				}else{
+					matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(0)));
+				}
+			}
+			matcher.appendTail(sb);
+			return sb.toString();
 		}
 	}
 }
