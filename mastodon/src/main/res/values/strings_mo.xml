@@ -181,7 +181,9 @@
 	<string name="mo_settings_fediscrobble_instance_default">Default (fediscrobble.app)</string>
 	<string name="mo_settings_fediscrobble_instance_hint">https://fediscrobble.app</string>
 	<string name="mo_settings_fediscrobble_instance_reset">Use default</string>
-	<string name="mo_settings_fediscrobble_instance_invalid">Enter a valid https:// URL or leave blank for default</string>
+	<string name="mo_settings_fediscrobble_instance_dialog_message">Only fediscrobble.app and an optional custom public https:// instance are queried. Plain HTTP, IP addresses, and local/private hosts are not allowed.</string>
+	<string name="mo_settings_fediscrobble_instance_ignored_summary">%s (ignored — must be a public https:// host)</string>
+	<string name="mo_settings_fediscrobble_instance_invalid">Enter a public https:// host (no IP addresses or local hosts), or leave blank for default</string>
 	<string name="mo_notification_type_quoted_update">Edited quoted posts</string>
 	<string name="mo_notification_filter_supporting_text">Safety, moderation, and admin notifications always stay visible.</string>
 	<string name="mo_notification_filter_min_one">Select at least one notification type.</string>

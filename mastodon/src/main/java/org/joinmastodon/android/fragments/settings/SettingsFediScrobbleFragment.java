@@ -5,8 +5,11 @@ import android.content.Context;
 import android.os.Bundle;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+
+import androidx.annotation.Nullable;
 
 import org.joinmastodon.android.E;
 import org.joinmastodon.android.GlobalUserPreferences;
@@ -122,10 +125,44 @@ public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
 		instanceItem.isEnabled=enabled;
 	}
 
+	enum InstanceSettingStatus{
+		DEFAULT,
+		CUSTOM_VALID,
+		CUSTOM_INVALID
+	}
+
+	static final class InstanceSettingState{
+		final InstanceSettingStatus status;
+		@Nullable
+		final String normalizedOrigin;
+		final String rawValue;
+
+		InstanceSettingState(InstanceSettingStatus status, @Nullable String normalizedOrigin, String rawValue){
+			this.status=status;
+			this.normalizedOrigin=normalizedOrigin;
+			this.rawValue=rawValue;
+		}
+	}
+
+	static InstanceSettingState resolveInstanceSetting(@Nullable String rawUrl){
+		if(rawUrl==null)
+			return new InstanceSettingState(InstanceSettingStatus.DEFAULT, null, "");
+		String trimmed=rawUrl.trim();
+		if(trimmed.isEmpty())
+			return new InstanceSettingState(InstanceSettingStatus.DEFAULT, null, "");
+		String normalized=FediScrobbleClient.normalizeOrigin(trimmed);
+		if(normalized!=null)
+			return new InstanceSettingState(InstanceSettingStatus.CUSTOM_VALID, normalized, trimmed);
+		return new InstanceSettingState(InstanceSettingStatus.CUSTOM_INVALID, null, trimmed);
+	}
+
 	private String getInstanceSummary(){
-		return TextUtils.isEmpty(GlobalUserPreferences.fediScrobbleUrl)
-				? getString(R.string.mo_settings_fediscrobble_instance_default)
-				: GlobalUserPreferences.fediScrobbleUrl;
+		InstanceSettingState state=resolveInstanceSetting(GlobalUserPreferences.fediScrobbleUrl);
+		return switch(state.status){
+			case DEFAULT -> getString(R.string.mo_settings_fediscrobble_instance_default);
+			case CUSTOM_VALID -> state.normalizedOrigin;
+			case CUSTOM_INVALID -> getString(R.string.mo_settings_fediscrobble_instance_ignored_summary, state.rawValue);
+		};
 	}
 
 	private void onInstanceClick(ListItem<?> item){
@@ -141,10 +178,13 @@ public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
 		urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
 		urlInput.setSingleLine(true);
 		urlInput.setText(GlobalUserPreferences.fediScrobbleUrl);
+		if(resolveInstanceSetting(GlobalUserPreferences.fediScrobbleUrl).status==InstanceSettingStatus.CUSTOM_INVALID)
+			urlInput.setError(getString(R.string.mo_settings_fediscrobble_instance_invalid));
 		wrap.addView(urlInput);
 
 		AlertDialog dlg=new M3AlertDialogBuilder(ctx)
 				.setTitle(R.string.mo_settings_fediscrobble_instance)
+				.setMessage(R.string.mo_settings_fediscrobble_instance_dialog_message)
 				.setView(wrap)
 				.setPositiveButton(R.string.save, null)
 				.setNeutralButton(R.string.mo_settings_fediscrobble_instance_reset, (d, w)->{
@@ -157,31 +197,36 @@ public class SettingsFediScrobbleFragment extends BaseSettingsFragment<Void>{
 				})
 				.setNegativeButton(R.string.cancel, null)
 				.create();
-		dlg.setOnShowListener(d->dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-			String raw=urlInput.getText()==null ? "" : urlInput.getText().toString().trim();
-			if(raw.isEmpty()){
-				GlobalUserPreferences.fediScrobbleUrl="";
+		dlg.setOnShowListener(d->{
+			Button positive=dlg.getButton(AlertDialog.BUTTON_POSITIVE);
+			if(positive==null)
+				return;
+			positive.setOnClickListener(v->{
+				String raw=urlInput.getText()==null ? "" : urlInput.getText().toString().trim();
+				if(raw.isEmpty()){
+					GlobalUserPreferences.fediScrobbleUrl="";
+					GlobalUserPreferences.save();
+					FediScrobbleClient.clearCaches();
+					instanceItem.subtitle=getInstanceSummary();
+					rebindItem(instanceItem);
+					E.post(new StatusDisplaySettingsChangedEvent(accountID));
+					dlg.dismiss();
+					return;
+				}
+				String normalized=FediScrobbleClient.normalizeOrigin(raw);
+				if(normalized==null){
+					urlInput.setError(getString(R.string.mo_settings_fediscrobble_instance_invalid));
+					return;
+				}
+				GlobalUserPreferences.fediScrobbleUrl=normalized;
 				GlobalUserPreferences.save();
 				FediScrobbleClient.clearCaches();
 				instanceItem.subtitle=getInstanceSummary();
 				rebindItem(instanceItem);
 				E.post(new StatusDisplaySettingsChangedEvent(accountID));
 				dlg.dismiss();
-				return;
-			}
-			String normalized=FediScrobbleClient.normalizeOrigin(raw);
-			if(normalized==null){
-				urlInput.setError(getString(R.string.mo_settings_fediscrobble_instance_invalid));
-				return;
-			}
-			GlobalUserPreferences.fediScrobbleUrl=normalized;
-			GlobalUserPreferences.save();
-			FediScrobbleClient.clearCaches();
-			instanceItem.subtitle=getInstanceSummary();
-			rebindItem(instanceItem);
-			E.post(new StatusDisplaySettingsChangedEvent(accountID));
-			dlg.dismiss();
-		}));
+			});
+		});
 		dlg.show();
 	}
 }
