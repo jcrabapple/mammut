@@ -27,6 +27,7 @@ import android.graphics.SurfaceTexture;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.MediaScannerConnection;
@@ -80,6 +81,7 @@ import org.joinmastodon.android.ui.utils.BlurHashDecoder;
 import org.joinmastodon.android.ui.utils.SystemUiCompat;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.WindowRootFrameLayout;
+import org.joinmastodon.android.utils.AudioFocusCompat;
 import org.parceler.Parcels;
 
 import java.io.File;
@@ -150,6 +152,8 @@ public class PhotoViewer implements ZoomPanView.Listener{
 	private TextView replyText, boostText, favoriteText;
 	private boolean uiVisible=true;
 	private AudioManager.OnAudioFocusChangeListener audioFocusListener=this::onAudioFocusChanged;
+	@Nullable
+	private AudioFocusCompat.FocusHandle audioFocusHandle;
 	private Runnable uiAutoHider=()->{
 		if(uiVisible)
 			toggleUI();
@@ -501,7 +505,8 @@ public class PhotoViewer implements ZoomPanView.Listener{
 					player.release();
 				}
 			}).start();
-			activity.getSystemService(AudioManager.class).abandonAudioFocus(audioFocusListener);
+			AudioFocusCompat.abandonFocus(activity.getSystemService(AudioManager.class), audioFocusHandle);
+			audioFocusHandle=null;
 		}
 		listener.setPhotoViewVisibility(pager.getCurrentItem(), true);
 		wm.removeView(windowView);
@@ -699,8 +704,9 @@ public class PhotoViewer implements ZoomPanView.Listener{
 			wlp.flags|=WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
 			wm.updateViewLayout(windowView, wlp);
 			// MAMMUT: port from upstream master — duck other audio instead of pausing it
-			int audiofocus=GlobalUserPreferences.overlayMedia ? AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK : AudioManager.AUDIOFOCUS_GAIN;
-			activity.getSystemService(AudioManager.class).requestAudioFocus(audioFocusListener, AudioManager.STREAM_MUSIC, audiofocus);
+			AudioManager am=activity.getSystemService(AudioManager.class);
+			AudioFocusCompat.abandonFocus(am, audioFocusHandle);
+			audioFocusHandle=AudioFocusCompat.requestMediaFocus(am, audioFocusListener, AudioAttributes.CONTENT_TYPE_MOVIE, GlobalUserPreferences.overlayMedia);
 		}
 		screenOnRefCount++;
 	}
@@ -713,7 +719,8 @@ public class PhotoViewer implements ZoomPanView.Listener{
 			WindowManager.LayoutParams wlp=(WindowManager.LayoutParams) windowView.getLayoutParams();
 			wlp.flags&=~WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
 			wm.updateViewLayout(windowView, wlp);
-			activity.getSystemService(AudioManager.class).abandonAudioFocus(audioFocusListener);
+			AudioFocusCompat.abandonFocus(activity.getSystemService(AudioManager.class), audioFocusHandle);
+			audioFocusHandle=null;
 		}
 	}
 
