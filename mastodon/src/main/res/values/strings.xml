@@ -406,6 +406,10 @@
 	<string name="compose_poll_single_choice">Pick one</string>
 	<string name="compose_poll_multiple_choice">Multiple choice</string>
 	<string name="delete_poll_option">Delete poll option</string>
+	<string name="poll_error_duplicate">Poll options must be unique.</string>
+	<string name="poll_error_too_few">Add at least two poll options.</string>
+	<string name="poll_error_too_long">Poll options can\'t exceed %d characters.</string>
+	<string name="poll_error_too_many">Polls can have at most %d options.</string>
 	<string name="poll_style_title">Poll style</string>
 	<string name="alt_text">Alt text</string>
 	<string name="help">Help</string>

@@ -9,6 +9,7 @@ import android.graphics.RectF;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
+import android.text.TextUtils;
 import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -34,7 +35,11 @@ import org.joinmastodon.android.ui.views.ReorderableLinearLayout;
 
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import me.grishka.appkit.utils.CubicBezierInterpolator;
 import me.grishka.appkit.utils.V;
@@ -54,6 +59,7 @@ public class ComposePollViewController{
 	private ViewGroup pollWrap;
 
 	private ReorderableLinearLayout pollOptionsView;
+	private TextView pollErrorText;
 	private View addPollOptionBtn;
 	private ImageView deletePollOptionBtn;
 	private ViewGroup pollSettingsView;
@@ -83,6 +89,7 @@ public class ComposePollViewController{
 			maxPollOptionLength=instance.configuration.polls.maxCharactersPerOption;
 
 		pollOptionsView=pollWrap.findViewById(R.id.poll_options);
+		pollErrorText=pollWrap.findViewById(R.id.poll_error);
 		addPollOptionBtn=pollWrap.findViewById(R.id.add_poll_option);
 		deletePollOptionBtn=pollWrap.findViewById(R.id.delete_poll_option);
 		pollSettingsView=pollWrap.findViewById(R.id.poll_settings);
@@ -91,6 +98,8 @@ public class ComposePollViewController{
 		addPollOptionBtn.setOnClickListener(v->{
 			createDraftPollOption(true).edit.requestFocus();
 			updatePollOptionHints();
+			updateRemoveButtonsVisibility();
+			updatePollValidationUi();
 		});
 		pollOptionsView.setMoveInBothDimensions(true);
 		pollOptionsView.setDragListener(new OptionDragListener());
@@ -109,6 +118,8 @@ public class ComposePollViewController{
 				opt.edit.setText(oldText);
 			}
 			updatePollOptionHints();
+			updateRemoveButtonsVisibility();
+			updatePollValidationUi();
 			pollDuration=savedInstanceState.getInt("pollDuration");
 			pollIsMultipleChoice=savedInstanceState.getBoolean("pollMultiple");
 			pollDurationValue.setText(UiUtils.formatDuration(fragment.getContext(), pollDuration));
@@ -122,6 +133,8 @@ public class ComposePollViewController{
 				opt.edit.setText(oldOpt.edit.getText());
 			}
 			updatePollOptionHints();
+			updateRemoveButtonsVisibility();
+			updatePollValidationUi();
 			pollDurationValue.setText(UiUtils.formatDuration(fragment.getContext(), pollDuration));
 			pollStyleValue.setText(pollIsMultipleChoice ? R.string.compose_poll_multiple_choice : R.string.compose_poll_single_choice);
 		}else if(savedInstanceState==null && fragment.editingStatus!=null && fragment.editingStatus.poll!=null){
@@ -132,6 +145,8 @@ public class ComposePollViewController{
 			}
 			pollDuration=(int)fragment.editingStatus.poll.expiresAt.minus(fragment.editingStatus.createdAt.toEpochMilli(), ChronoUnit.MILLIS).getEpochSecond();
 			updatePollOptionHints();
+			updateRemoveButtonsVisibility();
+			updatePollValidationUi();
 			pollDurationValue.setText(UiUtils.formatDuration(fragment.getContext(), pollDuration));
 			pollIsMultipleChoice=fragment.editingStatus.poll.multiple;
 			pollStyleValue.setText(pollIsMultipleChoice ? R.string.compose_poll_multiple_choice : R.string.compose_poll_single_choice);
@@ -145,8 +160,10 @@ public class ComposePollViewController{
 		DraftPollOption option=new DraftPollOption();
 		option.view=LayoutInflater.from(fragment.getActivity()).inflate(R.layout.compose_poll_option, pollOptionsView, false);
 		option.edit=option.view.findViewById(R.id.edit);
+		option.removeBtn=option.view.findViewById(R.id.remove_poll_option);
 		option.dragger=option.view.findViewById(R.id.dragger_thingy);
 
+		option.removeBtn.setOnClickListener(v->removePollOption(option, true));
 		option.dragger.setOnLongClickListener(v->{
 			pollOptionsView.startDragging(option.view);
 			return true;
@@ -154,6 +171,7 @@ public class ComposePollViewController{
 		option.edit.addTextChangedListener(new SimpleTextWatcher(e->{
 			if(!fragment.isCreatingView())
 				pollChanged=true;
+			updatePollValidationUi();
 			fragment.updatePublishButtonState();
 		}));
 		option.view.setOutlineProvider(OutlineProviders.roundedRect(4));
@@ -166,9 +184,90 @@ public class ComposePollViewController{
 		pollOptions.add(option);
 		addPollOptionBtn.setEnabled(pollOptions.size()<maxPollOptions);
 		option.edit.addTextChangedListener(new LengthLimitHighlighter(fragment.getActivity(), maxPollOptionLength).setListener(isOverLimit->{
-			option.view.setForeground(fragment.getResources().getDrawable(isOverLimit ? R.drawable.bg_m3_outlined_text_field_error_nopad : R.drawable.bg_m3_outlined_text_field_nopad, fragment.getActivity().getTheme()));
+			option.isOverLimit=isOverLimit;
+			updateOptionBorder(option);
 		}));
 		return option;
+	}
+
+	private void removePollOption(DraftPollOption option, boolean animated){
+		if(pollOptions.size()<=2)
+			return;
+		if(animated)
+			UiUtils.beginLayoutTransition(pollWrap);
+		pollOptions.remove(option);
+		pollOptionsView.removeView(option.view);
+		pollChanged=true;
+		addPollOptionBtn.setEnabled(pollOptions.size()<maxPollOptions);
+		updatePollOptionHints();
+		updateRemoveButtonsVisibility();
+		updatePollValidationUi();
+		fragment.updatePublishButtonState();
+	}
+
+	private void updateRemoveButtonsVisibility(){
+		int vis=pollOptions.size()>2 ? View.VISIBLE : View.GONE;
+		for(DraftPollOption option:pollOptions){
+			if(option.removeBtn!=null)
+				option.removeBtn.setVisibility(vis);
+		}
+	}
+
+	private void updateOptionBorder(DraftPollOption option){
+		if(fragment.getActivity()==null)
+			return;
+		boolean showError=option.isOverLimit || option.isDuplicate || option.isOverDelete;
+		option.view.setForeground(fragment.getResources().getDrawable(
+				showError ? R.drawable.bg_m3_outlined_text_field_error_nopad : R.drawable.bg_m3_outlined_text_field_nopad,
+				fragment.getActivity().getTheme()));
+	}
+
+	private void updatePollValidationUi(){
+		if(pollErrorText==null)
+			return;
+		if(fragment.getActivity()==null || !fragment.isAdded())
+			return;
+		if(pollOptions.isEmpty()){
+			if(pollErrorText.getVisibility()!=View.GONE)
+				pollErrorText.setVisibility(View.GONE);
+			return;
+		}
+		ArrayList<String> raw=new ArrayList<>(pollOptions.size());
+		boolean allBlank=true;
+		for(DraftPollOption opt:pollOptions){
+			String text=opt.edit.getText().toString();
+			raw.add(text);
+			if(!text.trim().isEmpty())
+				allBlank=false;
+		}
+		PollValidator validation=PollValidator.validate(raw, maxPollOptions, maxPollOptionLength);
+		Set<Integer> duplicateIndices=PollValidator.findDuplicateIndices(raw);
+		for(int i=0;i<pollOptions.size();i++){
+			DraftPollOption opt=pollOptions.get(i);
+			boolean dup=duplicateIndices.contains(i);
+			if(opt.isDuplicate!=dup){
+				opt.isDuplicate=dup;
+				updateOptionBorder(opt);
+			}
+		}
+		String msg=null;
+		if(!validation.isValid() && !(validation.issue==PollValidator.Issue.TOO_FEW_OPTIONS && !pollChanged && allBlank)){
+			msg=switch(validation.issue){
+				case DUPLICATE_OPTION -> fragment.getString(R.string.poll_error_duplicate);
+				case TOO_FEW_OPTIONS -> fragment.getString(R.string.poll_error_too_few);
+				case OPTION_TOO_LONG -> fragment.getString(R.string.poll_error_too_long, maxPollOptionLength);
+				case TOO_MANY_OPTIONS -> fragment.getString(R.string.poll_error_too_many, maxPollOptions);
+				case NONE -> null;
+			};
+		}
+		if(msg!=null){
+			if(!TextUtils.equals(pollErrorText.getText(), msg))
+				pollErrorText.setText(msg);
+			if(pollErrorText.getVisibility()!=View.VISIBLE)
+				pollErrorText.setVisibility(View.VISIBLE);
+		}else if(pollErrorText.getVisibility()!=View.GONE){
+			pollErrorText.setVisibility(View.GONE);
+		}
 	}
 
 	private void updatePollOptionHints(){
@@ -253,12 +352,15 @@ public class ComposePollViewController{
 			for(int i=0;i<2;i++)
 				createDraftPollOption(false);
 			updatePollOptionHints();
+			updateRemoveButtonsVisibility();
+			updatePollValidationUi();
 		}else{
 			pollWrap.setVisibility(View.GONE);
 			addPollOptionBtn.setVisibility(View.VISIBLE);
 			pollOptionsView.removeAllViews();
 			pollOptions.clear();
 			pollDuration=24*3600;
+			updatePollValidationUi();
 		}
 	}
 
@@ -291,13 +393,17 @@ public class ComposePollViewController{
 	 * grapheme-over-limit options reject the poll, and at least two options
 	 * must remain. {@link PollValidator} is the pure, JVM-testable form.
 	 */
-	public boolean isPollValidForPosting(){
+	public PollValidator validatePoll(){
 		if(pollOptions.isEmpty())
-			return true;
+			return PollValidator.validate(Collections.emptyList(), maxPollOptions, maxPollOptionLength);
 		ArrayList<String> raw=new ArrayList<>(pollOptions.size());
 		for(DraftPollOption opt:pollOptions)
 			raw.add(opt.edit.getText().toString());
-		return PollValidator.validate(raw, maxPollOptions, maxPollOptionLength).isValid();
+		return PollValidator.validate(raw, maxPollOptions, maxPollOptionLength);
+	}
+
+	public boolean isPollValidForPosting(){
+		return validatePoll().isValid();
 	}
 
 	public static class PollValidator{
@@ -346,6 +452,26 @@ public class ComposePollViewController{
 				return new PollValidator(Issue.TOO_MANY_OPTIONS, -1);
 			return new PollValidator(Issue.NONE, -1);
 		}
+
+		/**
+		 * Returns the indices of all non-blank poll options whose trimmed text
+		 * appears more than once, so every offending row can be highlighted.
+		 */
+		public static Set<Integer> findDuplicateIndices(List<String> rawOptions){
+			HashMap<String, Integer> firstSeen=new HashMap<>();
+			HashSet<Integer> duplicates=new HashSet<>();
+			for(int i=0;i<rawOptions.size();i++){
+				String text=rawOptions.get(i).trim();
+				if(text.isEmpty())
+					continue;
+				Integer first=firstSeen.putIfAbsent(text, i);
+				if(first!=null){
+					duplicates.add(first);
+					duplicates.add(i);
+				}
+			}
+			return duplicates;
+		}
 	}
 
 	/**
@@ -376,6 +502,8 @@ public class ComposePollViewController{
 			opt.edit.setText(text);
 		}
 		updatePollOptionHints();
+		updateRemoveButtonsVisibility();
+		updatePollValidationUi();
 		pollDuration=d.expiresIn;
 		pollIsMultipleChoice=d.multiple;
 		pollDurationValue.setText(UiUtils.formatDuration(fragment.getContext(), pollDuration));
@@ -386,7 +514,11 @@ public class ComposePollViewController{
 	private static class DraftPollOption{
 		public EditText edit;
 		public View view;
+		public View removeBtn;
 		public View dragger;
+		public boolean isOverLimit;
+		public boolean isDuplicate;
+		public boolean isOverDelete;
 	}
 
 	private class OptionDragListener implements ReorderableLinearLayout.OnDragListener{
@@ -409,6 +541,7 @@ public class ComposePollViewController{
 			isOverDelete=false;
 			ReorderableLinearLayout.OnDragListener.super.onDragStart(view);
 			DraftPollOption dpo=(DraftPollOption) view.getTag();
+			dpo.isOverDelete=false;
 			int color=UiUtils.getThemeColor(fragment.getActivity(), R.attr.colorM3OnSurface);
 			ObjectAnimator anim=ObjectAnimator.ofArgb(dpo.edit, "backgroundColor", color & 0xffffff, color & 0x29ffffff);
 			anim.setDuration(150);
@@ -449,15 +582,14 @@ public class ComposePollViewController{
 					}
 				});
 				set.start();
-				UiUtils.beginLayoutTransition(pollWrap);
-				pollOptions.remove(dpo);
-				pollOptionsView.removeView(view);
-				addPollOptionBtn.setEnabled(pollOptions.size()<maxPollOptions);
+				removePollOption(dpo, true);
 				if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.R){
 					UiUtils.playVibrationEffectIfSupported(fragment.getActivity(), VibrationEffect.Composition.PRIMITIVE_QUICK_RISE);
 				}
 				return;
 			}
+			dpo.isOverDelete=false;
+			updateOptionBorder(dpo);
 			ReorderableLinearLayout.OnDragListener.super.onDragEnd(view);
 			int color=UiUtils.getThemeColor(fragment.getActivity(), R.attr.colorM3OnSurface);
 			ObjectAnimator anim=ObjectAnimator.ofArgb(dpo.edit, "backgroundColor", color & 0x29ffffff, color & 0xffffff);
@@ -489,7 +621,8 @@ public class ComposePollViewController{
 				isOverDelete=newOverDelete;
 				if(newOverDelete)
 					view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-				dpo.view.setForeground(fragment.getResources().getDrawable(newOverDelete || dpo.edit.length()>maxPollOptionLength ? R.drawable.bg_m3_outlined_text_field_error_nopad : R.drawable.bg_m3_outlined_text_field_nopad, fragment.getActivity().getTheme()));
+				dpo.isOverDelete=newOverDelete;
+				updateOptionBorder(dpo);
 				int errorContainer=UiUtils.getThemeColor(fragment.getActivity(), R.attr.colorM3ErrorContainer);
 				int surface=UiUtils.getThemeColor(fragment.getActivity(), R.attr.colorM3Surface);
 				AnimatorSet set=new AnimatorSet();

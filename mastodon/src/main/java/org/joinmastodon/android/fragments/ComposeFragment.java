@@ -41,6 +41,7 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.DatePicker;
 import android.widget.EditText;
@@ -50,6 +51,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.TimePicker;
 import android.widget.Toast;
@@ -146,6 +148,7 @@ import java.util.stream.Collectors;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import me.grishka.appkit.Nav;
 import me.grishka.appkit.api.Callback;
 import me.grishka.appkit.api.ErrorResponse;
@@ -1204,11 +1207,17 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	public boolean onOptionsItemSelected(MenuItem item){
 		if(item.getItemId()==R.id.publish){
 			if(GlobalUserPreferences.altTextReminders && editingStatus==null)
-				checkAltTextsAndPublish();
+				checkAltTextsAndRun(this::publish, R.string.alt_text_reminder_post_anyway);
 			else
 				publish();
 		}else if(item.getItemId()==R.id.schedule){
-			onScheduleClicked();
+			if(!extraSegments.isEmpty()){
+				onScheduleClicked();
+			}else if(GlobalUserPreferences.altTextReminders && editingStatus==null){
+				checkAltTextsAndRun(this::onScheduleClicked, R.string.schedule);
+			}else{
+				onScheduleClicked();
+			}
 		}
 		return true;
 	}
@@ -1392,7 +1401,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		return true;
 	}
 
-	private void checkAltTextsAndPublish(){
+	private void checkAltTextsAndRun(Runnable action, @StringRes int positiveButtonText){
 		// MAMMUT (§4) — the reminder covers every segment's media.
 		int count=mediaViewController.getMissingAltTextAttachmentCount();
 		boolean allImages=mediaViewController.areAllAttachmentsImages();
@@ -1401,7 +1410,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			allImages &= ts.mediaController.areAllAttachmentsImages();
 		}
 		if(count==0){
-			publish();
+			action.run();
 		}else{
 			String msg=getResources().getQuantityString(allImages ? R.plurals.alt_text_reminder_x_images : R.plurals.alt_text_reminder_x_attachments,
 					count, switch(count){
@@ -1414,7 +1423,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			new M3AlertDialogBuilder(getActivity())
 					.setTitle(R.string.alt_text_reminder_title)
 					.setMessage(msg)
-					.setPositiveButton(R.string.alt_text_reminder_post_anyway, (dlg, item)->publish())
+					.setPositiveButton(positiveButtonText, (dlg, item)->action.run())
 					.setNegativeButton(R.string.cancel, null)
 					.show();
 		}
@@ -1784,12 +1793,24 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		// computed — an empty or over-limit lead segment keeps it off.
 		if(getActivity()==null)
 			return;
-		String msg=getResources().getQuantityString(R.plurals.thread_partial_publish, publishedCount, publishedCount);
+		String summary=getResources().getQuantityString(R.plurals.thread_partial_publish, publishedCount, publishedCount);
+		String serverError=error instanceof MastodonErrorResponse me ? me.error : null;
+		String msg=formatPartialPublishMessage(summary, serverError);
 		new M3AlertDialogBuilder(getActivity())
 				.setTitle(R.string.post_failed)
 				.setMessage(msg)
-				.setPositiveButton(R.string.ok, null)
+				.setPositiveButton(R.string.retry, (dlg, btn)->publish())
+				.setNegativeButton(R.string.cancel, null)
 				.show();
+	}
+
+	static String formatPartialPublishMessage(String summary, String serverError){
+		if(serverError==null)
+			return summary;
+		String trimmed=serverError.trim();
+		if(trimmed.isEmpty())
+			return summary;
+		return summary+"\n\n"+trimmed;
 	}
 
 	/**
@@ -2012,19 +2033,53 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 
 	private void showScheduleTimePicker(LocalDate date){
 		ZonedDateTime def=defaultScheduleInstant().atZone(ZoneId.systemDefault());
+		LinearLayout container=new LinearLayout(getActivity());
+		container.setOrientation(LinearLayout.VERTICAL);
+
 		TimePicker picker=new TimePicker(getActivity());
 		picker.setIs24HourView(android.text.format.DateFormat.is24HourFormat(getActivity()));
 		picker.setHour(def.getHour());
 		picker.setMinute(def.getMinute());
-		new M3AlertDialogBuilder(getActivity())
+		container.addView(picker);
+
+		TextView errorView=new TextView(getActivity());
+		errorView.setTextAppearance(R.style.m3_body_small);
+		errorView.setTypeface(MammutTypeface.apply(errorView.getTypeface()));
+		errorView.setTextColor(UiUtils.getThemeColor(getActivity(), R.attr.colorM3Error));
+		errorView.setPadding(V.dp(24), V.dp(8), V.dp(24), 0);
+		errorView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+		errorView.setVisibility(View.GONE);
+		container.addView(errorView);
+
+		picker.setOnTimeChangedListener((view, hourOfDay, minute)->errorView.setVisibility(View.GONE));
+
+		ScrollView scrollView=new ScrollView(getActivity());
+		scrollView.addView(container);
+
+		AlertDialog dialog=new M3AlertDialogBuilder(getActivity())
 				.setTitle(R.string.schedule_pick_time)
-				.setView(picker)
-				.setPositiveButton(R.string.ok, (dlg, which)->{
-					ZonedDateTime chosen=LocalDateTime.of(date, LocalTime.of(picker.getHour(), picker.getMinute())).atZone(ZoneId.systemDefault());
-					validateAndSchedule(chosen.toInstant());
-				})
+				.setView(scrollView)
+				.setPositiveButton(R.string.ok, null)
 				.setNegativeButton(R.string.cancel, null)
 				.show();
+		Button positive=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+		if(positive!=null){
+			positive.setOnClickListener(v->{
+				if(!dialog.isShowing())
+					return;
+				ZonedDateTime chosen=LocalDateTime.of(date, LocalTime.of(picker.getHour(), picker.getMinute())).atZone(ZoneId.systemDefault());
+				Instant when=chosen.toInstant();
+				int errorRes=validateScheduleInstant(when, Instant.now());
+				if(errorRes!=0){
+					errorView.setText(errorRes);
+					errorView.setVisibility(View.VISIBLE);
+					return;
+				}
+				positive.setEnabled(false);
+				dialog.dismiss();
+				actuallySchedule(when);
+			});
+		}
 	}
 
 	/**
@@ -2032,13 +2087,19 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	 * never silently moved; beyond a year is refused the same way, never
 	 * clamped.
 	 */
+	@StringRes
+	static int validateScheduleInstant(Instant when, Instant now){
+		if(when.isBefore(now.plus(5, ChronoUnit.MINUTES)))
+			return R.string.schedule_too_soon;
+		if(when.isAfter(now.plus(365, ChronoUnit.DAYS)))
+			return R.string.schedule_too_far;
+		return 0;
+	}
+
 	private void validateAndSchedule(Instant when){
-		if(when.isBefore(minScheduleInstant())){
-			Toast.makeText(getActivity(), R.string.schedule_too_soon, Toast.LENGTH_LONG).show();
-			return;
-		}
-		if(when.isAfter(maxScheduleInstant())){
-			Toast.makeText(getActivity(), R.string.schedule_too_far, Toast.LENGTH_LONG).show();
+		int errorRes=validateScheduleInstant(when, Instant.now());
+		if(errorRes!=0){
+			Toast.makeText(getActivity(), errorRes, Toast.LENGTH_LONG).show();
 			return;
 		}
 		actuallySchedule(when);
@@ -2069,7 +2130,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			scheduleButton.setEnabled(false);
 		V.setVisibilityAnimated(sendProgress, View.VISIBLE);
 
-		saveAllAltTextsBeforePublishing(()->doSchedule(when), this::handleScheduleError);
+		saveAllAltTextsBeforePublishing(()->doSchedule(when), err->handleScheduleError(err, when));
 	}
 
 	private void doSchedule(Instant when){
@@ -2117,7 +2178,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 
 					@Override
 					public void onError(ErrorResponse error){
-						handleScheduleError(error);
+						handleScheduleError(error, when);
 					}
 				})
 				.exec(accountID);
@@ -2130,7 +2191,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	 * autosave is not suppressed either. The composer stays open with the
 	 * text still in it.
 	 */
-	private void handleScheduleError(ErrorResponse error){
+	private void handleScheduleError(ErrorResponse error, Instant when){
 		dismissSendingOverlay();
 		if(publishButton!=null)
 			publishButton.setEnabled(true);
@@ -2142,7 +2203,8 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			new M3AlertDialogBuilder(getActivity())
 					.setTitle(R.string.post_failed)
 					.setMessage(me.error)
-					.setPositiveButton(R.string.ok, null)
+					.setPositiveButton(R.string.retry, (dlg, btn)->validateAndSchedule(when))
+					.setNegativeButton(R.string.cancel, null)
 					.show();
 		}else{
 			error.showToast(getActivity());
