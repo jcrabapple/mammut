@@ -774,6 +774,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			currentRequest=null;
 			dataLoading=false;
 		}
+		cancelRelationshipRequests();
 		if(listMode==ListMode.FOLLOWING){
 			relationships.clear();
 			AccountSessionManager.get(accountID).refreshFollowedHashtags();
