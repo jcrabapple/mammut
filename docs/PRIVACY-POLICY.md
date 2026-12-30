@@ -43,5 +43,5 @@ Mammut is not directed at children under 13.
 ## Contact
 
 Jason Crabtree  
-Email: `<YOUR_SUPPORT_EMAIL>`  
+Email: `jason@pixelmarkweb.com`  
 Source & issues: https://github.com/jcrabapple/mammut/issues
