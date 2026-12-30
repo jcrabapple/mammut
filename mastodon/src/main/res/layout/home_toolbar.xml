@@ -25,9 +25,10 @@
 		android:paddingEnd="12dp">
 		<ImageView
 			android:id="@+id/timeline_icon"
-			android:layout_width="wrap_content"
-			android:layout_height="wrap_content"
+			android:layout_width="20dp"
+			android:layout_height="20dp"
 			android:layout_gravity="center_vertical"
+			android:tint="?colorM3Outline"
 			android:src="@drawable/ic_fluent_home_24_regular"/>
 		<FrameLayout
 			android:layout_width="wrap_content"
@@ -44,21 +45,22 @@
 			<LinearLayout
 				android:layout_width="wrap_content"
 				android:layout_height="wrap_content"
-				android:layout_marginStart="16dp"
+				android:layout_marginStart="12dp"
 				android:orientation="vertical">
 				<TextView
 					style="@style/action_bar_title"
 					android:id="@+id/timeline_title"
 					android:layout_width="wrap_content"
 					android:layout_height="wrap_content"
-					android:drawablePadding="8dp"
+					android:drawablePadding="6dp"
+					android:drawableTint="?colorM3Outline"
 					android:drawableEnd="@drawable/ic_fluent_chevron_down_16_filled"/>
 				<TextView
 					android:id="@+id/timeline_subtitle"
 					android:layout_width="wrap_content"
 					android:layout_height="wrap_content"
-					android:textAppearance="@style/m3_label_medium"
-					android:textColor="?colorM3OnSurfaceVariant"
+					android:textAppearance="@style/m3_body_small"
+					android:textColor="?colorM3Outline"
 					android:visibility="gone"/>
 			</LinearLayout>
 		</FrameLayout>

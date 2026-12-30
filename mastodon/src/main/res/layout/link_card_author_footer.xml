@@ -5,8 +5,8 @@
 	android:layout_width="match_parent"
 	android:layout_height="wrap_content"
 	android:minHeight="40dp"
-	android:paddingHorizontal="16dp"
-	android:paddingVertical="8dp"
+	android:paddingHorizontal="14dp"
+	android:paddingVertical="10dp"
 	android:gravity="center_vertical"
 	android:background="@drawable/bg_link_card_author">
 
@@ -16,10 +16,11 @@
 		android:layout_height="wrap_content"
 		android:singleLine="true"
 		android:ellipsize="end"
-		android:textAppearance="@style/m3_body_medium"
-		android:textColor="?colorM3OnSurfaceVariant"
-		android:drawablePadding="8dp"
+		android:textAppearance="@style/m3_body_small"
+		android:textColor="?colorM3Outline"
+		android:drawablePadding="6dp"
 		android:drawableTint="?colorM3Outline"
+		android:gravity="center_vertical"
 		tools:text="By"/>
 
 	<LinearLayout
@@ -29,7 +30,8 @@
 		android:minHeight="24dp"
 		android:orientation="horizontal"
 		android:layout_marginHorizontal="8dp"
-		android:paddingHorizontal="6dp"
+		android:paddingHorizontal="8dp"
+		android:paddingVertical="2dp"
 		android:gravity="center_vertical"
 		android:background="@drawable/bg_link_card_author_chip">
 
@@ -46,10 +48,10 @@
 			android:layout_width="wrap_content"
 			android:layout_height="wrap_content"
 			android:singleLine="true"
-			android:textSize="14dp"
+			android:textSize="13dp"
 			android:fontFamily="sans-serif-medium"
 			android:textColor="?colorM3OnSurface"
-			android:layout_marginStart="4dp"
+			android:layout_marginStart="6dp"
 			tools:text="John Appleseed"/>
 	</LinearLayout>
 
@@ -59,8 +61,8 @@
 		android:layout_height="wrap_content"
 		android:singleLine="true"
 		android:ellipsize="end"
-		android:textAppearance="@style/m3_body_medium"
-		android:textColor="?colorM3OnSurfaceVariant"
+		android:textAppearance="@style/m3_body_small"
+		android:textColor="?colorM3Outline"
 		tools:text="some languages might need this"/>
 
 </LinearLayout>

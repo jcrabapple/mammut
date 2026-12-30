@@ -25,6 +25,7 @@ import org.joinmastodon.android.ui.ReadLaterActions;
 import org.joinmastodon.android.ui.TopLinksGrouping;
 import org.joinmastodon.android.ui.displayitems.StatusDisplayItem;
 import org.joinmastodon.android.ui.drawables.BlurhashCrossfadeDrawable;
+import org.joinmastodon.android.ui.drawables.QuoteCardDrawable;
 import org.joinmastodon.android.ui.text.HtmlParser;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.parceler.Parcels;
@@ -44,6 +45,7 @@ public class LinkCardHolder<T extends LinkCardHolder.LinkCardProvider> extends S
 	private final ImageButton readLaterBtn;
 	private final boolean isLarge;
 	private final Drawable logoIcon;
+	private final QuoteCardDrawable defaultCardSurface;
 	private final String accountID;
 	private Activity activity;
 	private boolean tryResolving=true;
@@ -70,21 +72,25 @@ public class LinkCardHolder<T extends LinkCardHolder.LinkCardProvider> extends S
 		if(readLaterBtn!=null)
 			readLaterBtn.setOnClickListener(this::onReadLaterClick);
 
+		defaultCardSurface=new QuoteCardDrawable(context, false);
+		defaultCardSurface.setAccentEnabled(false);
+
 		inner.setOnClickListener(this::onClick);
-		inner.setOutlineProvider(OutlineProviders.roundedRect(8));
+		inner.setBackground(defaultCardSurface);
+		inner.setOutlineProvider(OutlineProviders.roundedRect(QuoteCardDrawable.CORNER_RADIUS_DP));
 		inner.setClipToOutline(true);
 		if(!isLarge){
-			photo.setOutlineProvider(OutlineProviders.roundedRect(4));
+			photo.setOutlineProvider(OutlineProviders.roundedRect(10));
 		}else{
-			photo.setOutlineProvider(OutlineProviders.topRoundedRect(7));
+			photo.setOutlineProvider(OutlineProviders.topRoundedRect(QuoteCardDrawable.CORNER_RADIUS_DP-1));
 		}
 		photo.setClipToOutline(true);
-		authorAva.setOutlineProvider(OutlineProviders.roundedRect(3));
+		authorAva.setOutlineProvider(OutlineProviders.roundedRect(4));
 		authorAva.setClipToOutline(true);
 		authorChip.setOnClickListener(this::onAuthorChipClick);
 
 		logoIcon=context.getResources().getDrawable(R.drawable.ic_ntf_logo, context.getTheme()).mutate();
-		logoIcon.setBounds(0, 0, V.dp(17), V.dp(17));
+		logoIcon.setBounds(0, 0, V.dp(15), V.dp(15));
 	}
 
 	@SuppressLint("SetTextI18n")
@@ -147,8 +153,13 @@ public class LinkCardHolder<T extends LinkCardHolder.LinkCardProvider> extends S
 			photo.setImageDrawable(crossfadeDrawable);
 			didClear=false;
 		}else{
-			photo.setBackgroundColor(UiUtils.getThemeColor(itemView.getContext(), R.attr.colorM3SurfaceVariant));
-			photo.setImageTintList(ColorStateList.valueOf(UiUtils.getThemeColor(itemView.getContext(), R.attr.colorM3Outline)));
+			int surface=UiUtils.getThemeColor(itemView.getContext(), R.attr.colorM3Surface);
+			int surfaceVariant=UiUtils.getThemeColor(itemView.getContext(), R.attr.colorM3SurfaceVariant);
+			int accent=UiUtils.getThemeColor(itemView.getContext(), R.attr.colorM3Secondary);
+			int placeholderBg=QuoteCardDrawable.computeFillColor(surface, surfaceVariant, accent, UiUtils.isDarkTheme());
+			photo.setBackgroundColor(placeholderBg);
+			int outlineColor=UiUtils.getThemeColor(itemView.getContext(), R.attr.colorM3Outline);
+			photo.setImageTintList(ColorStateList.valueOf((outlineColor & 0x00FFFFFF) | 0x99000000));
 			photo.setScaleType(ImageView.ScaleType.CENTER);
 			photo.setImageResource(R.drawable.ic_feed_48px);
 		}
@@ -175,7 +186,7 @@ public class LinkCardHolder<T extends LinkCardHolder.LinkCardProvider> extends S
 		readLaterBtn.setImageResource(saved
 				? R.drawable.ic_fluent_checkmark_circle_20_regular
 				: R.drawable.ic_fluent_reading_list_add_20_regular);
-		int tintAttr=saved ? R.attr.colorM3Primary : R.attr.colorM3OnSurfaceVariant;
+		int tintAttr=saved ? R.attr.colorM3Primary : R.attr.colorM3Outline;
 		readLaterBtn.setImageTintList(ColorStateList.valueOf(UiUtils.getThemeColor(itemView.getContext(), tintAttr)));
 		readLaterBtn.setAlpha(inFlight ? 0.45f : 1f);
 		readLaterBtn.setEnabled(!inFlight);
@@ -223,8 +234,13 @@ public class LinkCardHolder<T extends LinkCardHolder.LinkCardProvider> extends S
 		if(this.elevatedInnerSurface==elevated)
 			return;
 		this.elevatedInnerSurface=elevated;
-		inner.setBackgroundResource(elevated ? R.drawable.bg_top_link_article_card : 0);
-		inner.setForeground(itemView.getContext().getDrawable(elevated ? R.drawable.fg_top_link_article_card : R.drawable.fg_link_card));
+		if(elevated){
+			inner.setBackgroundResource(R.drawable.bg_top_link_article_card);
+			inner.setForeground(itemView.getContext().getDrawable(R.drawable.fg_top_link_article_card));
+		}else{
+			inner.setBackground(defaultCardSurface);
+			inner.setForeground(itemView.getContext().getDrawable(R.drawable.fg_link_card));
+		}
 	}
 
 	private void onClick(View v){

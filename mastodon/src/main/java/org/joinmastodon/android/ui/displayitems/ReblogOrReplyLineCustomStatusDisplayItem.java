@@ -175,8 +175,8 @@ public class ReblogOrReplyLineCustomStatusDisplayItem extends StatusDisplayItem{
 				text.setTextSize(TypedValue.COMPLEX_UNIT_PX, defaultTextSizePx);
 			Context ctx = itemView.getContext();
 			// Fully deterministic under recycling: address rows carry an attr,
-			// everything else returns to the layout's ?colorM3OnSurface.
-			text.setTextColor(UiUtils.getThemeColor(ctx, item.textColorAttr!=0 ? item.textColorAttr : R.attr.colorM3OnSurface));
+			// everything else returns to the layout's muted ?colorM3Outline.
+			text.setTextColor(UiUtils.getThemeColor(ctx, item.textColorAttr!=0 ? item.textColorAttr : R.attr.colorM3Outline));
 			text.setCompoundDrawablesRelativeWithIntrinsicBounds(item.icon, 0, item.iconEnd, 0);
 			text.setOnClickListener(item.handleClick);
 			text.setEnabled(!item.inset && item.handleClick != null);

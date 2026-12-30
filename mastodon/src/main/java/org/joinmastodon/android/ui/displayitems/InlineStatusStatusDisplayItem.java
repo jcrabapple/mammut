@@ -13,6 +13,7 @@ import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.ui.OutlineProviders;
+import org.joinmastodon.android.ui.drawables.QuoteCardDrawable;
 import org.joinmastodon.android.ui.text.CustomEmojiSpan;
 import org.joinmastodon.android.ui.text.HtmlParser;
 import org.joinmastodon.android.ui.utils.CustomEmojiHelper;
@@ -90,13 +91,19 @@ public class InlineStatusStatusDisplayItem extends StatusDisplayItem{
 
 		public Holder(Context context, ViewGroup parent){
 			super(context, R.layout.display_item_inline_status, parent);
+			View card=findViewById(R.id.inline_status_card);
+			if(card!=null){
+				QuoteCardDrawable bg=new QuoteCardDrawable(context, false);
+				bg.setAccentEnabled(false);
+				card.setBackground(bg);
+			}
 			name=findViewById(R.id.name);
 			username=findViewById(R.id.username);
 			text=findViewById(R.id.text);
 			ava=findViewById(R.id.ava);
 			header=findViewById(R.id.header);
 
-			ava.setOutlineProvider(OutlineProviders.roundedRect(4));
+			ava.setOutlineProvider(OutlineProviders.roundedRect(5));
 			ava.setClipToOutline(true);
 		}
 
@@ -112,7 +119,7 @@ public class InlineStatusStatusDisplayItem extends StatusDisplayItem{
 				icon.setBounds(0, 0, V.dp(16), V.dp(16));
 				text.setCompoundDrawablesRelative(icon, null, null, null);
 			}else{
-				text.setTextColor(UiUtils.getThemeColor(itemView.getContext(), R.attr.colorM3OnSurfaceVariant));
+				text.setTextColor(UiUtils.getThemeColor(itemView.getContext(), R.attr.colorM3OnSurface));
 				text.setCompoundDrawables(null, null, null, null);
 				text.setText(item.parsedPostText);
 			}

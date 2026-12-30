@@ -96,7 +96,7 @@ public class AccountViewHolder extends BindableViewHolder<AccountViewModel> impl
 		actionProgress=findViewById(R.id.action_progress);
 		menuButton=findViewById(R.id.options_btn);
 
-		avatar.setOutlineProvider(OutlineProviders.roundedRect(10));
+		avatar.setOutlineProvider(OutlineProviders.roundedRect(11));
 		avatar.setClipToOutline(true);
 
 		button.setOnClickListener(this::onButtonClick);
@@ -134,20 +134,24 @@ public class AccountViewHolder extends BindableViewHolder<AccountViewModel> impl
 			followers.setText(followersFormatted);
 		}
 		if(verifiedLink!=null){
-			boolean hasVerifiedLink=item.verifiedLink!=null;
-			if(!hasVerifiedLink)
-				verifiedLink.setText(R.string.no_verified_link);
-			else
+			boolean hasVerifiedLink=shouldShowVerifiedLink(item.verifiedLink);
+			verifiedLink.setVisibility(hasVerifiedLink ? View.VISIBLE : View.GONE);
+			if(hasVerifiedLink){
 				verifiedLink.setText(item.verifiedLink);
-			verifiedLink.setCompoundDrawablesRelativeWithIntrinsicBounds(hasVerifiedLink ? R.drawable.ic_check_small_16px : R.drawable.ic_help_16px, 0, 0, 0);
-			int tintColor=UiUtils.getThemeColor(fragment.getActivity(), hasVerifiedLink ? R.attr.colorM3Primary : R.attr.colorM3Secondary);
-			verifiedLink.setTextColor(tintColor);
-			verifiedLink.setCompoundDrawableTintList(ColorStateList.valueOf(tintColor));
+				verifiedLink.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_check_small_16px, 0, 0, 0);
+				int tintColor=UiUtils.getThemeColor(fragment.getActivity(), R.attr.colorM3Tertiary);
+				verifiedLink.setTextColor(tintColor);
+				verifiedLink.setCompoundDrawableTintList(ColorStateList.valueOf(tintColor));
+			}
 		}
 		bindRelationship();
 		if(showBio){
 			bio.setText(item.parsedBio);
 		}
+	}
+
+	public static boolean shouldShowVerifiedLink(String verifiedLink){
+		return verifiedLink!=null && !verifiedLink.isEmpty();
 	}
 
 	public void bindRelationship(){
@@ -158,7 +162,7 @@ public class AccountViewHolder extends BindableViewHolder<AccountViewModel> impl
 			button.setVisibility(View.GONE);
 		}else{
 			button.setVisibility(View.VISIBLE);
-			UiUtils.setRelationshipToActionButtonM3(rel, button);
+			UiUtils.setRelationshipToActionButtonM3(rel, button, true);
 		}
 	}
 

@@ -916,19 +916,23 @@ public class UiUtils{
 	}
 
 	public static void setRelationshipToActionButtonM3(Relationship relationship, Button button){
+		setRelationshipToActionButtonM3(relationship, button, false);
+	}
+
+	public static void setRelationshipToActionButtonM3(Relationship relationship, Button button, boolean compactList){
 		int styleRes;
 		if(relationship.blocking){
 			button.setText(R.string.button_blocked);
 			styleRes=R.style.Widget_Mastodon_M3_Button_Tonal_Error;
 		}else if(relationship.blockedBy){
 			button.setText(R.string.button_follow);
-			styleRes=R.style.Widget_Mastodon_M3_Button_Filled;
+			styleRes=compactList ? R.style.Widget_Mastodon_M3_Button_Outlined : R.style.Widget_Mastodon_M3_Button_Filled;
 		}else if(relationship.requested){
 			button.setText(R.string.button_follow_pending);
 			styleRes=R.style.Widget_Mastodon_M3_Button_Tonal;
 		}else if(!relationship.following){
 			button.setText(relationship.followedBy ? R.string.follow_back : R.string.button_follow);
-			styleRes=R.style.Widget_Mastodon_M3_Button_Filled;
+			styleRes=compactList ? R.style.Widget_Mastodon_M3_Button_Outlined : R.style.Widget_Mastodon_M3_Button_Filled;
 		}else{
 			button.setText(R.string.button_following);
 			styleRes=R.style.Widget_Mastodon_M3_Button_Tonal;

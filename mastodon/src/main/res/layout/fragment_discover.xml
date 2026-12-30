@@ -24,8 +24,10 @@
 				<LinearLayout
 					android:id="@+id/search_wrap"
 					android:layout_width="match_parent"
-					android:layout_height="56dp"
-					android:layout_margin="16dp"
+					android:layout_height="52dp"
+					android:layout_marginHorizontal="16dp"
+					android:layout_marginTop="12dp"
+					android:layout_marginBottom="4dp"
 					android:orientation="horizontal"
 					android:background="@drawable/bg_m3_surface3">
 
@@ -33,10 +35,12 @@
 						android:id="@+id/search_back"
 						android:layout_width="40dp"
 						android:layout_height="40dp"
-						android:layout_margin="8dp"
+						android:layout_gravity="center_vertical"
+						android:layout_marginStart="6dp"
+						android:layout_marginEnd="6dp"
 						android:contentDescription="@string/back"
 						android:background="@drawable/bg_round_ripple"
-						android:tint="?colorM3OnSurfaceVariant"
+						android:tint="?colorM3Outline"
 						android:src="@drawable/ic_search_24px"/>
 
 					<TextView
@@ -47,7 +51,7 @@
 						android:gravity="center_vertical|start"
 						android:textAlignment="viewStart"
 						android:singleLine="true"
-						android:textColor="?colorM3OnSurfaceVariant"
+						android:textColor="?colorM3Outline"
 						android:textAppearance="@style/m3_body_large"
 						android:text="@string/search_mastodon"/>
 
@@ -55,10 +59,12 @@
 						android:id="@+id/search_scan_qr"
 						android:layout_width="40dp"
 						android:layout_height="40dp"
-						android:layout_margin="8dp"
+						android:layout_gravity="center_vertical"
+						android:layout_marginStart="6dp"
+						android:layout_marginEnd="6dp"
 						android:contentDescription="@string/scan_qr_code"
 						android:background="@drawable/bg_round_ripple"
-						android:tint="?colorM3OnSurfaceVariant"
+						android:tint="?colorM3Outline"
 						android:src="@drawable/ic_qr_code_scanner_24px"/>
 
 				</LinearLayout>
@@ -72,25 +78,25 @@
 				<org.joinmastodon.android.ui.tabs.TabLayout
 					android:id="@+id/tabbar"
 					android:layout_width="match_parent"
-					android:layout_height="48dp"
-					app:tabGravity="start"
-					app:tabIndicator="@drawable/tab_indicator_m3"
+					android:layout_height="44dp"
+					app:tabGravity="fill"
+					app:tabIndicator="@drawable/tab_indicator_m3_inset"
 					app:tabIndicatorAnimationMode="elastic"
 					app:tabIndicatorColor="?colorM3Primary"
-					app:tabIndicatorFullWidth="false"
-					app:tabMinWidth="90dp"
-					app:tabMode="auto"
+					app:tabIndicatorFullWidth="true"
+					app:tabMinWidth="0dp"
+					app:tabMode="fixed"
 					android:background="?colorM3Surface"/>
 
 				<org.joinmastodon.android.ui.tabs.TabLayout
 					android:id="@+id/search_tabbar"
 					android:layout_width="match_parent"
-					android:layout_height="48dp"
+					android:layout_height="44dp"
 					app:tabGravity="fill"
-					app:tabIndicator="@drawable/tab_indicator_m3"
+					app:tabIndicator="@drawable/tab_indicator_m3_inset"
 					app:tabIndicatorAnimationMode="elastic"
 					app:tabIndicatorColor="?colorM3Primary"
-					app:tabIndicatorFullWidth="false"
+					app:tabIndicatorFullWidth="true"
 					app:tabMinWidth="0dp"
 					app:tabMode="fixed"
 					android:visibility="gone"

@@ -99,7 +99,7 @@ public class DiscoverFragment extends AppKitFragment implements ScrollableToTop{
 			tabViews[i]=tabView;
 		}
 
-		tabLayout.setTabTextColors(UiUtils.getThemeColor(getActivity(), R.attr.colorM3OnSurfaceVariant), UiUtils.getThemeColor(getActivity(), R.attr.colorM3Primary));
+		tabLayout.setTabTextColors(UiUtils.getThemeColor(getActivity(), R.attr.colorM3Outline), UiUtils.getThemeColor(getActivity(), R.attr.colorM3Primary));
 		tabLayout.setTabTextSize(V.dp(14));
 
 		pager.setOffscreenPageLimit(4);

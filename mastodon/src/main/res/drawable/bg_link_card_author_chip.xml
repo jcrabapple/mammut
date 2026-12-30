@@ -2,8 +2,9 @@
 <ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="@color/m3_on_surface_overlay">
 	<item>
 		<shape>
-			<solid android:color="?colorM3SurfaceVariant"/>
-			<corners android:radius="6dp"/>
+			<solid android:color="@color/m3_on_surface_overlay_subtle"/>
+			<stroke android:color="?colorM3OutlineVariant" android:width="1dp"/>
+			<corners android:radius="8dp"/>
 		</shape>
 	</item>
 </ripple>
