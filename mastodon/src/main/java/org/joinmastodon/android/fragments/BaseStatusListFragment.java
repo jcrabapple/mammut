@@ -68,6 +68,7 @@ import org.parceler.Parcels;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -110,6 +111,8 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	protected HashMap<String, Status> knownStatuses=new HashMap<>();
 	protected HashSet<APIRequest<?>> requestsToCancelWhenListClears=new HashSet<>();
 	private final NestedQuoteLoader nestedQuoteLoader=new NestedQuoteLoader(knownStatuses);
+	private final RelationshipLoader relationshipLoader=new RelationshipLoader(relationships);
+	private final HashSet<APIRequest<?>> activeRelationshipRequests=new HashSet<>();
 	private SpringAnimation listShakeAnimation;
 	private StatusListItemDecoration statusListItemDecoration;
 	private final PostSeparationPolicy.AlternatingPostParityTracker postParityTracker=new PostSeparationPolicy.AlternatingPostParityTracker();
@@ -379,6 +382,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		postParityTracker.clear();
 		if(statusListItemDecoration!=null)
 			statusListItemDecoration.markPostBlocksDirty();
+		cancelRelationshipRequests();
 		for(APIRequest<?> req:requestsToCancelWhenListClears){
 			req.cancel();
 		}
@@ -1192,42 +1196,129 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		onRelationshipsLoaded(id!=null ? Collections.singleton(id) : Collections.emptySet());
 	}
 
-	protected void loadRelationships(Set<String> ids){
-		if(ids.isEmpty())
-			return;
-		List<String> toLoad=ids.stream().filter(id->!relationships.containsKey(id)).collect(Collectors.toList());
-		if(toLoad.isEmpty())
-			return;
-		// Batch into chunks of 40 so large initial cached loads never exceed server id[] limits.
-		final int batchSize=40;
-		for(int i=0;i<toLoad.size();i+=batchSize){
-			List<String> chunk=toLoad.subList(i, Math.min(toLoad.size(), i+batchSize));
-			// TODO somehow manage these and cancel outstanding requests on refresh
-			new GetAccountRelationships(chunk)
-					.setCallback(new Callback<>(){
-						@Override
-						public void onSuccess(List<Relationship> result){
-							if(result==null || result.isEmpty()){
-								onRelationshipsLoaded(Collections.emptySet());
-								return;
-							}
-							HashSet<String> updatedIDs=new HashSet<>(result.size());
-							for(Relationship r:result){
-								relationships.put(r.id, r);
-								org.joinmastodon.android.api.FediScrobbleClient.recordRelationship(accountID, r.id, r.following);
-								if(r.id!=null)
-									updatedIDs.add(r.id);
-							}
-							onRelationshipsLoaded(updatedIDs);
-						}
+	static final int RELATIONSHIP_BATCH_SIZE=40;
 
-						@Override
-						public void onError(ErrorResponse error){
-
-						}
-					})
-					.exec(accountID);
+	static final class RelationshipLoader{
+		@FunctionalInterface
+		interface ChunkDispatcher{
+			void dispatch(List<String> chunk, int generation);
 		}
+
+		@FunctionalInterface
+		interface RelationshipRecorder{
+			void record(Relationship relationship);
+		}
+
+		private final Map<String, Relationship> relationships;
+		private final HashSet<String> inFlightIDs=new HashSet<>();
+		private int generation;
+
+		RelationshipLoader(Map<String, Relationship> relationships){
+			this.relationships=relationships;
+		}
+
+		void load(Collection<String> ids, ChunkDispatcher dispatcher){
+			if(ids==null || ids.isEmpty())
+				return;
+			ArrayList<String> toLoad=new ArrayList<>();
+			for(String id:ids){
+				if(id==null || relationships.containsKey(id) || inFlightIDs.contains(id))
+					continue;
+				inFlightIDs.add(id);
+				toLoad.add(id);
+			}
+			if(toLoad.isEmpty())
+				return;
+			int requestGeneration=generation;
+			for(int i=0;i<toLoad.size();i+=RELATIONSHIP_BATCH_SIZE){
+				if(requestGeneration!=generation)
+					return;
+				List<String> chunk=new ArrayList<>(toLoad.subList(i, Math.min(toLoad.size(), i+RELATIONSHIP_BATCH_SIZE)));
+				dispatcher.dispatch(chunk, requestGeneration);
+			}
+		}
+
+		@Nullable
+		Set<String> onChunkSuccess(List<String> chunk, @Nullable List<Relationship> result, int requestGeneration, @Nullable RelationshipRecorder recorder){
+			if(requestGeneration!=generation)
+				return null;
+			for(String id:chunk){
+				inFlightIDs.remove(id);
+			}
+			if(result==null || result.isEmpty())
+				return Collections.emptySet();
+			HashSet<String> updatedIDs=new HashSet<>(result.size());
+			for(Relationship r:result){
+				if(r==null)
+					continue;
+				relationships.put(r.id, r);
+				if(recorder!=null)
+					recorder.record(r);
+				if(r.id!=null)
+					updatedIDs.add(r.id);
+			}
+			return updatedIDs;
+		}
+
+		void onChunkError(List<String> chunk, int requestGeneration){
+			if(requestGeneration!=generation)
+				return;
+			for(String id:chunk){
+				inFlightIDs.remove(id);
+			}
+		}
+
+		void cancel(){
+			generation++;
+			inFlightIDs.clear();
+		}
+
+		int inFlightIdCount(){
+			return inFlightIDs.size();
+		}
+
+		boolean isInFlight(String id){
+			return inFlightIDs.contains(id);
+		}
+	}
+
+	protected void loadRelationships(Set<String> ids){
+		relationshipLoader.load(ids, this::dispatchRelationshipChunk);
+	}
+
+	private void dispatchRelationshipChunk(List<String> chunk, int generation){
+		boolean[] completed=new boolean[1];
+		GetAccountRelationships req=new GetAccountRelationships(chunk);
+		req.setCallback(new Callback<>(){
+			@Override
+			public void onSuccess(List<Relationship> result){
+				completed[0]=true;
+				activeRelationshipRequests.remove(req);
+				Set<String> updatedIDs=relationshipLoader.onChunkSuccess(chunk, result, generation,
+						r->org.joinmastodon.android.api.FediScrobbleClient.recordRelationship(accountID, r.id, r.following));
+				if(updatedIDs!=null)
+					onRelationshipsLoaded(updatedIDs);
+			}
+
+			@Override
+			public void onError(ErrorResponse error){
+				completed[0]=true;
+				activeRelationshipRequests.remove(req);
+				relationshipLoader.onChunkError(chunk, generation);
+			}
+		});
+		activeRelationshipRequests.add(req);
+		req.exec(accountID);
+		if(completed[0])
+			activeRelationshipRequests.remove(req);
+	}
+
+	protected void cancelRelationshipRequests(){
+		relationshipLoader.cancel();
+		for(APIRequest<?> req:new ArrayList<>(activeRelationshipRequests)){
+			req.cancel();
+		}
+		activeRelationshipRequests.clear();
 	}
 
 	protected void loadExtraStatuses(Set<String> ids){
@@ -1380,6 +1471,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		listSelector=null;
 		statusListItemDecoration=null;
 		cancelActiveTranslations();
+		cancelRelationshipRequests();
 		super.onDestroyView();
 	}
 

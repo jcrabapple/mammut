@@ -14,9 +14,11 @@ import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.ui.views.CatchUpCardDecoration;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
-import java.util.stream.Collectors;
+import java.util.Set;
 
 import androidx.annotation.PluralsRes;
 import androidx.annotation.StringRes;
@@ -71,6 +73,7 @@ public abstract class HomeSnapshotFillFragment extends StatusListFragment{
 			currentRequest.cancel();
 			currentRequest=null;
 		}
+		cancelRelationshipRequests();
 		fillRunning=false;
 		extensionRunning=false;
 		dataLoading=false;
@@ -84,6 +87,7 @@ public abstract class HomeSnapshotFillFragment extends StatusListFragment{
 			currentRequest.cancel();
 			currentRequest=null;
 		}
+		cancelRelationshipRequests();
 		data.clear();
 		preloadedData.clear();
 		displayItems.clear();
@@ -199,7 +203,26 @@ public abstract class HomeSnapshotFillFragment extends StatusListFragment{
 			addAccountToKnown(s);
 		}
 		postprocessNewlyLoadedStatuses(page);
-		loadRelationships(page.stream().map(Status::getAccountID).filter(Objects::nonNull).collect(Collectors.toSet()));
+	}
+
+	protected void loadRelationshipsForStatuses(Collection<Status> statuses){
+		Set<String> ids=collectAccountIDs(statuses);
+		if(!ids.isEmpty())
+			loadRelationships(ids);
+	}
+
+	static Set<String> collectAccountIDs(Collection<Status> statuses){
+		if(statuses==null || statuses.isEmpty())
+			return Collections.emptySet();
+		LinkedHashSet<String> ids=new LinkedHashSet<>();
+		for(Status s:statuses){
+			if(s==null)
+				continue;
+			String id=s.getAccountID();
+			if(id!=null)
+				ids.add(id);
+		}
+		return ids;
 	}
 
 	protected void endFill(){
