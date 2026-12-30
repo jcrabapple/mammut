@@ -1033,7 +1033,9 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 
 		if(quotedStatus!=null){
 			quotedPostWrap.setVisibility(View.VISIBLE);
+			quotedPostWrap.setBackground(new org.joinmastodon.android.ui.drawables.QuoteCardDrawable(getActivity(), false));
 			StatusView sv=new StatusView(getActivity(), this);
+			sv.setPaddingRelative(V.dp(6), 0, V.dp(4), V.dp(10));
 			sv.addItems(StatusDisplayItem.buildItems(null, getActivity(), quotedStatus, accountID, quotedStatus, Map.of(), StatusDisplayItem.FLAG_NO_FOOTER | StatusDisplayItem.FLAG_IS_QUOTE | StatusDisplayItem.FLAG_FULL_WIDTH));
 			LinearLayout.LayoutParams headerLP=(LinearLayout.LayoutParams) sv.getChildAt(0).getLayoutParams();
 			headerLP.setMarginEnd(V.dp(48-16));

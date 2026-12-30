@@ -35,6 +35,17 @@ public class CompactHeaderStatusDisplayItem extends BaseHeaderStatusDisplayItem{
 			String time=formatTimestamp(item);
 			timeAndUsername.setText(time+" · @"+item.user.acct);
 			itemView.setPaddingRelative(V.dp(item.fullWidth ? 0 : 48), 0, 0, 0);
+			int endMargin=V.dp(item.isQuote ? 40 : 16);
+			ViewGroup.MarginLayoutParams nameLp=(ViewGroup.MarginLayoutParams) name.getLayoutParams();
+			if(nameLp.getMarginEnd()!=endMargin){
+				nameLp.setMarginEnd(endMargin);
+				name.setLayoutParams(nameLp);
+			}
+			ViewGroup.MarginLayoutParams timeLp=(ViewGroup.MarginLayoutParams) timeAndUsername.getLayoutParams();
+			if(timeLp.getMarginEnd()!=endMargin){
+				timeLp.setMarginEnd(endMargin);
+				timeAndUsername.setLayoutParams(timeLp);
+			}
 		}
 	}
 }

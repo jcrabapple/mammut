@@ -8,10 +8,12 @@
 	android:paddingTop="8dp">
 
 	<LinearLayout
+		android:id="@+id/quote_error_card"
 		android:layout_width="match_parent"
 		android:layout_height="wrap_content"
 		android:orientation="horizontal"
-		android:padding="12dp"
+		android:paddingHorizontal="16dp"
+		android:paddingVertical="14dp"
 		android:minHeight="56dp"
 		android:gravity="center_vertical|start"
 		android:divider="@drawable/empty_8dp"

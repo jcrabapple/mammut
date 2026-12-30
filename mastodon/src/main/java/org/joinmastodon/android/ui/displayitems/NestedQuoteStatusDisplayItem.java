@@ -34,7 +34,7 @@ public class NestedQuoteStatusDisplayItem extends StatusDisplayItem{
 		public Holder(Context context, ViewGroup parent){
 			super(context, R.layout.display_item_nested_quote, parent);
 			text=findViewById(R.id.text);
-			text.setOutlineProvider(OutlineProviders.roundedRect(8));
+			text.setOutlineProvider(OutlineProviders.roundedRect(10));
 			text.setClipToOutline(true);
 		}
 

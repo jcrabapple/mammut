@@ -11,11 +11,15 @@
 		android:id="@+id/text"
 		android:layout_width="match_parent"
 		android:layout_height="wrap_content"
-		android:paddingVertical="8dp"
+		android:paddingVertical="10dp"
 		android:paddingHorizontal="12dp"
+		android:drawableStart="@drawable/ic_fluent_text_quote_16_regular"
+		android:drawableTint="?colorM3Secondary"
+		android:drawablePadding="8dp"
+		android:gravity="center_vertical"
 		android:background="@drawable/bg_m3_surface2"
 		android:textAppearance="@style/m3_body_medium"
-		android:textColor="?colorM3Outline"
+		android:textColor="?colorM3OnSurfaceVariant"
 		tools:text="Quoted a post by @grishka"/>
 
 </FrameLayout>

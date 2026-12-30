@@ -9,6 +9,7 @@ import android.widget.TextView;
 import org.joinmastodon.android.R;
 import org.joinmastodon.android.model.Quote;
 import org.joinmastodon.android.ui.RichTooltip;
+import org.joinmastodon.android.ui.drawables.QuoteCardDrawable;
 
 import me.grishka.appkit.utils.V;
 
@@ -31,6 +32,12 @@ public class QuoteErrorStatusDisplayItem extends StatusDisplayItem{
 
 		public Holder(Context context, ViewGroup parent){
 			super(context, R.layout.display_item_quote_error, parent);
+			View card=findViewById(R.id.quote_error_card);
+			if(card!=null){
+				QuoteCardDrawable bg=new QuoteCardDrawable(context, false);
+				bg.setAccentEnabled(false);
+				card.setBackground(bg);
+			}
 			text=findViewById(R.id.text);
 			learnMore=findViewById(R.id.btn_learn_more);
 			learnMore.setOnClickListener(v->{

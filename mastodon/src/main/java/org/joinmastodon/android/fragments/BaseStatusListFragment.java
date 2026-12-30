@@ -53,6 +53,7 @@ import org.joinmastodon.android.ui.displayitems.PollOptionStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.SpoilerStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.StatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.TextStatusDisplayItem;
+import org.joinmastodon.android.ui.drawables.QuoteCardDrawable;
 import org.joinmastodon.android.ui.photoviewer.PhotoViewer;
 import org.joinmastodon.android.ui.photoviewer.PhotoViewerHost;
 import org.joinmastodon.android.ui.sheets.NonMutualPreReplySheet;
@@ -859,7 +860,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		TypedArray ta=getContext().obtainStyledAttributes(new int[]{android.R.attr.selectableItemBackground});
 		Drawable defaultSelector=ta.getDrawable(0);
 		ta.recycle();
-		Drawable roundedSelector=getResources().getDrawable(R.drawable.bg_list_item_rounded, getActivity().getTheme());
+		Drawable roundedSelector=getResources().getDrawable(R.drawable.bg_quote_card_selector, getActivity().getTheme());
 		listSelector=new SwitchableSelectorDrawable(defaultSelector, roundedSelector);
 		((UsableRecyclerView)list).setSelector(listSelector);
 
@@ -899,24 +900,33 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 						outRect.left=quoteLeft;
 						outRect.right=quoteRight;
 						boolean wasInsideQuote=false;
+						StatusDisplayItem lastQuoteItem=null;
+						int lastQuoteBottom=0;
 						for(int i=0;i<list.getChildCount();i++){
 							View child=list.getChildAt(i);
 							holder=list.getChildViewHolder(child);
 							if(holder instanceof StatusDisplayItem.Holder<?> sih2){
 								String otherID=sih2.getItemID();
-								if(otherID.equals(id)){
+								if(Objects.equals(otherID, id)){
 									StatusDisplayItem item2=(StatusDisplayItem) sih2.getItem();
+									if(item2 instanceof org.joinmastodon.android.ui.displayitems.FediScrobblePillStatusDisplayItem pill && !pill.isVisible())
+										continue;
 									if(item2.isQuote){
 										wasInsideQuote=true;
-										list.getDecoratedBoundsWithMargins(child, tmpRect);
+										lastQuoteItem=item2;
 										outRect.top=Math.min(outRect.top, child.getTop());
+										lastQuoteBottom=Math.max(lastQuoteBottom, child.getBottom());
 										outRect.bottom=Math.max(outRect.bottom, child.getBottom());
 									}else if(wasInsideQuote){
-										outRect.bottom=child.getTop()-V.dp(8);
+										outRect.bottom=child.getTop()-V.dp(QUOTE_GAP_BELOW_CARD_DP);
+										lastQuoteItem=null;
 										break;
 									}
 								}
 							}
+						}
+						if(lastQuoteItem!=null){
+							outRect.bottom=lastQuoteBottom+V.dp(quoteInnerBottomExtraDp(lastQuoteItem.getType()));
 						}
 						if(listSelector!=null)
 							listSelector.setUseRounded(true);
@@ -989,6 +999,9 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		RecyclerView.LayoutParams lp=(RecyclerView.LayoutParams) child.getLayoutParams();
 		float gapTop=child.getBottom()+lp.bottomMargin+translationY;
 		float gapBottom=tmpRect.bottom+translationY;
+		if(holder instanceof StatusDisplayItem.Holder<?> ih && ih.getItem() instanceof StatusDisplayItem sdi && sdi.isQuote){
+			gapTop=Math.min(gapBottom, gapTop+V.dp(quoteFollowupTopOffsetDp(sdi.getType())));
+		}
 		if(gapBottom<gapTop)
 			gapBottom=gapTop;
 
@@ -1760,12 +1773,83 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		}
 	}
 
+	static final int QUOTE_INNER_START_PADDING_DP=18;
+	static final int QUOTE_INNER_END_PADDING_DP=16;
+	static final int QUOTE_HEADER_TOP_MARGIN_DP=10;
+	static final int QUOTE_GAP_BELOW_CARD_DP=10;
+
+	static int quoteInnerBottomExtraDp(@NonNull StatusDisplayItem.Type lastQuoteType){
+		return switch(lastQuoteType){
+			case TEXT, CARD_COMPACT, CARD_LARGE, MEDIA_GRID, AUDIO -> 8;
+			case FILE -> 2;
+			default -> 16;
+		};
+	}
+
+	static int quoteFollowupTopOffsetDp(@NonNull StatusDisplayItem.Type lastQuoteType){
+		return quoteInnerBottomExtraDp(lastQuoteType)+QUOTE_GAP_BELOW_CARD_DP;
+	}
+
+	private static boolean isInvisibleFediScrobblePill(@Nullable StatusDisplayItem item){
+		return item instanceof org.joinmastodon.android.ui.displayitems.FediScrobblePillStatusDisplayItem pill && !pill.isVisible();
+	}
+
+	@Nullable
+	static StatusDisplayItem findPreviousVisibleDisplayItem(@NonNull List<StatusDisplayItem> items, int itemIndex){
+		for(int i=itemIndex-1; i>=0; i--){
+			if(i>=items.size())
+				continue;
+			StatusDisplayItem candidate=items.get(i);
+			if(!isInvisibleFediScrobblePill(candidate))
+				return candidate;
+		}
+		return null;
+	}
+
+	@Nullable
+	static StatusDisplayItem findNextVisibleDisplayItem(@NonNull List<StatusDisplayItem> items, int itemIndex){
+		for(int i=itemIndex+1; i<items.size(); i++){
+			if(i<0)
+				continue;
+			StatusDisplayItem candidate=items.get(i);
+			if(!isInvisibleFediScrobblePill(candidate))
+				return candidate;
+		}
+		return null;
+	}
+
+	static int computeQuoteFollowupTopOffsetDp(@NonNull List<StatusDisplayItem> items, int itemIndex){
+		if(itemIndex<=0 || itemIndex>=items.size())
+			return 0;
+		StatusDisplayItem item=items.get(itemIndex);
+		if(item.isQuote || isInvisibleFediScrobblePill(item))
+			return 0;
+		StatusDisplayItem topSibling=findPreviousVisibleDisplayItem(items, itemIndex);
+		if(topSibling!=null && topSibling.isQuote && Objects.equals(topSibling.parentID, item.parentID)){
+			return quoteFollowupTopOffsetDp(topSibling.getType());
+		}
+		return 0;
+	}
+
+	static int computeTrailingQuoteBottomOffsetDp(@NonNull List<StatusDisplayItem> items, int itemIndex){
+		if(itemIndex<0 || itemIndex>=items.size())
+			return 0;
+		StatusDisplayItem item=items.get(itemIndex);
+		if(!item.isQuote)
+			return 0;
+		StatusDisplayItem nextVisible=findNextVisibleDisplayItem(items, itemIndex);
+		if(nextVisible==null || !Objects.equals(nextVisible.parentID, item.parentID)){
+			return quoteFollowupTopOffsetDp(item.getType());
+		}
+		return 0;
+	}
+
 	private class StatusListItemDecoration extends RecyclerView.ItemDecoration{
 		private final Paint dividerPaint=new Paint();
 		private final Paint bandFillPaint=new Paint();
 		private final Paint bandEdgePaint=new Paint();
 		private final Paint alternatingBgPaint=new Paint();
-		private final Drawable quoteBorder=getResources().getDrawable(R.drawable.bg_inline_status, getActivity().getTheme()).mutate();
+		private final QuoteCardDrawable quoteBorder=new QuoteCardDrawable(getActivity(), true);
 		private final ArrayList<StatusDisplayItem.Holder<?>> itemsTopToBottom=new ArrayList<>();
 		private final PostSeparationPolicy.PostBlockCache postBlockCache=new PostSeparationPolicy.PostBlockCache();
 
@@ -1820,6 +1904,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 			alternatingBgPaint.setStyle(Paint.Style.FILL);
 			alternatingBgPaint.setColor(UiUtils.getThemeColor(activity, R.attr.colorM3OnSurface));
 			alternatingBgPaint.setAlpha(alternatingTintAlpha);
+			quoteBorder.refreshTheme(activity);
 		}
 
 		private void syncPostBlocks(){
@@ -1924,12 +2009,24 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 			boolean insideQuote=false;
 			int quoteTop=0;
 			StatusDisplayItem.Holder<?> quoteStartHolder=null;
+			StatusDisplayItem.Holder<?> quoteLastHolder=null;
 			boolean isRTL=parent.getLayoutDirection()==View.LAYOUT_DIRECTION_RTL;
+			quoteBorder.setRtl(isRTL);
 			for(StatusDisplayItem.Holder<?> vh:itemsTopToBottom){
 				StatusDisplayItem item=(StatusDisplayItem) vh.getItem();
-				if(item instanceof org.joinmastodon.android.ui.displayitems.FediScrobblePillStatusDisplayItem pill && !pill.isVisible())
+				if(isInvisibleFediScrobblePill(item))
 					continue;
 				if(item.isQuote){
+					if(insideQuote && quoteStartHolder!=null){
+						StatusDisplayItem firstItem=(StatusDisplayItem) quoteStartHolder.getItem();
+						if(!Objects.equals(firstItem.parentID, item.parentID)){
+							StatusDisplayItem lastItem=(StatusDisplayItem) quoteLastHolder.getItem();
+							int bottom=Math.round(quoteLastHolder.itemView.getY()+quoteLastHolder.itemView.getHeight())
+									+V.dp(quoteInnerBottomExtraDp(lastItem.getType()));
+							drawQuoteCard(c, parent, firstItem, quoteStartHolder, quoteTop, bottom, isRTL);
+							insideQuote=false;
+						}
+					}
 					if(!insideQuote){
 						insideQuote=true;
 						quoteStartHolder=vh;
@@ -1937,28 +2034,35 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 						if(item.getType()!=StatusDisplayItem.Type.HEADER_COMPACT)
 							quoteTop-=V.dp(16);
 					}
+					quoteLastHolder=vh;
 				}else if(insideQuote){
 					insideQuote=false;
 					StatusDisplayItem firstItem=(StatusDisplayItem) quoteStartHolder.getItem();
-					quoteBorder.setAlpha(Math.round(quoteStartHolder.itemView.getAlpha()*255));
-					int bottom=Math.round(vh.itemView.getY());
-//					if(item.getType()!=StatusDisplayItem.Type.EXTENDED_FOOTER)
-						bottom-=V.dp(8);
-					if(isRTL)
-						quoteBorder.setBounds(V.dp(16), quoteTop, parent.getWidth()-V.dp(firstItem.fullWidth ? 16 : 48+16), bottom);
-					else
-						quoteBorder.setBounds(firstItem.fullWidth ? V.dp(16) : V.dp(48+16), quoteTop, parent.getWidth()-V.dp(16), bottom);
-					quoteBorder.draw(c);
+					int bottom;
+					if(Objects.equals(firstItem.parentID, item.parentID)){
+						bottom=Math.round(vh.itemView.getY())-V.dp(QUOTE_GAP_BELOW_CARD_DP);
+					}else{
+						StatusDisplayItem lastItem=(StatusDisplayItem) quoteLastHolder.getItem();
+						bottom=Math.round(quoteLastHolder.itemView.getY()+quoteLastHolder.itemView.getHeight())
+								+V.dp(quoteInnerBottomExtraDp(lastItem.getType()));
+					}
+					drawQuoteCard(c, parent, firstItem, quoteStartHolder, quoteTop, bottom, isRTL);
 				}
 			}
 			if(insideQuote){
 				StatusDisplayItem firstItem=(StatusDisplayItem) quoteStartHolder.getItem();
-				quoteBorder.setAlpha(Math.round(quoteStartHolder.itemView.getAlpha()*255));
-				if(isRTL)
-					quoteBorder.setBounds(V.dp(16), quoteTop, parent.getWidth()-V.dp(firstItem.fullWidth ? 16 : 48+16), parent.getHeight()+V.dp(16));
-				else
-					quoteBorder.setBounds(firstItem.fullWidth ? V.dp(16) : V.dp(48+16), quoteTop, parent.getWidth()-V.dp(16), parent.getHeight()+V.dp(16));
-				quoteBorder.draw(c);
+				StatusDisplayItem lastItem=(StatusDisplayItem) quoteLastHolder.getItem();
+				int lastAdapterPos=quoteLastHolder.getAbsoluteAdapterPosition();
+				int mainOffset=getMainAdapterOffset();
+				int lastIndex=(lastAdapterPos>=0 && mainOffset>=0) ? lastAdapterPos-mainOffset : -1;
+				int bottom;
+				if(computeTrailingQuoteBottomOffsetDp(displayItems, lastIndex)>0){
+					bottom=Math.round(quoteLastHolder.itemView.getY()+quoteLastHolder.itemView.getHeight())
+							+V.dp(quoteInnerBottomExtraDp(lastItem.getType()));
+				}else{
+					bottom=parent.getHeight()+V.dp(16);
+				}
+				drawQuoteCard(c, parent, firstItem, quoteStartHolder, quoteTop, bottom, isRTL);
 			}
 
 			for(int i=0;i<parent.getChildCount()-1;i++){
@@ -1972,53 +2076,51 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 			}
 		}
 
+		private void drawQuoteCard(Canvas c, RecyclerView parent, StatusDisplayItem firstItem, StatusDisplayItem.Holder<?> quoteStartHolder, int top, int bottom, boolean isRTL){
+			quoteBorder.setAlpha(Math.round(quoteStartHolder.itemView.getAlpha()*255));
+			quoteBorder.setShowQuoteMark(firstItem.getType()==StatusDisplayItem.Type.HEADER_COMPACT);
+			if(isRTL)
+				quoteBorder.setBounds(V.dp(16), top, parent.getWidth()-V.dp(firstItem.fullWidth ? 16 : 48+16), bottom);
+			else
+				quoteBorder.setBounds(firstItem.fullWidth ? V.dp(16) : V.dp(48+16), top, parent.getWidth()-V.dp(16), bottom);
+			quoteBorder.draw(c);
+		}
+
 		@Override
 		public void getItemOffsets(@NonNull Rect outRect, @NonNull View view, @NonNull RecyclerView parent, @NonNull RecyclerView.State state){
 			RecyclerView.ViewHolder holder=parent.getChildViewHolder(view);
 			if(holder instanceof StatusDisplayItem.Holder<?> ih && ih.getItem() instanceof StatusDisplayItem item){
+				int adapterPos=ih.getAbsoluteAdapterPosition();
+				int mainOffset=getMainAdapterOffset();
+				int itemIndex=(adapterPos>=0 && mainOffset>=0) ? adapterPos-mainOffset : -1;
+
 				if(item.isQuote){
-					outRect.left=outRect.right=V.dp(12);
+					boolean isRTL=parent.getLayoutDirection()==View.LAYOUT_DIRECTION_RTL;
+					outRect.left=V.dp(isRTL ? QUOTE_INNER_END_PADDING_DP : QUOTE_INNER_START_PADDING_DP);
+					outRect.right=V.dp(isRTL ? QUOTE_INNER_START_PADDING_DP : QUOTE_INNER_END_PADDING_DP);
 					if(item.getType()==StatusDisplayItem.Type.HEADER_COMPACT){
-						outRect.top=V.dp(8);
+						outRect.top=V.dp(QUOTE_HEADER_TOP_MARGIN_DP);
 					}
-				}else if(item instanceof org.joinmastodon.android.ui.displayitems.FediScrobblePillStatusDisplayItem pill && pill.isVisible()){
-					int itemIndex=ih.getAbsoluteAdapterPosition()-getMainAdapterOffset();
-					if(itemIndex>0 && itemIndex<displayItems.size()){
-						StatusDisplayItem topSibling=displayItems.get(itemIndex-1);
-						if(topSibling.isQuote){
-							outRect.top=V.dp(switch(topSibling.getType()){
-								case TEXT, CARD_COMPACT, CARD_LARGE -> 12;
-								case MEDIA_GRID, AUDIO -> 14;
-								default -> 20;
-							});
-						}
+					int trailingBottomDp=computeTrailingQuoteBottomOffsetDp(displayItems, itemIndex);
+					if(trailingBottomDp>0){
+						outRect.bottom+=V.dp(trailingBottomDp);
 					}
-				}else if((item.getType()==StatusDisplayItem.Type.FOOTER && !item.fullWidth) || item.getType()==StatusDisplayItem.Type.EXTENDED_FOOTER){
-					// Apply this as the top offset to the footer to avoid breaking spoiler transitions
-					int itemIndex=ih.getAbsoluteAdapterPosition()-getMainAdapterOffset();
-					if(itemIndex>0 && itemIndex<displayItems.size()){
-						StatusDisplayItem topSibling=displayItems.get(itemIndex-1);
-						if(topSibling instanceof org.joinmastodon.android.ui.displayitems.FediScrobblePillStatusDisplayItem pill && !pill.isVisible() && itemIndex>1)
-							topSibling=displayItems.get(itemIndex-2);
-						if(topSibling.isQuote){
-							outRect.top=V.dp(switch(topSibling.getType()){
-								case TEXT, CARD_COMPACT, CARD_LARGE -> 12;
-								case MEDIA_GRID, AUDIO -> 14;
-								default -> 20;
-							});
-						}
+				}else{
+					// Apply quote bottom padding + gap as top offset on the first visible item
+					// after a quote in the same post (including fullWidth footers) to avoid
+					// breaking spoiler transitions.
+					int followupTopDp=computeQuoteFollowupTopOffsetDp(displayItems, itemIndex);
+					if(followupTopDp>0){
+						outRect.top=V.dp(followupTopDp);
 					}
 				}
 
 				if(supportsPostSeparation() && boundaryBottomOffsetPx>0){
-					int adapterPos=ih.getAbsoluteAdapterPosition();
-					int mainOffset=getMainAdapterOffset();
-					int itemIndex=(adapterPos>=0 && mainOffset>=0) ? adapterPos-mainOffset : -1;
 					if(itemIndex>=0 && itemIndex<displayItems.size()-1){
 						StatusDisplayItem curr=displayItems.get(itemIndex);
 						StatusDisplayItem next=displayItems.get(itemIndex+1);
 						if(shouldSeparatePosts(curr, next)){
-							outRect.bottom=boundaryBottomOffsetPx;
+							outRect.bottom+=boundaryBottomOffsetPx;
 						}
 					}
 				}
