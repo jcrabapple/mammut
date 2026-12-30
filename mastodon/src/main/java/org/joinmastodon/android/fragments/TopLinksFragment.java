@@ -41,6 +41,7 @@ import org.joinmastodon.android.ui.displayitems.TopLinkHeaderStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.TopLinkSectionHeaderStatusDisplayItem;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -242,6 +243,7 @@ public class TopLinksFragment extends HomeSnapshotFillFragment{
 		updateScopeAndSummary();
 
 		boolean hideSingle=isHidingSingleSharerLinks();
+		loadRelationshipsForStatuses(collectVisiblePosts(result, hideSingle));
 		boolean hasMulti=!result.multiShared.isEmpty();
 		boolean hasVisibleSingle=!hideSingle && !result.singleShared.isEmpty();
 		boolean hasVisibleLinks=hasMulti || hasVisibleSingle;
@@ -296,6 +298,21 @@ public class TopLinksFragment extends HomeSnapshotFillFragment{
 		syncCardDecoration();
 		adapter.notifyDataSetChanged();
 		updateEmptyView(result);
+	}
+
+	static List<Status> collectVisiblePosts(@Nullable TopLinksGrouping.Result result, boolean hideSingleSharerLinks){
+		if(result==null)
+			return Collections.emptyList();
+		ArrayList<Status> posts=new ArrayList<>();
+		for(TopLinksGrouping.LinkGroup g:result.multiShared){
+			posts.addAll(g.posts);
+		}
+		if(!hideSingleSharerLinks){
+			for(TopLinksGrouping.LinkGroup g:result.singleShared){
+				posts.addAll(g.posts);
+			}
+		}
+		return posts;
 	}
 
 	private void syncCardDecoration(){

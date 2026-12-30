@@ -25,6 +25,8 @@ import org.joinmastodon.android.ui.text.HtmlParser;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -172,7 +174,22 @@ public class CatchUpFragment extends HomeSnapshotFillFragment{
 	protected boolean shouldShowStatus(Status s){
 		// Catch up reads posts. Boosts and replies are not part of that reading, and the
 		// view offers no control that could ask for them.
-		return s.reblog==null && s.inReplyToId==null;
+		return isCatchUpStatusVisible(s);
+	}
+
+	static boolean isCatchUpStatusVisible(Status s){
+		return s!=null && s.reblog==null && s.inReplyToId==null;
+	}
+
+	static List<Status> filterStatusesForCatchUp(Collection<Status> statuses){
+		if(statuses==null || statuses.isEmpty())
+			return Collections.emptyList();
+		ArrayList<Status> filtered=new ArrayList<>();
+		for(Status s:statuses){
+			if(isCatchUpStatusVisible(s))
+				filtered.add(s);
+		}
+		return filtered;
 	}
 
 	@Override
@@ -185,6 +202,7 @@ public class CatchUpFragment extends HomeSnapshotFillFragment{
 			if(shouldShowStatus(s))
 				filtered.add(s);
 		}
+		loadRelationshipsForStatuses(filtered);
 		// Card groups: one elevated card per author group (and one for the boosts
 		// section). Negative means the row sits outside any card.
 		ArrayList<Integer> cardOf=new ArrayList<>();

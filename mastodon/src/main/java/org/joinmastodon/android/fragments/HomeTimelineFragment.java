@@ -89,6 +89,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import androidx.annotation.NonNull;
@@ -637,25 +638,22 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 								result=result.subList(0, endIndex);
 							}
 							AccountSessionManager.get(accountID).filterStatuses(result, listMode==ListMode.LOCAL ? FilterContext.PUBLIC : FilterContext.HOME);
-							List<StatusDisplayItem> targetList=displayItems.subList(gapPos, gapPos+1); // Get a sub-list that contains the gap item
-							targetList.clear(); // remove the gap item
 							gapTracker.remove(gap);
-							List<Status> insertedPosts=data.subList(gapPostIndex+1, gapPostIndex+1);
-							for(Status s:result){
-								if(idsBelowGap.contains(s.id))
-									break;
-								List<StatusDisplayItem> builtItems=buildDisplayItems(s);
-								targetList.addAll(builtItems);
-								gapTracker.addAll(builtItems);
-								insertedPosts.add(s);
-							}
-							if(targetList.isEmpty()){
-								// oops. We didn't add new posts, but at least we know there are none.
-								adapter.notifyItemRemoved(getMainAdapterOffset()+gapPos);
-							}else{
-								adapter.notifyItemChanged(getMainAdapterOffset()+gapPos);
-								adapter.notifyItemRangeInserted(getMainAdapterOffset()+gapPos+1, targetList.size()-1);
-							}
+							ArrayList<Status> insertedPosts=applyBelowGapInsertion(
+									result,
+									idsBelowGap,
+									displayItems,
+									data,
+									gapPos,
+									gapPostIndex,
+									getMainAdapterOffset(),
+									s->{
+										List<StatusDisplayItem> builtItems=buildDisplayItems(s);
+										gapTracker.addAll(builtItems);
+										return builtItems;
+									},
+									createGapAdapterNotifier()
+							);
 							if(needCache)
 								AccountSessionManager.getInstance().getAccount(accountID).getCacheController().putHomeTimeline(new ArrayList<>(insertedPosts), false);
 							loadRelationships(insertedPosts.stream().map(Status::getAccountID).filter(Objects::nonNull).collect(Collectors.toSet()));
@@ -684,8 +682,6 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 									break;
 								}
 							}
-							List<StatusDisplayItem> targetList=displayItems.subList(gapPos+1, gapPos+1);
-							List<Status> insertedPosts=data.subList(gapPostIndex+1, gapPostIndex+1);
 							boolean foundIntersection=false;
 							int startIndex=result.size();
 							for(int i=result.size()-1;i>=0;i--){
@@ -697,35 +693,36 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 							}
 							List<Status> toInsert=new ArrayList<>(result.subList(startIndex, result.size()));
 							AccountSessionManager.get(accountID).filterStatuses(toInsert, listMode==ListMode.LOCAL ? FilterContext.PUBLIC : FilterContext.HOME);
-							for(int i=toInsert.size()-1;i>=0;i--){
-								Status s=toInsert.get(i);
-								List<StatusDisplayItem> builtItems=buildDisplayItems(s);
-								targetList.addAll(0, builtItems);
-								gapTracker.addAll(builtItems);
-								insertedPosts.add(0, s);
-							}
-							int addedItemCount=targetList.size();
-							boolean gapRemoved=false;
-							if(foundIntersection){ // There was an intersection, remove the gap
-								gapRemoved=true;
-								gapPost.hasGapAfter=false;
+							Status finalGapPost=gapPost;
+							TopGapInsertionResult topResult=applyTopGapInsertion(
+									toInsert,
+									foundIntersection,
+									displayItems,
+									data,
+									gapPos,
+									gapPostIndex,
+									getMainAdapterOffset(),
+									s->{
+										List<StatusDisplayItem> builtItems=buildDisplayItems(s);
+										gapTracker.addAll(builtItems);
+										return builtItems;
+									},
+									()->{
+										finalGapPost.hasGapAfter=false;
+										gapTracker.remove(gap);
+										if(needCache)
+											AccountSessionManager.getInstance().getAccount(accountID).getCacheController().putHomeTimeline(List.of(finalGapPost), false);
+									},
+									()->gap.loading=false,
+									createGapAdapterNotifier()
+							);
+							if(!topResult.insertedPosts.isEmpty()){
 								if(needCache)
-									AccountSessionManager.getInstance().getAccount(accountID).getCacheController().putHomeTimeline(List.of(gapPost), false);
-								displayItems.remove(gapPos);
-								gapTracker.remove(gap);
-								adapter.notifyItemRemoved(getMainAdapterOffset()+gapPos);
-							}else{
-								gap.loading=false;
-								adapter.notifyItemChanged(getMainAdapterOffset()+gapPos);
-							}
-							if(!insertedPosts.isEmpty()){
-								if(needCache)
-									AccountSessionManager.getInstance().getAccount(accountID).getCacheController().putHomeTimeline(new ArrayList<>(insertedPosts), false);
-								adapter.notifyItemRangeInserted(getMainAdapterOffset()+gapPos+(gapRemoved ? 0 : 1), addedItemCount);
+									AccountSessionManager.getInstance().getAccount(accountID).getCacheController().putHomeTimeline(new ArrayList<>(topResult.insertedPosts), false);
 								if(needAdjustScroll){
-									((LinearLayoutManager)list.getLayoutManager()).scrollToPositionWithOffset(getMainAdapterOffset()+gapPos+(gapRemoved ? 0 : 1)+addedItemCount, scrollTop);
+									((LinearLayoutManager)list.getLayoutManager()).scrollToPositionWithOffset(getMainAdapterOffset()+gapPos+(topResult.gapRemoved ? 0 : 1)+topResult.addedItemCount, scrollTop);
 								}
-								loadRelationships(insertedPosts.stream().map(Status::getAccountID).filter(Objects::nonNull).collect(Collectors.toSet()));
+								loadRelationships(topResult.insertedPosts.stream().map(Status::getAccountID).filter(Objects::nonNull).collect(Collectors.toSet()));
 							}
 						}
 					}
@@ -744,6 +741,117 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 						}
 					}
 				});
+	}
+
+	interface GapAdapterNotifier{
+		void notifyItemRemoved(int position);
+		void notifyItemChanged(int position);
+		void notifyItemRangeInserted(int positionStart, int itemCount);
+	}
+
+	static final class TopGapInsertionResult{
+		final ArrayList<Status> insertedPosts;
+		final int addedItemCount;
+		final boolean gapRemoved;
+
+		TopGapInsertionResult(ArrayList<Status> insertedPosts, int addedItemCount, boolean gapRemoved){
+			this.insertedPosts=insertedPosts;
+			this.addedItemCount=addedItemCount;
+			this.gapRemoved=gapRemoved;
+		}
+	}
+
+	private GapAdapterNotifier createGapAdapterNotifier(){
+		return new GapAdapterNotifier(){
+			@Override
+			public void notifyItemRemoved(int position){
+				adapter.notifyItemRemoved(position);
+			}
+
+			@Override
+			public void notifyItemChanged(int position){
+				adapter.notifyItemChanged(position);
+			}
+
+			@Override
+			public void notifyItemRangeInserted(int positionStart, int itemCount){
+				adapter.notifyItemRangeInserted(positionStart, itemCount);
+			}
+		};
+	}
+
+	static ArrayList<Status> applyBelowGapInsertion(
+			List<Status> filteredResult,
+			Set<String> idsBelowGap,
+			List<StatusDisplayItem> displayItems,
+			List<Status> data,
+			int gapPos,
+			int gapPostIndex,
+			int mainAdapterOffset,
+			Function<Status, List<StatusDisplayItem>> buildItems,
+			GapAdapterNotifier notifier){
+		ArrayList<StatusDisplayItem> stagedDisplayItems=new ArrayList<>();
+		ArrayList<Status> insertedPosts=new ArrayList<>();
+		for(Status s:filteredResult){
+			if(idsBelowGap.contains(s.id))
+				break;
+			stagedDisplayItems.addAll(buildItems.apply(s));
+			insertedPosts.add(s);
+		}
+		displayItems.remove(gapPos);
+		if(!stagedDisplayItems.isEmpty())
+			displayItems.addAll(gapPos, stagedDisplayItems);
+		if(!insertedPosts.isEmpty())
+			data.addAll(gapPostIndex+1, insertedPosts);
+		if(stagedDisplayItems.isEmpty()){
+			// oops. We didn't add new posts, but at least we know there are none.
+			notifier.notifyItemRemoved(mainAdapterOffset+gapPos);
+		}else{
+			notifier.notifyItemChanged(mainAdapterOffset+gapPos);
+			notifier.notifyItemRangeInserted(mainAdapterOffset+gapPos+1, stagedDisplayItems.size()-1);
+		}
+		return insertedPosts;
+	}
+
+	static TopGapInsertionResult applyTopGapInsertion(
+			List<Status> filteredToInsert,
+			boolean foundIntersection,
+			List<StatusDisplayItem> displayItems,
+			List<Status> data,
+			int gapPos,
+			int gapPostIndex,
+			int mainAdapterOffset,
+			Function<Status, List<StatusDisplayItem>> buildItems,
+			Runnable onGapRemovedBeforeNotify,
+			Runnable onGapKeptBeforeNotify,
+			GapAdapterNotifier notifier){
+		ArrayList<StatusDisplayItem> stagedDisplayItems=new ArrayList<>();
+		ArrayList<Status> insertedPosts=new ArrayList<>();
+		for(Status s:filteredToInsert){
+			stagedDisplayItems.addAll(buildItems.apply(s));
+			insertedPosts.add(s);
+		}
+		if(!stagedDisplayItems.isEmpty())
+			displayItems.addAll(gapPos+1, stagedDisplayItems);
+		if(!insertedPosts.isEmpty())
+			data.addAll(gapPostIndex+1, insertedPosts);
+		int addedItemCount=stagedDisplayItems.size();
+		boolean gapRemoved=false;
+		if(foundIntersection){ // There was an intersection, remove the gap
+			gapRemoved=true;
+			if(onGapRemovedBeforeNotify!=null)
+				onGapRemovedBeforeNotify.run();
+			displayItems.remove(gapPos);
+			notifier.notifyItemRemoved(mainAdapterOffset+gapPos);
+		}else{
+			if(onGapKeptBeforeNotify!=null)
+				onGapKeptBeforeNotify.run();
+			notifier.notifyItemChanged(mainAdapterOffset+gapPos);
+		}
+		if(!insertedPosts.isEmpty()){
+			notifier.notifyItemRangeInserted(mainAdapterOffset+gapPos+(gapRemoved ? 0 : 1), addedItemCount);
+		}
+		return new TopGapInsertionResult(insertedPosts, addedItemCount, gapRemoved);
 	}
 
 	private void loadAdditionalPosts(String maxID, String minID, int limit, String sinceID, Callback<List<Status>> callback){
@@ -786,6 +894,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			currentRequest=null;
 			dataLoading=false;
 		}
+		cancelRelationshipRequests();
 		if(listMode==ListMode.FOLLOWING){
 			relationships.clear();
 			AccountSessionManager.get(accountID).refreshFollowedHashtags();
