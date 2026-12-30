@@ -319,8 +319,11 @@ public abstract class StatusListFragment extends BaseStatusListFragment<Status>{
 							break;
 					}
 					List<StatusDisplayItem> postItems=displayItems.subList(start, i);
+					onDisplayItemsRemoved(postItems);
 					postItems.clear();
-					postItems.addAll(buildDisplayItems(s));
+					List<StatusDisplayItem> rebuiltItems=buildDisplayItems(s);
+					postItems.addAll(rebuiltItems);
+					onDisplayItemsAdded(rebuiltItems);
 					int oldSize=i-start, newSize=postItems.size();
 					if(oldSize==newSize){
 						adapter.notifyItemRangeChanged(start, newSize);
@@ -387,7 +390,9 @@ public abstract class StatusListFragment extends BaseStatusListFragment<Status>{
 			if(!displayItems.get(lastIndex).parentID.equals(status.id))
 				break;
 		}
-		displayItems.subList(index, lastIndex).clear();
+		List<StatusDisplayItem> removedItems=displayItems.subList(index, lastIndex);
+		onDisplayItemsRemoved(removedItems);
+		removedItems.clear();
 		adapter.notifyItemRangeRemoved(index, lastIndex-index);
 	}
 

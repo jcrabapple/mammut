@@ -365,8 +365,10 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 			addedItems.addAll(newItems);
 			displayItems.addAll(newItems);
 		}
-		if(!addedItems.isEmpty())
+		if(!addedItems.isEmpty()){
+			onDisplayItemsAdded(addedItems);
 			populateNestedQuotes(addedItems);
+		}
 		loadRelationships(items.stream().map(DisplayItemsParent::getAccountID).filter(Objects::nonNull).collect(Collectors.toSet()));
 	}
 
@@ -374,6 +376,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	public void onClearItems(){
 		super.onClearItems();
 		displayItems.clear();
+		onDisplayItemsCleared();
 		knownStatuses.clear();
 		nestedQuoteLoader.clear();
 		postParityTracker.clear();
@@ -408,12 +411,20 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 			displayItems.addAll(offset, toAdd);
 			offset+=toAdd.size();
 		}
-		if(!addedItems.isEmpty())
+		if(!addedItems.isEmpty()){
+			onDisplayItemsAdded(addedItems);
 			populateNestedQuotes(addedItems);
+		}
 		if(notify)
 			adapter.notifyItemRangeInserted(0, offset);
 		loadRelationships(items.stream().map(DisplayItemsParent::getAccountID).filter(Objects::nonNull).collect(Collectors.toSet()));
 	}
+
+	protected void onDisplayItemsAdded(List<? extends StatusDisplayItem> items){}
+
+	protected void onDisplayItemsRemoved(List<? extends StatusDisplayItem> items){}
+
+	protected void onDisplayItemsCleared(){}
 
 	protected void postprocessNewlyLoadedStatuses(List<T> items){
 		for(T item:items){
@@ -1521,10 +1532,13 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 
 	public void rebuildAllDisplayItems(){
 		displayItems.clear();
+		onDisplayItemsCleared();
 		for(T item:data){
 			if(!shouldIncludeItemInList(item))
 				continue;
-			displayItems.addAll(buildDisplayItems(item));
+			List<StatusDisplayItem> newItems=buildDisplayItems(item);
+			displayItems.addAll(newItems);
+			onDisplayItemsAdded(newItems);
 		}
 		adapter.notifyDataSetChanged();
 	}
@@ -1571,6 +1585,7 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		if(index==-1)
 			return;
 		displayItems.remove(index);
+		onDisplayItemsRemoved(Collections.singletonList(item));
 		adapter.notifyItemRemoved(index);
 	}
 
