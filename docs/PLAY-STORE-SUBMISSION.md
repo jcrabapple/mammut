@@ -7,7 +7,7 @@ Current version: `1.9.6` (`versionCode 10906`)
 ## Remaining items before submission
 
 1. **Store graphics — DONE (2026-12-30).** Replaced upstream Mastodon-branded `featureGraphic.png` (1024x500 RGB) and `phoneScreenshots/1.png`..`6.png` (1080x1920, 9:16) with Mammut branding and live emulator captures (`Explore`, `Conversation`, `Composer 2.0` threads, `Hashtags`, `Typeface` picker, `FAB` menu). Note: `1.png` and `2.png` feature David Revoy's *Pepper&Carrot* CC-BY webcomic from the live fediverse Explore feed.
-2. **Privacy policy — STAGED (2026-12-30).** Support email set to `jason@pixelmarkweb.com`, copied to `~/projects/pixelmark-web/mammut/PRIVACY-POLICY.md`, awaiting `npx wrangler deploy` (target URL: `https://pixelmarkweb.com/mammut/PRIVACY-POLICY.md`).
+2. **Privacy policy — DONE (2026-12-30).** Live at `https://pixelmarkweb.com/mammut/PRIVACY-POLICY.md` (`HTTP/2 200`, `text/markdown`, support email `jason@pixelmarkweb.com`).
 3. **Confirm donation link.** `mo_donate_url` in `strings_mo.xml` points to `https://github.com/sponsors/LucasGGamerM` (Moshidon's author), matching the README. Keep donations strictly voluntary with no unlocked features to stay within Play Billing policy.
 4. **Record a short foreground service demo video** showing an audio attachment from a post continuing to play in the background with notification media controls (required for `FOREGROUND_SERVICE_MEDIA_PLAYBACK`).
 5. **Test Mastodon account — CREATED (2026-12-30).** `@mammut_review@dmv.community` (email `mammut-review@dmv.community`, confirmed and approved, `discoverable = false`). Password is not stored in git; paste it into Play Console's **App access** review instructions.
