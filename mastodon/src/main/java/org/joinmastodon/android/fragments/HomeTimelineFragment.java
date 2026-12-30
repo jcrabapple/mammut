@@ -144,6 +144,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 	private MastodonAPIRequest<List<Status>> markerFetchRequest;
 	private DonationCampaign currentDonationCampaign;
 	private BottomSheet donationSheet;
+	private final GapTracker gapTracker=new GapTracker();
 	private final TimelineReasonUpdater.PendingUpdateBatch pendingReasonUpdates=new TimelineReasonUpdater.PendingUpdateBatch();
 	private final TimelineReasonUpdater.DisplayItemBridge<StatusDisplayItem> reasonDisplayItemBridge=new TimelineReasonUpdater.DisplayItemBridge<>(){
 		@Override
@@ -356,8 +357,6 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 		newPostsBtnWrap.setOnHideButtonListener(this::hideNewPostsButton);
 		updateToolbarLogo();
 		list.addOnScrollListener(new RecyclerView.OnScrollListener(){
-			private HashSet<GapStatusDisplayItem> gaps=new HashSet<>();
-
 			@Override
 			public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState){
 				if(newState==RecyclerView.SCROLL_STATE_DRAGGING){
@@ -371,29 +370,19 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 				if(newPostsBtnShown && list.getChildAdapterPosition(list.getChildAt(0))<=getMainAdapterOffset()){
 					hideNewPostsButton();
 				}
-				for(StatusDisplayItem item:displayItems){
-					if(item instanceof GapStatusDisplayItem gap){
-						gaps.add(gap);
-					}
-				}
-				if(gaps.isEmpty())
+				if(!gapTracker.beginVisibilityPass())
 					return;
+				int listHeight=list.getHeight();
 				for(int i=0;i<list.getChildCount();i++){
 					View child=list.getChildAt(i);
 					if(list.getChildViewHolder(child) instanceof GapStatusDisplayItem.Holder holder){
 						GapStatusDisplayItem gap=holder.getItem();
-						if(!gap.visible){
-							gap.visible=true;
-							gap.enteredFromTop=child.getTop()<list.getHeight()/2;
+						if(gapTracker.markVisible(gap, child.getTop(), listHeight)){
 							holder.text.setText(gap.enteredFromTop ? R.string.load_missing_posts_above : R.string.load_missing_posts_below);
 						}
-						gaps.remove(gap);
 					}
 				}
-				for(GapStatusDisplayItem gap:gaps){
-					gap.visible=false;
-				}
-				gaps.clear();
+				gapTracker.finishVisibilityPass();
 			}
 		});
 		View bottomOverlays=view.findViewById(R.id.bottom_overlays);
@@ -589,6 +578,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			if(displayItems.size()==gapPos+1){ // The gap is the last item in the list somehow
 				if(!preloader.isMoreAvailable()){ // Can't load any more posts anyway, just remove the gap then
 					displayItems.remove(gapPos);
+					gapTracker.remove(gap);
 					adapter.notifyItemRemoved(gapPos);
 				}
 				return;
@@ -612,6 +602,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 							return;
 						if(result.isEmpty()){
 							displayItems.remove(gapPos);
+							gapTracker.remove(gap);
 							adapter.notifyItemRemoved(getMainAdapterOffset()+gapPos);
 							Status gapStatus=getStatusByID(gap.parentID);
 							if(gapStatus!=null){
@@ -656,6 +647,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 									gapPostIndex,
 									getMainAdapterOffset(),
 									HomeTimelineFragment.this::buildDisplayItems,
+									gapTracker,
 									createGapAdapterNotifier()
 							);
 							if(needCache)
@@ -713,6 +705,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 											AccountSessionManager.getInstance().getAccount(accountID).getCacheController().putHomeTimeline(List.of(finalGapPost), false);
 									},
 									()->gap.loading=false,
+									gapTracker,
 									createGapAdapterNotifier()
 							);
 							if(!topResult.insertedPosts.isEmpty()){
@@ -789,6 +782,31 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			int mainAdapterOffset,
 			Function<Status, List<StatusDisplayItem>> buildItems,
 			GapAdapterNotifier notifier){
+		return applyBelowGapInsertion(
+				filteredResult,
+				idsBelowGap,
+				displayItems,
+				data,
+				gapPos,
+				gapPostIndex,
+				mainAdapterOffset,
+				buildItems,
+				null,
+				notifier
+		);
+	}
+
+	static ArrayList<Status> applyBelowGapInsertion(
+			List<Status> filteredResult,
+			Set<String> idsBelowGap,
+			List<StatusDisplayItem> displayItems,
+			List<Status> data,
+			int gapPos,
+			int gapPostIndex,
+			int mainAdapterOffset,
+			Function<Status, List<StatusDisplayItem>> buildItems,
+			@Nullable GapTracker gapTracker,
+			GapAdapterNotifier notifier){
 		ArrayList<StatusDisplayItem> stagedDisplayItems=new ArrayList<>();
 		ArrayList<Status> insertedPosts=new ArrayList<>();
 		for(Status s:filteredResult){
@@ -797,9 +815,14 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			stagedDisplayItems.addAll(buildItems.apply(s));
 			insertedPosts.add(s);
 		}
-		displayItems.remove(gapPos);
-		if(!stagedDisplayItems.isEmpty())
+		StatusDisplayItem removedGap=displayItems.remove(gapPos);
+		if(gapTracker!=null)
+			gapTracker.remove(removedGap);
+		if(!stagedDisplayItems.isEmpty()){
 			displayItems.addAll(gapPos, stagedDisplayItems);
+			if(gapTracker!=null)
+				gapTracker.addAll(stagedDisplayItems);
+		}
 		if(!insertedPosts.isEmpty())
 			data.addAll(gapPostIndex+1, insertedPosts);
 		if(stagedDisplayItems.isEmpty()){
@@ -824,14 +847,46 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			Runnable onGapRemovedBeforeNotify,
 			Runnable onGapKeptBeforeNotify,
 			GapAdapterNotifier notifier){
+		return applyTopGapInsertion(
+				filteredToInsert,
+				foundIntersection,
+				displayItems,
+				data,
+				gapPos,
+				gapPostIndex,
+				mainAdapterOffset,
+				buildItems,
+				onGapRemovedBeforeNotify,
+				onGapKeptBeforeNotify,
+				null,
+				notifier
+		);
+	}
+
+	static TopGapInsertionResult applyTopGapInsertion(
+			List<Status> filteredToInsert,
+			boolean foundIntersection,
+			List<StatusDisplayItem> displayItems,
+			List<Status> data,
+			int gapPos,
+			int gapPostIndex,
+			int mainAdapterOffset,
+			Function<Status, List<StatusDisplayItem>> buildItems,
+			Runnable onGapRemovedBeforeNotify,
+			Runnable onGapKeptBeforeNotify,
+			@Nullable GapTracker gapTracker,
+			GapAdapterNotifier notifier){
 		ArrayList<StatusDisplayItem> stagedDisplayItems=new ArrayList<>();
 		ArrayList<Status> insertedPosts=new ArrayList<>();
 		for(Status s:filteredToInsert){
 			stagedDisplayItems.addAll(buildItems.apply(s));
 			insertedPosts.add(s);
 		}
-		if(!stagedDisplayItems.isEmpty())
+		if(!stagedDisplayItems.isEmpty()){
 			displayItems.addAll(gapPos+1, stagedDisplayItems);
+			if(gapTracker!=null)
+				gapTracker.addAll(stagedDisplayItems);
+		}
 		if(!insertedPosts.isEmpty())
 			data.addAll(gapPostIndex+1, insertedPosts);
 		int addedItemCount=stagedDisplayItems.size();
@@ -840,7 +895,9 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			gapRemoved=true;
 			if(onGapRemovedBeforeNotify!=null)
 				onGapRemovedBeforeNotify.run();
-			displayItems.remove(gapPos);
+			StatusDisplayItem removedGap=displayItems.remove(gapPos);
+			if(gapTracker!=null)
+				gapTracker.remove(removedGap);
 			notifier.notifyItemRemoved(mainAdapterOffset+gapPos);
 		}else{
 			if(onGapKeptBeforeNotify!=null)
@@ -861,6 +918,21 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 		};
 		currentRequest=req;
 		req.setCallback(callback).exec(accountID);
+	}
+
+	@Override
+	protected void onDisplayItemsAdded(List<? extends StatusDisplayItem> items){
+		gapTracker.addAll(items);
+	}
+
+	@Override
+	protected void onDisplayItemsRemoved(List<? extends StatusDisplayItem> items){
+		gapTracker.removeAll(items);
+	}
+
+	@Override
+	protected void onDisplayItemsCleared(){
+		gapTracker.clear();
 	}
 
 	@Override
@@ -1604,6 +1676,87 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 		donationSheet=new DonationSheet(getActivity(), currentDonationCampaign, accountID, intent->startActivityForResult(intent, DONATION_RESULT));
 		donationSheet.setOnDismissListener(dialog->donationSheet=null);
 		donationSheet.show();
+	}
+
+	static final class GapTracker{
+		private final HashSet<GapStatusDisplayItem> activeGaps=new HashSet<>();
+		private final HashSet<GapStatusDisplayItem> offscreenScratch=new HashSet<>();
+
+		void add(@Nullable StatusDisplayItem item){
+			if(item instanceof GapStatusDisplayItem gap){
+				activeGaps.add(gap);
+			}
+		}
+
+		void addAll(@Nullable List<? extends StatusDisplayItem> items){
+			if(items==null)
+				return;
+			for(int i=0; i<items.size(); i++){
+				StatusDisplayItem item=items.get(i);
+				if(item instanceof GapStatusDisplayItem gap){
+					activeGaps.add(gap);
+				}
+			}
+		}
+
+		void remove(@Nullable StatusDisplayItem item){
+			if(item instanceof GapStatusDisplayItem gap){
+				activeGaps.remove(gap);
+			}
+		}
+
+		void removeAll(@Nullable List<? extends StatusDisplayItem> items){
+			if(items==null || activeGaps.isEmpty())
+				return;
+			for(int i=0; i<items.size(); i++){
+				StatusDisplayItem item=items.get(i);
+				if(item instanceof GapStatusDisplayItem gap){
+					activeGaps.remove(gap);
+				}
+			}
+		}
+
+		void clear(){
+			activeGaps.clear();
+			offscreenScratch.clear();
+		}
+
+		boolean isEmpty(){
+			return activeGaps.isEmpty();
+		}
+
+		int size(){
+			return activeGaps.size();
+		}
+
+		boolean contains(GapStatusDisplayItem gap){
+			return activeGaps.contains(gap);
+		}
+
+		boolean beginVisibilityPass(){
+			if(activeGaps.isEmpty())
+				return false;
+			offscreenScratch.clear();
+			offscreenScratch.addAll(activeGaps);
+			return true;
+		}
+
+		boolean markVisible(@NonNull GapStatusDisplayItem gap, int childTop, int listHeight){
+			boolean becameVisible=!gap.visible;
+			if(becameVisible){
+				gap.visible=true;
+				gap.enteredFromTop=childTop<listHeight/2;
+			}
+			offscreenScratch.remove(gap);
+			return becameVisible;
+		}
+
+		void finishVisibilityPass(){
+			for(GapStatusDisplayItem gap:offscreenScratch){
+				gap.visible=false;
+			}
+			offscreenScratch.clear();
+		}
 	}
 
 	private enum ListMode{
