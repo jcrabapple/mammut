@@ -1,0 +1,6 @@
+- Upgraded targetSdk/compileSdk to Android 16 (API 36) with AGP 8.9.1 and Gradle 8.11.1 for Google Play readiness.
+- Replaced deprecated /api/v1/trends hashtag call with /api/v1/trends/tags to eliminate the Mastodon 5.0 deprecation toast on Explore → Hashtags.
+- Removed the debug "Starting async refresh" toast in ThreadFragment.
+- Fixed Settings bottom edge-to-edge inset handling on Android 16 so rows stay clear of the gesture bar.
+- Removed dead upstream FCM manifest receivers and C2D_MESSAGE permissions (UnifiedPush is unaffected).
+- Updated store metadata, privacy policy draft, Play/F-Droid submission docs, and Mammut-branded feature graphic and screenshots.

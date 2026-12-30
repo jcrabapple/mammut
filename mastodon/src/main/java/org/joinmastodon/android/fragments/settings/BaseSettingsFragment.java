@@ -57,6 +57,8 @@ public abstract class BaseSettingsFragment<T> extends MastodonRecyclerFragment<L
 	@Override
 	public void onViewCreated(View view, Bundle savedInstanceState){
 		super.onViewCreated(view, savedInstanceState);
+		// MAMMUT: keep settings rows clipped above the navigation/gesture bar inset on edge-to-edge (API 35/36).
+		list.setClipToPadding(true);
 		list.addItemDecoration(new DividerItemDecoration(getActivity(), R.attr.colorM3OutlineVariant, 1, 0, 0, vh->vh instanceof SimpleListItemViewHolder ivh && ivh.getItem().dividerAfter));
 		list.setItemAnimator(new BetterItemAnimator());
 	}
@@ -136,13 +138,21 @@ public abstract class BaseSettingsFragment<T> extends MastodonRecyclerFragment<L
 
 	@Override
 	public void onApplyWindowInsets(WindowInsets insets){
-		if(Build.VERSION.SDK_INT>=29 && insets.getTappableElementInsets().bottom==0){
-			list.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
-			emptyView.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
-			progress.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
-			insets=insets.inset(0, 0, 0, insets.getSystemWindowInsetBottom());
+		int bottomInset=0;
+		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.R){
+			bottomInset=insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()).bottom;
+		}else if(Build.VERSION.SDK_INT>=29 && insets.getTappableElementInsets().bottom==0){
+			bottomInset=insets.getSystemWindowInsetBottom();
+		}
+		if(bottomInset>0){
+			list.setPadding(0, 0, 0, bottomInset);
+			emptyView.setPadding(0, 0, 0, bottomInset);
+			progress.setPadding(0, 0, 0, bottomInset);
+			insets=insets.inset(0, 0, 0, bottomInset);
 		}else{
 			list.setPadding(0, 0, 0, 0);
+			emptyView.setPadding(0, 0, 0, 0);
+			progress.setPadding(0, 0, 0, 0);
 		}
 		super.onApplyWindowInsets(insets);
 	}

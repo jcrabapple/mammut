@@ -15,18 +15,18 @@ android {
 		generateLocaleConfig = true
 	}
 
-	compileSdk 35
+	compileSdk 36
 	defaultConfig {
 		manifestPlaceholders = [oAuthScheme:"mammut-android-auth"]
 		archivesBaseName = "mammut"
 		applicationId "app.mammut.android"
 		minSdk 23
-		targetSdk 35
+		targetSdk 36
 		// MAMMUT: own version line, starting at 1.0.0. versionCode is
 		// major*10000 + minor*100 + patch (10000 = 1.0.0), which keeps it far above the
 		// inherited Moshidon value of 110 so existing installs upgrade in place.
-		versionCode 10905
-		versionName "1.9.5"
+		versionCode 10906
+		versionName "1.9.6"
 		testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 		testBuildType "screenshotsUiTest"
 	}
@@ -53,6 +53,11 @@ android {
 			minifyEnabled true
 			shrinkResources true
 			proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+			// MAMMUT: sign Play Store release AABs when CI/local env provides the keystore.
+			def ciStorePassword = System.getenv("SIGNING_STORE_PASSWORD")
+			if (ciStorePassword != null && !ciStorePassword.isEmpty() && signingConfigs.ci.storeFile.exists()) {
+				signingConfig signingConfigs.ci
+			}
 		}
 		debug{
 			debuggable true
@@ -87,6 +92,8 @@ android {
 		}
 		fdroidRelease {
 			initWith release
+			// MAMMUT: keep F-Droid source builds unsigned even if signing env vars are present.
+			signingConfig null
 			// TODO: readd vcsinfo
 			// vcsInfo.include true
 			// The F-droid build system doesn't like this at all for some reason.

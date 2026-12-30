@@ -461,8 +461,6 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 							onAppendItems(Collections.singletonList(mainStatus));
 						}else if(result.asyncRefresh!=null){
 							prevDisplayItems=null;
-							if(BuildConfig.DEBUG)
-								Toast.makeText(getActivity(), "Starting async refresh", Toast.LENGTH_SHORT).show();
 							asyncRefreshID=result.asyncRefresh.id;
 							AccountSessionManager.get(accountID).getApiController().startPollingAsyncRefresh(result.asyncRefresh, asyncRefreshCallback);
 							contentView.postDelayed(asyncRefreshPartialRunnable, 10_000);

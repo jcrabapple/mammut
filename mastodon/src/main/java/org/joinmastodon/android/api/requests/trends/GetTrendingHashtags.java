@@ -9,7 +9,8 @@ import java.util.List;
 
 public class GetTrendingHashtags extends MastodonAPIRequest<List<Hashtag>>{
 	public GetTrendingHashtags(int limit){
-		super(HttpMethod.GET, "/trends", new TypeToken<>(){});
+		// MAMMUT: /api/v1/trends is deprecated on Mastodon 3.5+ (sends Deprecation header); use /trends/tags.
+		super(HttpMethod.GET, "/trends/tags", new TypeToken<>(){});
 		addQueryParameter("limit", limit+"");
 	}
 }

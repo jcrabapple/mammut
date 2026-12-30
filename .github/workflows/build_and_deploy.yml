@@ -1,79 +1,105 @@
-name: Build and deploy production
- 
+name: Build and deploy Play Store AAB
+
 on:
-  push:
-    branches:
-      - 'ci_setup'
   workflow_dispatch:
+    inputs:
+      track:
+        description: Play Store track
+        type: choice
+        default: internal
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+      upload_to_play:
+        description: Upload built AAB to Google Play (requires GOOGLE_SERVICE_ACCOUNT_KEY)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v7
 
-      - name: Set up JDK
-        uses: actions/setup-java@v2
+      # The mapsplatform secrets plugin requires local.properties to exist.
+      - name: Create empty local.properties
+        run: touch local.properties
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
         with:
-          java-version: 21
           distribution: temurin
+          java-version: '17'
 
-      - name: Set up Ruby
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Install SDK packages
+        run: sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Run unit tests
+        run: ./gradlew :mastodon:testDebugUnitTest --console=plain
+
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "KEYSTORE_BASE64 is not set: cannot sign the Play Store AAB." >&2
+            exit 1
+          fi
+          mkdir -p mastodon/keystore
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > mastodon/keystore/ci-release.jks
+          keytool -list -keystore mastodon/keystore/ci-release.jks \
+            -storepass:env KEYSTORE_PASSWORD | head -20
+
+      - name: Build signed Play Store AAB
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: key0
+        run: ./gradlew :mastodon:bundleRelease --console=plain --stacktrace
+
+      - name: Upload AAB and mapping artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: mammut-play-release-${{ github.sha }}
+          path: |
+            mastodon/build/outputs/bundle/release/*.aab
+            mastodon/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Set up Ruby for Fastlane
+        if: inputs.upload_to_play
         uses: ruby/setup-ruby@v1
         with:
           ruby-version: 3.3.0
           bundler-cache: true
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Decode keystore
-        uses: timheuer/base64-to-file@v1
-        id: android_keystore
-        with:
-          fileName: "release.jks"
-          encodedString: ${{ secrets.KEYSTORE_FILE }}
-
-      - name: Prepare Gradle environment
-        run: |
-          echo "apply from: 'ci_signing.gradle'" >> mastodon/build.gradle
-          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
-
-      - name: Build and deploy to Google Play
-        run: bundle exec fastlane deploy
+      - name: Upload draft release to Google Play
+        if: inputs.upload_to_play
         env:
-          KEYSTORE_FILE: ${{ steps.android_keystore.outputs.filePath }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           SUPPLY_JSON_KEY_DATA: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_KEY }}
+          SUPPLY_TRACK: ${{ inputs.track }}
+          SUPPLY_RELEASE_STATUS: draft
+          SUPPLY_AAB: mastodon/build/outputs/bundle/release/mammut-release.aab
+          SUPPLY_MAPPING: mastodon/build/outputs/mapping/release/mapping.txt
           SUPPLY_SKIP_UPLOAD_METADATA: true
+          SUPPLY_SKIP_UPLOAD_IMAGES: true
+          SUPPLY_SKIP_UPLOAD_SCREENSHOTS: true
           SUPPLY_SKIP_UPLOAD_CHANGELOGS: true
-
-      - name: Build release apk
-        run: ./gradlew assembleRelease
-        env:
-          KEYSTORE_FILE: ${{ steps.android_keystore.outputs.filePath }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-
-      - name: Upload release apk
-        uses: actions/upload-artifact@v4
-        with:
-          name: mastodon-release.apk
-          path: mastodon/build/outputs/apk/release/mastodon-release.apk
-
-      - name: Build githubRelease apk
-        run: ./gradlew assembleGithubRelease
-        env:
-          KEYSTORE_FILE: ${{ steps.android_keystore.outputs.filePath }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-
-      - name: Upload githubRelease apk
-        uses: actions/upload-artifact@v4
-        with:
-          name: mastodon-githubRelease.apk
-          path: mastodon/build/outputs/apk/githubRelease/mastodon-githubRelease.apk
-
-      - name: Upload mappings
-        uses: actions/upload-artifact@v4
-        with:
-          name: mappings
-          path: mastodon/build/outputs/mapping/*/mapping.txt
+        run: bundle exec fastlane supply

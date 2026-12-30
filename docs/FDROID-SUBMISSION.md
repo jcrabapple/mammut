@@ -17,13 +17,14 @@ on both F-Droid main and IzzyOnDroid. Moshidon's build metadata is the template 
 | Cleartext traffic | `usesCleartextTraffic` not set; `network_security_config.xml` present (release trusts system CAs only) ✓ |
 | Self-updater | `GithubSelfUpdater.needSelfUpdating()` is true only for `githubRelease`/`githubDebug`/`nightly`. **Disabled in `fdroidRelease`.** In the GitHub build the download/install is user-initiated (opt-in). ✓ |
 | Dependency metadata | `dependenciesInfo { includeInApk false; includeInBundle false }` already set ✓ |
-| Fastlane `en-US` | `title.txt` (Mammut), `short_description.txt` (75 chars ≤ 80), `full_description.txt`, `changelogs/`, `images/{icon,featureGraphic,phoneScreenshots}` ✓ |
-| APK on tagged release, < 30 MB | `mammut-1.3.13.apk` ≈ 17.5 MB on GitHub release `v1.3.13` ✓ |
-| Builds from source (F-Droid) | `./gradlew :mastodon:assembleFdroidRelease` → BUILD SUCCESSFUL; output `mastodon/build/outputs/apk/fdroidRelease/*.apk` ✓ |
+| Fastlane `en-US` | `title.txt` (Mammut), `short_description.txt` (75 chars <= 80), `full_description.txt`, `changelogs/` (`10905.txt`), `images/icon.png` (512x512 Mammut), `images/featureGraphic.png` (1024x500 Mammut), `images/phoneScreenshots/1.png`..`6.png` (1080x1920 Mammut) ✓ |
+| APK on tagged release, < 30 MB | `mammut-1.9.5.apk` ≈ 18.0 MB (`17,967,585` bytes) on GitHub release `v1.9.5` ✓ |
+| Builds from source (F-Droid) | `./gradlew :mastodon:assembleFdroidRelease` → BUILD SUCCESSFUL; output `mastodon/build/outputs/apk/fdroidRelease/*.apk` (OpenJDK 17, API 36, AGP 8.9.1, Gradle 8.11.1) ✓ |
+| Manifest FCM cleanup | Dead upstream FCM `<receiver>` tags and `C2D_MESSAGE` permissions removed; `PushNotificationReceiver.java` retained solely as UnifiedPush notification helper ✓ |
 | Distinct application ID | `app.mammut.android` ✓ |
 
-No code changes were needed for the updater or dependency metadata — both are inherited
-correctly from Moshidon.
+- **No `min`/`max` issues**: `minSdk 23`, `targetSdk 36`, `compileSdk 36`.
+- Note: the `com.google.mlkit.vision.DEPENDENCIES` manifest meta-data tag is retained only for the optional Play Services QR-code scanner intent (`BarcodeScanner.java`); no ML Kit or GMS library is bundled.
 
 ## Feature differentiation (F-Droid Inclusion Policy Quality #5)
 
@@ -68,10 +69,10 @@ Source code: https://github.com/jcrabapple/mammut
 License: GPL-3.0-only
 Category: Social Network
 
-Releases (signed APK attached, ~17.5 MB, < 30 MB):
+Releases (signed APK attached, ~18.0 MB, < 30 MB):
 https://github.com/jcrabapple/mammut/releases
-Latest: https://github.com/jcrabapple/mammut/releases/tag/v1.3.13
-APK: https://github.com/jcrabapple/mammut/releases/download/v1.3.13/mammut-1.3.13.apk
+Latest: https://github.com/jcrabapple/mammut/releases/tag/v1.9.5
+APK: https://github.com/jcrabapple/mammut/releases/download/v1.9.5/mammut-1.9.5.apk
 
 Fastlane metadata (en-US) is in the repo under fastlane/metadata/android/en-US/
 (short_description 75 chars, full_description, changelogs, icon, featureGraphic, screenshots).
@@ -97,8 +98,7 @@ Author: Jason Crabtree (https://github.com/jcrabapple) — I am the maintainer o
 
 ### Before filing
 - Confirm the latest release tag/APK is current (bump if a newer release ships first).
-- Decide the donation link (see below).
-- Tag format: Mammut tags are `v1.3.13`; IzzyOnDroid matches tags to versionName/versionCode.
+- Tag format: Mammut tags are `v1.9.5`; IzzyOnDroid matches tags to versionName/versionCode.
   The `v` prefix is generally handled, but confirm the updater picks it up (Moshidon uses
   unprefixed tags). If needed, add `UpdateCheckMode: Tags` regex or tag without the `v`.
 
