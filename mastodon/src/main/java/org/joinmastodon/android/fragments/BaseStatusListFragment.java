@@ -79,6 +79,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import androidx.annotation.NonNull;
@@ -396,26 +398,49 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 		super.updateList();
 	}
 
+	@FunctionalInterface
+	interface RangeInsertNotifier{
+		void onItemRangeInserted(int positionStart, int itemCount);
+	}
+
+	static <T> ArrayList<StatusDisplayItem> batchPrependDisplayItems(
+			List<T> items,
+			List<StatusDisplayItem> displayItems,
+			Predicate<T> shouldInclude,
+			Function<T, List<StatusDisplayItem>> buildItems,
+			Consumer<List<StatusDisplayItem>> onItemsAdded,
+			boolean notify,
+			RangeInsertNotifier notifier){
+		ArrayList<StatusDisplayItem> addedItems=new ArrayList<>();
+		for(T s:items){
+			if(!shouldInclude.test(s))
+				continue;
+			addedItems.addAll(buildItems.apply(s));
+		}
+		if(!addedItems.isEmpty()){
+			displayItems.addAll(0, addedItems);
+			onItemsAdded.accept(addedItems);
+			if(notify)
+				notifier.onItemRangeInserted(0, addedItems.size());
+		}
+		return addedItems;
+	}
+
 	protected void prependItems(List<T> items, boolean notify){
 		data.addAll(0, items);
-		int offset=0;
 		for(T s:items){
 			addAccountToKnown(s);
 		}
 		postprocessNewlyLoadedStatuses(items);
-		ArrayList<StatusDisplayItem> addedItems=new ArrayList<>();
-		for(T s:items){
-			if(!shouldIncludeItemInList(s))
-				continue;
-			List<StatusDisplayItem> toAdd=buildDisplayItems(s);
-			addedItems.addAll(toAdd);
-			displayItems.addAll(offset, toAdd);
-			offset+=toAdd.size();
-		}
-		if(!addedItems.isEmpty())
-			populateNestedQuotes(addedItems);
-		if(notify)
-			adapter.notifyItemRangeInserted(0, offset);
+		batchPrependDisplayItems(
+				items,
+				displayItems,
+				this::shouldIncludeItemInList,
+				this::buildDisplayItems,
+				this::populateNestedQuotes,
+				notify,
+				(positionStart, itemCount)->adapter.notifyItemRangeInserted(positionStart, itemCount)
+		);
 		loadRelationships(items.stream().map(DisplayItemsParent::getAccountID).filter(Objects::nonNull).collect(Collectors.toSet()));
 	}
 
