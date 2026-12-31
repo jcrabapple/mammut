@@ -13,6 +13,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -189,8 +191,50 @@ public class ServerAboutPolicyTest{
 		assertTrue(template.contains("<html lang=\"{{lang}}\">"));
 		assertTrue(template.contains("<title>{{title}}</title>"));
 		assertTrue(template.contains("Content-Security-Policy"));
+		assertTrue(template.contains("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"));
 		assertTrue(template.contains("text-decoration: underline;"));
 		assertTrue(template.contains("text-underline-offset: 2px;"));
 		assertFalse(template.contains("text-decoration: none;"));
+		assertTrue(template.contains("max-width: 100%;"));
+		assertTrue(template.contains("height: auto;"));
+		assertTrue(template.contains("white-space: pre-wrap;"));
+		assertTrue(template.contains("overflow-wrap: anywhere;"));
+		assertFalse(template.contains("overflow: hidden"));
+	}
+
+	@Test
+	public void pinkLightPrimaryMeetsWcagContrastOnSurface() throws Exception{
+		Path colorsPath=Path.of("src/main/res/values/colors_custom.xml");
+		String colorsXml=new String(Files.readAllBytes(colorsPath), StandardCharsets.UTF_8);
+		int pinkPrimary600=parseColorHex(colorsXml, "pink_primary_600");
+		int gray25=parseColorHex(colorsXml, "gray_25");
+		double contrastRatio=contrastRatio(pinkPrimary600, gray25);
+		assertTrue("Expected pink_primary_600 contrast >= 4.5:1 on gray_25, got "+contrastRatio, contrastRatio>=4.5);
+	}
+
+	private static int parseColorHex(String xml, String colorName){
+		Pattern pattern=Pattern.compile("<color\\s+name=\""+Pattern.quote(colorName)+"\">#([0-9a-fA-F]{6})</color>");
+		Matcher matcher=pattern.matcher(xml);
+		assertTrue("Missing color resource: "+colorName, matcher.find());
+		return Integer.parseInt(matcher.group(1), 16);
+	}
+
+	private static double contrastRatio(int colorA, int colorB){
+		double lumA=relativeLuminance(colorA);
+		double lumB=relativeLuminance(colorB);
+		double lighter=Math.max(lumA, lumB);
+		double darker=Math.min(lumA, lumB);
+		return (lighter+0.05)/(darker+0.05);
+	}
+
+	private static double relativeLuminance(int rgb){
+		double r=linearizeChannel(((rgb >> 16) & 0xFF)/255.0);
+		double g=linearizeChannel(((rgb >> 8) & 0xFF)/255.0);
+		double b=linearizeChannel((rgb & 0xFF)/255.0);
+		return 0.2126*r+0.7152*g+0.0722*b;
+	}
+
+	private static double linearizeChannel(double c){
+		return c<=0.04045 ? c/12.92 : Math.pow((c+0.055)/1.055, 2.4);
 	}
 }
