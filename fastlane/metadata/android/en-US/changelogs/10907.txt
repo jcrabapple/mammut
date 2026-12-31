@@ -1,0 +1,4 @@
+- Added customizable theme-derived tint shades (Neutral, Theme accent, Secondary, Tertiary) and a live 1%–15% opacity slider for alternating post backgrounds under Accessibility → Post separation.
+- Darkened the Pink light-mode primary color for WCAG 2.2 AA contrast.
+- Improved Server About page reflow on narrow viewports with responsive image and code-block wrapping.
+- Added privacy policy and child safety (CSAE) documentation for store compliance.
