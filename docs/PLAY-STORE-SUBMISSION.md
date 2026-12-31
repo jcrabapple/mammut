@@ -2,7 +2,7 @@
 
 Package ID: `app.mammut.android`  
 Build target: API 36 (Android 16), AGP 8.9.1, Gradle 8.11.1, OpenJDK 17  
-Current version: `1.9.7` (`versionCode 10907`)
+Current version: `1.9.8` (`versionCode 10908`)
 
 ## Remaining items before submission
 
