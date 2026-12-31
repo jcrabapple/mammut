@@ -19,7 +19,7 @@ import androidx.annotation.StringRes;
  */
 public class SettingsBehaviorFragment extends BaseSettingsFragment<Void>{
 	private ListItem<Void> prefixRepliesItem;
-	private CheckableListItem<Void> unlistedRepliesItem, mentionRebloggerAutomaticallyItem;
+	private CheckableListItem<Void> composeActionsAtBottomItem, unlistedRepliesItem, mentionRebloggerAutomaticallyItem;
 	private CheckableListItem<Void> confirmUnfollowItem, confirmBoostItem, confirmDeleteItem, hapticFeedbackItem;
 
 	@Override
@@ -29,6 +29,7 @@ public class SettingsBehaviorFragment extends BaseSettingsFragment<Void>{
 
 		onDataLoaded(List.of(
 				new SectionHeaderListItem(R.string.settings_section_composing),
+				composeActionsAtBottomItem=new CheckableListItem<>(R.string.settings_compose_actions_at_bottom, R.string.settings_compose_actions_at_bottom_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.composeActionsAtBottom, R.drawable.ic_fluent_send_24_regular, this::toggleCheckableItem),
 				unlistedRepliesItem=new CheckableListItem<>(R.string.mo_change_default_reply_visibility_to_unlisted, R.string.mo_setting_default_reply_privacy_summary, CheckableListItem.Style.SWITCH, GlobalUserPreferences.defaultToUnlistedReplies, R.drawable.ic_fluent_lock_open_24_regular, this::toggleCheckableItem),
 				prefixRepliesItem=new ListItem<>(R.string.sk_settings_prefix_reply_cw_with_re, getPrefixWithRepliesString(), R.drawable.ic_fluent_arrow_reply_24_regular, this::onPrefixRepliesClick),
 				mentionRebloggerAutomaticallyItem=new CheckableListItem<>(R.string.mo_mention_reblogger_automatically, 0, CheckableListItem.Style.SWITCH, GlobalUserPreferences.mentionRebloggerAutomatically, R.drawable.ic_fluent_comment_mention_24_regular, this::toggleCheckableItem),
@@ -47,6 +48,7 @@ public class SettingsBehaviorFragment extends BaseSettingsFragment<Void>{
 	@Override
 	protected void onHidden(){
 		super.onHidden();
+		GlobalUserPreferences.composeActionsAtBottom=composeActionsAtBottomItem.checked;
 		GlobalUserPreferences.defaultToUnlistedReplies=unlistedRepliesItem.checked;
 		GlobalUserPreferences.mentionRebloggerAutomatically=mentionRebloggerAutomaticallyItem.checked;
 		GlobalUserPreferences.confirmUnfollow=confirmUnfollowItem.checked;

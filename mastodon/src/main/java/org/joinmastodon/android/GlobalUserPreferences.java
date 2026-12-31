@@ -65,6 +65,8 @@ public class GlobalUserPreferences{
 	/** MAMMUT: post content spans the timeline's full width instead of starting after the avatar column. */
 	public static boolean fullWidthPosts;
 	public static boolean relocatePublishButton;
+	// MAMMUT: opt-in bottom bar placement for composer publish & schedule buttons
+	public static boolean composeActionsAtBottom;
 	public static boolean defaultToUnlistedReplies;
 	public static boolean doubleTapToSwipe;
 	public static boolean confirmBeforeReblog;
@@ -192,6 +194,7 @@ public class GlobalUserPreferences{
 		);
 		fullWidthPosts=prefs.getBoolean("fullWidthPosts", false);
 		relocatePublishButton=prefs.getBoolean("relocatePublishButton", true);
+		composeActionsAtBottom=prefs.getBoolean("composeActionsAtBottom", false);
 		defaultToUnlistedReplies=prefs.getBoolean("defaultToUnlistedReplies", false);
 		doubleTapToSwipe =prefs.getBoolean("doubleTapToSwipe", true);
 		replyLineAboveHeader=prefs.getBoolean("replyLineAboveHeader", true);
@@ -320,6 +323,7 @@ public class GlobalUserPreferences{
 				.putInt("alternatingPostTintOpacity", PostSeparationPolicy.normalizeAlternatingTintOpacity(alternatingPostTintOpacity))
 				.putBoolean("fullWidthPosts", fullWidthPosts)
 				.putBoolean("relocatePublishButton", relocatePublishButton)
+				.putBoolean("composeActionsAtBottom", composeActionsAtBottom)
 				.putBoolean("enableDeleteNotifications", enableDeleteNotifications)
 				.putBoolean("showPostsWithoutAlt", showPostsWithoutAlt)
 				.putBoolean("showMediaPreview", showMediaPreview)

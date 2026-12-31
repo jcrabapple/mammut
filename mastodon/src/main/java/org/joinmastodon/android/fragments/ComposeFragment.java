@@ -110,6 +110,7 @@ import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.joinmastodon.android.ui.text.HtmlParser;
 import org.joinmastodon.android.ui.text.LengthLimitHighlighter;
 import org.joinmastodon.android.ui.text.MammutTypeface;
+import org.joinmastodon.android.ui.utils.ComposeActionPlacement;
 import org.joinmastodon.android.ui.utils.SimpleTextWatcher;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.viewcontrollers.ComposeAutocompleteViewController;
@@ -183,6 +184,8 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	private int charCount, charLimit, trimmedCharCount;
 
 	private ImageButton mediaBtn, pollBtn, emojiBtn, spoilerBtn, languageBtn;
+	private ImageButton bottomScheduleBtn, bottomPublishBtn;
+	private boolean actionsAtBottom;
 	private FrameLayout replyWrap;
 	private LinearLayout visibilityBtn;
 	private TextView visibilityText1, visibilityText2, visibilityCurrentText;
@@ -437,7 +440,8 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	@Override
 	public void onAttach(Activity activity){
 		super.onAttach(activity);
-		setHasOptionsMenu(true);
+		actionsAtBottom=GlobalUserPreferences.composeActionsAtBottom;
+		setHasOptionsMenu(ComposeActionPlacement.showTopToolbarActions(actionsAtBottom));
 		wm=activity.getSystemService(WindowManager.class);
 
 		overLimitBG=new BackgroundColorSpan(UiUtils.getThemeColor(activity, R.attr.colorM3ErrorContainer));
@@ -497,6 +501,9 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		visibilityText2=view.findViewById(R.id.visibility_text2);
 		visibilityCurrentText=visibilityText1;
 		languageBtn=view.findViewById(R.id.btn_language);
+		bottomScheduleBtn=view.findViewById(R.id.btn_schedule);
+		bottomPublishBtn=view.findViewById(R.id.btn_publish);
+		configureBottomBarActions();
 		replyWrap=view.findViewById(R.id.reply_wrap);
 		quotedPostWrap=view.findViewById(R.id.quoted_post_wrap);
 
@@ -1091,6 +1098,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			applyDraft(draftToRestore);
 			draftToRestore=null;
 		}
+		updatePublishButtonState();
 	}
 
 	/**
@@ -1194,10 +1202,13 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			mainEditText.getText().setSpan(currentAutocompleteSpan, start, end, Editable.SPAN_EXCLUSIVE_INCLUSIVE);
 			startAutocomplete(currentAutocompleteSpan);
 		}
+		updatePublishButtonState();
 	}
 
 	@Override
 	public void onCreateOptionsMenu(Menu menu, MenuInflater inflater){
+		if(!ComposeActionPlacement.showTopToolbarActions(actionsAtBottom))
+			return;
 		inflater.inflate(editingStatus==null ? R.menu.compose : R.menu.compose_edit, menu);
 		publishButton=menu.findItem(R.id.publish);
 		scheduleButton=menu.findItem(R.id.schedule);
@@ -1207,20 +1218,87 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	@Override
 	public boolean onOptionsItemSelected(MenuItem item){
 		if(item.getItemId()==R.id.publish){
-			if(GlobalUserPreferences.altTextReminders && editingStatus==null)
-				checkAltTextsAndRun(this::publish, R.string.alt_text_reminder_post_anyway);
-			else
-				publish();
+			onPublishActionClicked();
 		}else if(item.getItemId()==R.id.schedule){
-			if(!extraSegments.isEmpty()){
-				onScheduleClicked();
-			}else if(GlobalUserPreferences.altTextReminders && editingStatus==null){
-				checkAltTextsAndRun(this::onScheduleClicked, R.string.schedule);
-			}else{
-				onScheduleClicked();
-			}
+			onScheduleActionClicked();
 		}
 		return true;
+	}
+
+	private void configureBottomBarActions(){
+		int startMargin=V.dp(ComposeActionPlacement.toolStripStartMarginDp(actionsAtBottom));
+		int toolGap=V.dp(ComposeActionPlacement.toolButtonGapDp(actionsAtBottom));
+		int counterEnd=V.dp(ComposeActionPlacement.charCounterEndMarginDp(actionsAtBottom));
+		setHorizontalMargins(mediaBtn, startMargin, toolGap);
+		setHorizontalMargins(pollBtn, 0, toolGap);
+		setHorizontalMargins(emojiBtn, 0, toolGap);
+		setHorizontalMargins(spoilerBtn, 0, toolGap);
+		setHorizontalMargins(languageBtn, 0, toolGap);
+		setEndMargin(charCounter, counterEnd);
+
+		boolean showPublish=ComposeActionPlacement.showBottomPublishButton(actionsAtBottom);
+		boolean showSchedule=ComposeActionPlacement.showBottomScheduleButton(actionsAtBottom, editingStatus!=null);
+		bottomPublishBtn.setVisibility(showPublish ? View.VISIBLE : View.GONE);
+		bottomScheduleBtn.setVisibility(showSchedule ? View.VISIBLE : View.GONE);
+		bottomPublishBtn.setEnabled(false);
+		bottomScheduleBtn.setEnabled(false);
+		if(showPublish){
+			if(editingStatus!=null){
+				bottomPublishBtn.setImageResource(R.drawable.ic_save_24px);
+				String saveLabel=getString(R.string.save);
+				bottomPublishBtn.setContentDescription(saveLabel);
+				if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.O)
+					bottomPublishBtn.setTooltipText(saveLabel);
+			}
+			bottomPublishBtn.setOnClickListener(v->onPublishActionClicked());
+		}
+		if(showSchedule){
+			bottomScheduleBtn.setOnClickListener(v->onScheduleActionClicked());
+		}
+	}
+
+	private static void setHorizontalMargins(View v, int startPx, int endPx){
+		ViewGroup.MarginLayoutParams lp=(ViewGroup.MarginLayoutParams) v.getLayoutParams();
+		lp.setMarginStart(startPx);
+		lp.setMarginEnd(endPx);
+		v.setLayoutParams(lp);
+	}
+
+	private static void setEndMargin(View v, int endPx){
+		ViewGroup.MarginLayoutParams lp=(ViewGroup.MarginLayoutParams) v.getLayoutParams();
+		lp.setMarginEnd(endPx);
+		v.setLayoutParams(lp);
+	}
+
+	private void onPublishActionClicked(){
+		if(GlobalUserPreferences.altTextReminders && editingStatus==null)
+			checkAltTextsAndRun(this::publish, R.string.alt_text_reminder_post_anyway);
+		else
+			publish();
+	}
+
+	private void onScheduleActionClicked(){
+		if(!extraSegments.isEmpty()){
+			onScheduleClicked();
+		}else if(GlobalUserPreferences.altTextReminders && editingStatus==null){
+			checkAltTextsAndRun(this::onScheduleClicked, R.string.schedule);
+		}else{
+			onScheduleClicked();
+		}
+	}
+
+	private void setPublishEnabled(boolean enabled){
+		if(publishButton!=null)
+			publishButton.setEnabled(enabled);
+		if(bottomPublishBtn!=null)
+			bottomPublishBtn.setEnabled(enabled);
+	}
+
+	private void setScheduleEnabled(boolean enabled){
+		if(scheduleButton!=null)
+			scheduleButton.setEnabled(enabled);
+		if(bottomScheduleBtn!=null)
+			bottomScheduleBtn.setEnabled(enabled);
 	}
 
 	@Override
@@ -1341,7 +1419,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	}
 
 	public void updatePublishButtonState(){
-		if(publishButton==null)
+		if(publishButton==null && bottomPublishBtn==null)
 			return;
 		boolean enabled=(trimmedCharCount>0 || !mediaViewController.isEmpty()) && charCount<=charLimit && mediaViewController.getNonDoneAttachmentCount()==0 && (pollViewController.isEmpty() || pollViewController.isPollValidForPosting());
 		// MAMMUT (§4) — every segment must be publishable on its own before
@@ -1351,13 +1429,12 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			enabled &= (ts.trimmedCharCount>0 || !ts.mediaController.isEmpty()) && ts.charCount<=charLimit
 					&& ts.mediaController.getNonDoneAttachmentCount()==0;
 		}
-		publishButton.setEnabled(enabled);
+		setPublishEnabled(enabled);
 		// MAMMUT (§5) — scheduling is single-segment only. With two or more
 		// segments the item stays tappable so it can explain why instead of
 		// going mysteriously grey; otherwise it mirrors the publish
 		// criteria — nothing schedule-worthy (or over-limit) keeps it off.
-		if(scheduleButton!=null)
-			scheduleButton.setEnabled(enabled || !extraSegments.isEmpty());
+		setScheduleEnabled(ComposeActionPlacement.isScheduleEnabled(enabled, !extraSegments.isEmpty()));
 		updateDraftState();
 	}
 
@@ -1466,7 +1543,8 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			wm.addView(sendingOverlay, overlayParams);
 			addBackCallback(sendingBackButtonBlocker);
 
-			publishButton.setEnabled(false);
+			setPublishEnabled(false);
+			setScheduleEnabled(false);
 			V.setVisibilityAnimated(sendProgress, View.VISIBLE);
 
 			// §4: save every segment's alt texts first — the chain starts
@@ -1962,8 +2040,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 
 	private void handlePublishError(ErrorResponse error){
 		dismissSendingOverlay();
-		if(publishButton!=null)
-			publishButton.setEnabled(true);
+		updatePublishButtonState();
 		if(getActivity()==null)
 			return;
 		if(error instanceof MastodonErrorResponse me){
@@ -2124,9 +2201,8 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		wm.addView(sendingOverlay, overlayParams);
 		addBackCallback(sendingBackButtonBlocker);
 
-		publishButton.setEnabled(false);
-		if(scheduleButton!=null)
-			scheduleButton.setEnabled(false);
+		setPublishEnabled(false);
+		setScheduleEnabled(false);
 		V.setVisibilityAnimated(sendProgress, View.VISIBLE);
 
 		saveAllAltTextsBeforePublishing(()->doSchedule(when), err->handleScheduleError(err, when));
@@ -2192,10 +2268,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	 */
 	private void handleScheduleError(ErrorResponse error, Instant when){
 		dismissSendingOverlay();
-		if(publishButton!=null)
-			publishButton.setEnabled(true);
-		if(scheduleButton!=null)
-			scheduleButton.setEnabled(true);
+		updatePublishButtonState();
 		if(getActivity()==null)
 			return;
 		if(error instanceof MastodonErrorResponse me){

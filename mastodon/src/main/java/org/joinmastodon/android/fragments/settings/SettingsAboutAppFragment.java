@@ -360,6 +360,7 @@ public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
 			));
 			m.put("fullWidthPosts", PrefRule.bool());
 			m.put("relocatePublishButton", PrefRule.bool());
+			m.put("composeActionsAtBottom", PrefRule.bool());
 			m.put("showPostsWithoutAlt", PrefRule.bool());
 			m.put("showMediaPreview", PrefRule.bool());
 			m.put("removeTrackingParams", PrefRule.bool());

@@ -934,6 +934,9 @@
 	<!-- MAMMUT: opt-in left FAB placement -->
 	<string name="mo_fab_on_left">Move menu button to the left</string>
 	<string name="mo_fab_on_left_summary">Place the navigation button on the left side of the screen</string>
+	<!-- MAMMUT: opt-in bottom placement for composer publish/schedule buttons -->
+	<string name="settings_compose_actions_at_bottom">Move post &amp; schedule buttons to bottom</string>
+	<string name="settings_compose_actions_at_bottom_summary">Place the publish and schedule buttons in the composer\'s bottom bar instead of the top toolbar</string>
 	<!-- MAMMUT: universal translation via a configurable LibreTranslate fallback -->
 	<string name="mo_translation_service">Translation service</string>
 	<string name="mo_translation_service_summary">Used for untagged posts and whenever your server\'s translator is unavailable. Mammut Translate is used by default; you can point to your own LibreTranslate instance instead.</string>

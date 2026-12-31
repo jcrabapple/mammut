@@ -372,4 +372,17 @@ public class SettingsImportValidatorTest{
 		}catch(SettingsImportException expected){
 		}
 	}
+
+	@Test
+	public void composeActionsAtBottomValidatesBooleanAndRejectsWrongType() throws Exception{
+		LinkedHashMap<String, Object> out=SettingsImportValidator.validate(
+				mapOf("composeActionsAtBottom", true), SettingsSchema.GLOBAL);
+		assertEquals(Boolean.TRUE, out.get("composeActionsAtBottom"));
+
+		try{
+			SettingsImportValidator.validate(mapOf("composeActionsAtBottom", "bottom"), SettingsSchema.GLOBAL);
+			fail("expected rejection");
+		}catch(SettingsImportException expected){
+		}
+	}
 }
