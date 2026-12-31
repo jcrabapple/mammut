@@ -1524,8 +1524,16 @@
 	<string name="settings_post_spacing_spacious">Spacious</string>
 	<string name="settings_alternating_post_backgrounds">Alternating post backgrounds</string>
 	<string name="settings_alternating_post_backgrounds_summary">Subtly tint every other post so boundaries are easier to track</string>
+	<string name="settings_alternating_tint_shade">Background tint shade</string>
+	<string name="settings_alternating_tint_shade_neutral">Neutral</string>
+	<string name="settings_alternating_tint_shade_accent">Theme accent</string>
+	<string name="settings_alternating_tint_shade_secondary">Secondary</string>
+	<string name="settings_alternating_tint_shade_tertiary">Tertiary</string>
+	<string name="settings_alternating_tint_opacity">Background tint opacity</string>
+	<string name="settings_alternating_tint_opacity_value">%1$d%%</string>
 	<string name="settings_post_separation_summary_short">%1$s · %2$s</string>
-	<string name="settings_post_separation_summary_tinted">%1$s · %2$s · Alternating tint</string>
+	<string name="settings_post_separation_summary_tinted">%1$s · %2$s · %3$s (%4$d%%)</string>
+	<string name="settings_post_separation_preview_tint_on">%1$s at %2$d%%</string>
 	<string name="settings_post_separation_preview_label">Timeline preview</string>
 	<string name="settings_post_separation_preview_author_1">Alex Rivera</string>
 	<string name="settings_post_separation_preview_handle_1">2m · @alex@example.social</string>

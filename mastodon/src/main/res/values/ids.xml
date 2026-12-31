@@ -30,6 +30,7 @@
 	<item name="list_item_avatar_pile" type="id"/>
 	<item name="list_item_settings_account" type="id"/>
 	<item name="list_item_section_header" type="id"/>
+	<item name="list_item_slider" type="id"/>
 
 	<item name="server_about" type="id"/>
 	<item name="server_rules" type="id"/>

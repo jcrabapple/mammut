@@ -33,6 +33,7 @@ import org.joinmastodon.android.model.viewmodel.ListItem;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.Snackbar;
 import org.joinmastodon.android.ui.UpdateDialogController;
+import org.joinmastodon.android.ui.utils.PostSeparationPolicy;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.updater.GithubSelfUpdater;
 import org.joinmastodon.android.updater.UpdatePromptPolicy;
@@ -352,6 +353,11 @@ public class SettingsAboutAppFragment extends BaseSettingsFragment<Void>{
 			m.put("postDividerStyle", PrefRule.enumValue(GlobalUserPreferences.PostDividerStyle.class));
 			m.put("postSpacing", PrefRule.enumValue(GlobalUserPreferences.PostSpacing.class));
 			m.put("alternatingPostBackgrounds", PrefRule.bool());
+			m.put("alternatingPostTintTone", PrefRule.enumValue(GlobalUserPreferences.AlternatingPostTintTone.class));
+			m.put("alternatingPostTintOpacity", PrefRule.anInt(
+					PostSeparationPolicy.MIN_ALTERNATING_TINT_OPACITY_PERCENT,
+					PostSeparationPolicy.MAX_ALTERNATING_TINT_OPACITY_PERCENT
+			));
 			m.put("fullWidthPosts", PrefRule.bool());
 			m.put("relocatePublishButton", PrefRule.bool());
 			m.put("showPostsWithoutAlt", PrefRule.bool());

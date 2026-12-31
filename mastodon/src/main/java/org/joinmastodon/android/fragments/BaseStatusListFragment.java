@@ -1900,9 +1900,16 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 			bandEdgePaint.setColor(UiUtils.getThemeColor(activity, R.attr.colorM3OutlineVariant));
 			bandEdgePaint.setStrokeWidth(Math.max(1, V.dp(1)));
 
-			alternatingTintAlpha=PostSeparationPolicy.alternatingTintAlpha(UiUtils.isDarkTheme());
+			alternatingTintAlpha=PostSeparationPolicy.alternatingTintAlpha(GlobalUserPreferences.alternatingPostTintOpacity);
+			int alternatingTintColor=PostSeparationPolicy.resolveAlternatingTintColor(
+					GlobalUserPreferences.alternatingPostTintTone,
+					UiUtils.getThemeColor(activity, R.attr.colorM3OnSurface),
+					UiUtils.getThemeColor(activity, R.attr.colorM3Primary),
+					UiUtils.getThemeColor(activity, R.attr.colorM3Secondary),
+					UiUtils.getThemeColor(activity, R.attr.colorM3Tertiary)
+			);
 			alternatingBgPaint.setStyle(Paint.Style.FILL);
-			alternatingBgPaint.setColor(UiUtils.getThemeColor(activity, R.attr.colorM3OnSurface));
+			alternatingBgPaint.setColor(alternatingTintColor);
 			alternatingBgPaint.setAlpha(alternatingTintAlpha);
 			quoteBorder.refreshTheme(activity);
 		}

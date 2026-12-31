@@ -1,5 +1,6 @@
 package org.joinmastodon.android.ui.utils;
 
+import org.joinmastodon.android.GlobalUserPreferences.AlternatingPostTintTone;
 import org.joinmastodon.android.GlobalUserPreferences.PostDividerStyle;
 import org.joinmastodon.android.GlobalUserPreferences.PostSpacing;
 import org.joinmastodon.android.ui.utils.PostSeparationPolicy.AlternatingPostParityTracker;
@@ -56,9 +57,86 @@ public class PostSeparationPolicyTest{
 	}
 
 	@Test
-	public void alternatingTintAlphaDiffersForLightAndDark(){
-		assertEquals(13, PostSeparationPolicy.alternatingTintAlpha(false));
-		assertEquals(16, PostSeparationPolicy.alternatingTintAlpha(true));
+	public void normalizeAlternatingTintOpacityClampsAndDefaults(){
+		assertEquals(6, PostSeparationPolicy.normalizeAlternatingTintOpacity(0));
+		assertEquals(6, PostSeparationPolicy.normalizeAlternatingTintOpacity(-5));
+		assertEquals(1, PostSeparationPolicy.normalizeAlternatingTintOpacity(1));
+		assertEquals(5, PostSeparationPolicy.normalizeAlternatingTintOpacity(5));
+		assertEquals(15, PostSeparationPolicy.normalizeAlternatingTintOpacity(15));
+		assertEquals(15, PostSeparationPolicy.normalizeAlternatingTintOpacity(25));
+	}
+
+	@Test
+	public void alternatingTintAlphaMapsPercentMonotonically(){
+		assertEquals(3, PostSeparationPolicy.alternatingTintAlpha(1));
+		assertEquals(13, PostSeparationPolicy.alternatingTintAlpha(5));
+		assertEquals(15, PostSeparationPolicy.alternatingTintAlpha(6));
+		assertEquals(38, PostSeparationPolicy.alternatingTintAlpha(15));
+		assertEquals(15, PostSeparationPolicy.alternatingTintAlpha(0));
+		assertEquals(38, PostSeparationPolicy.alternatingTintAlpha(99));
+
+		int prev=0;
+		for(int percent=PostSeparationPolicy.MIN_ALTERNATING_TINT_OPACITY_PERCENT;
+				percent<=PostSeparationPolicy.MAX_ALTERNATING_TINT_OPACITY_PERCENT;
+				percent++){
+			int alpha=PostSeparationPolicy.alternatingTintAlpha(percent);
+			assertTrue("Expected alpha to strictly increase at "+percent+"%", alpha>prev);
+			prev=alpha;
+		}
+	}
+
+	@Test
+	public void resolveAlternatingTintColorMapsAllTonesAndNull(){
+		int onSurface=0xFF112233;
+		int primary=0xFFAA1122;
+		int secondary=0xFF11AA22;
+		int tertiary=0xFF1122AA;
+
+		assertEquals(onSurface, PostSeparationPolicy.resolveAlternatingTintColor(null, onSurface, primary, secondary, tertiary));
+		assertEquals(onSurface, PostSeparationPolicy.resolveAlternatingTintColor(AlternatingPostTintTone.NEUTRAL, onSurface, primary, secondary, tertiary));
+		assertEquals(primary, PostSeparationPolicy.resolveAlternatingTintColor(AlternatingPostTintTone.ACCENT, onSurface, primary, secondary, tertiary));
+		assertEquals(secondary, PostSeparationPolicy.resolveAlternatingTintColor(AlternatingPostTintTone.SECONDARY, onSurface, primary, secondary, tertiary));
+		assertEquals(tertiary, PostSeparationPolicy.resolveAlternatingTintColor(AlternatingPostTintTone.TERTIARY, onSurface, primary, secondary, tertiary));
+	}
+
+	@Test
+	public void availableAlternatingTintTonesDeduplicatesAndPreservesCurrent(){
+		int onSurface=0xFF151723;
+		int primary=0xFFA2140C;
+		int secondary=0xFF05607B;
+		int tertiary=0xFF0B6838;
+
+		assertEquals(
+				List.of(
+						AlternatingPostTintTone.NEUTRAL,
+						AlternatingPostTintTone.ACCENT,
+						AlternatingPostTintTone.SECONDARY,
+						AlternatingPostTintTone.TERTIARY
+				),
+				PostSeparationPolicy.availableAlternatingTintTones(onSurface, primary, secondary, tertiary, AlternatingPostTintTone.NEUTRAL)
+		);
+
+		assertEquals(
+				List.of(AlternatingPostTintTone.NEUTRAL, AlternatingPostTintTone.ACCENT),
+				PostSeparationPolicy.availableAlternatingTintTones(onSurface, primary, primary, primary, AlternatingPostTintTone.NEUTRAL)
+		);
+
+		// Preserve previously selected secondary/tertiary tone when switching to a single-accent palette.
+		assertEquals(
+				List.of(AlternatingPostTintTone.NEUTRAL, AlternatingPostTintTone.ACCENT, AlternatingPostTintTone.SECONDARY),
+				PostSeparationPolicy.availableAlternatingTintTones(onSurface, primary, primary, primary, AlternatingPostTintTone.SECONDARY)
+		);
+		assertEquals(
+				List.of(AlternatingPostTintTone.NEUTRAL, AlternatingPostTintTone.ACCENT, AlternatingPostTintTone.TERTIARY),
+				PostSeparationPolicy.availableAlternatingTintTones(onSurface, primary, primary, primary, AlternatingPostTintTone.TERTIARY)
+		);
+	}
+
+	@Test
+	public void withAlphaClampsAndPreservesRgb(){
+		assertEquals(0x00123456, PostSeparationPolicy.withAlpha(0xFF123456, -10));
+		assertEquals(0x0F123456, PostSeparationPolicy.withAlpha(0xAA123456, 15));
+		assertEquals(0xFF123456, PostSeparationPolicy.withAlpha(0x00123456, 300));
 	}
 
 	@Test

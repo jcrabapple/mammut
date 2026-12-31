@@ -1,5 +1,6 @@
 package org.joinmastodon.android.ui.utils;
 
+import org.joinmastodon.android.GlobalUserPreferences.AlternatingPostTintTone;
 import org.joinmastodon.android.GlobalUserPreferences.PostDividerStyle;
 import org.joinmastodon.android.GlobalUserPreferences.PostSpacing;
 
@@ -49,8 +50,60 @@ public final class PostSeparationPolicy{
 		return extraSpacingDp(spacing)+bandHeightDp(style);
 	}
 
-	public static int alternatingTintAlpha(boolean isDarkOrTrueBlack){
-		return isDarkOrTrueBlack ? 16 : 13;
+	public static final int MIN_ALTERNATING_TINT_OPACITY_PERCENT=1;
+	public static final int MAX_ALTERNATING_TINT_OPACITY_PERCENT=15;
+	public static final int DEFAULT_ALTERNATING_TINT_OPACITY_PERCENT=6;
+
+	public static int normalizeAlternatingTintOpacity(int percent){
+		if(percent<=0)
+			return DEFAULT_ALTERNATING_TINT_OPACITY_PERCENT;
+		return Math.min(percent, MAX_ALTERNATING_TINT_OPACITY_PERCENT);
+	}
+
+	public static int alternatingTintAlpha(int opacityPercent){
+		return Math.round(normalizeAlternatingTintOpacity(opacityPercent)*255f/100f);
+	}
+
+	public static int resolveAlternatingTintColor(
+			AlternatingPostTintTone tone,
+			int onSurfaceColor,
+			int primaryColor,
+			int secondaryColor,
+			int tertiaryColor
+	){
+		AlternatingPostTintTone resolved=tone!=null ? tone : AlternatingPostTintTone.NEUTRAL;
+		return switch(resolved){
+			case NEUTRAL -> onSurfaceColor;
+			case ACCENT -> primaryColor;
+			case SECONDARY -> secondaryColor;
+			case TERTIARY -> tertiaryColor;
+		};
+	}
+
+	public static List<AlternatingPostTintTone> availableAlternatingTintTones(
+			int onSurfaceColor,
+			int primaryColor,
+			int secondaryColor,
+			int tertiaryColor,
+			AlternatingPostTintTone currentTone
+	){
+		AlternatingPostTintTone resolvedCurrent=currentTone!=null ? currentTone : AlternatingPostTintTone.NEUTRAL;
+		AlternatingPostTintTone[] all=AlternatingPostTintTone.values();
+		ArrayList<AlternatingPostTintTone> result=new ArrayList<>(all.length);
+		HashSet<Integer> seenRgb=new HashSet<>(all.length);
+		for(AlternatingPostTintTone tone:all){
+			int rgb=resolveAlternatingTintColor(tone, onSurfaceColor, primaryColor, secondaryColor, tertiaryColor) & 0x00FFFFFF;
+			if(tone==AlternatingPostTintTone.NEUTRAL || tone==resolvedCurrent || seenRgb.add(rgb)){
+				seenRgb.add(rgb);
+				result.add(tone);
+			}
+		}
+		return result;
+	}
+
+	public static int withAlpha(int color, int alpha){
+		int clamped=Math.max(0, Math.min(255, alpha));
+		return (clamped << 24) | (color & 0x00FFFFFF);
 	}
 
 	/**

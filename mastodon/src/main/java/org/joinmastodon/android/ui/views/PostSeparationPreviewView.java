@@ -16,6 +16,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import org.joinmastodon.android.GlobalUserPreferences.AlternatingPostTintTone;
 import org.joinmastodon.android.GlobalUserPreferences.PostDividerStyle;
 import org.joinmastodon.android.GlobalUserPreferences.PostSpacing;
 import org.joinmastodon.android.R;
@@ -163,24 +164,38 @@ public class PostSeparationPreviewView extends FrameLayout{
 		return row;
 	}
 
-	public void update(PostDividerStyle dividerStyle, PostSpacing postSpacing, boolean alternatingTint){
+	public void update(PostDividerStyle dividerStyle, PostSpacing postSpacing, boolean alternatingTint, AlternatingPostTintTone tintTone, int tintOpacityPercent){
 		PostDividerStyle resolvedStyle=dividerStyle!=null ? dividerStyle : PostDividerStyle.NONE;
 		PostSpacing resolvedSpacing=postSpacing!=null ? postSpacing : PostSpacing.DEFAULT;
+		AlternatingPostTintTone resolvedTone=tintTone!=null ? tintTone : AlternatingPostTintTone.NEUTRAL;
+		int resolvedOpacity=PostSeparationPolicy.normalizeAlternatingTintOpacity(tintOpacityPercent);
 
+		Context ctx=getContext();
 		if(alternatingTint){
-			int onSurface=UiUtils.getThemeColor(getContext(), R.attr.colorM3OnSurface);
-			int alpha=PostSeparationPolicy.alternatingTintAlpha(UiUtils.isDarkTheme());
-			secondPostRow.setBackgroundColor((alpha << 24) | (onSurface & 0x00FFFFFF));
+			int tintColor=PostSeparationPolicy.resolveAlternatingTintColor(
+					resolvedTone,
+					UiUtils.getThemeColor(ctx, R.attr.colorM3OnSurface),
+					UiUtils.getThemeColor(ctx, R.attr.colorM3Primary),
+					UiUtils.getThemeColor(ctx, R.attr.colorM3Secondary),
+					UiUtils.getThemeColor(ctx, R.attr.colorM3Tertiary)
+			);
+			int alpha=PostSeparationPolicy.alternatingTintAlpha(resolvedOpacity);
+			secondPostRow.setBackgroundColor(PostSeparationPolicy.withAlpha(tintColor, alpha));
 		}else{
 			secondPostRow.setBackgroundColor(Color.TRANSPARENT);
 		}
 
 		separatorView.update(resolvedStyle, resolvedSpacing);
 
-		Context ctx=getContext();
 		String dividerLabel=SettingsAccessibilityFragment.getDividerStyleLabel(ctx, resolvedStyle);
 		String spacingLabel=SettingsAccessibilityFragment.getPostSpacingLabel(ctx, resolvedSpacing);
-		String tintLabel=ctx.getString(alternatingTint ? R.string.settings_accessibility_on : R.string.settings_accessibility_off);
+		String tintLabel=alternatingTint
+				? ctx.getString(
+						R.string.settings_post_separation_preview_tint_on,
+						SettingsAccessibilityFragment.getAlternatingTintToneLabel(ctx, resolvedTone),
+						resolvedOpacity
+				)
+				: ctx.getString(R.string.settings_accessibility_off);
 		setContentDescription(ctx.getString(R.string.settings_post_separation_preview_desc, dividerLabel, spacingLabel, tintLabel));
 	}
 

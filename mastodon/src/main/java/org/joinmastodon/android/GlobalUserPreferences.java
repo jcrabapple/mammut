@@ -12,6 +12,7 @@ import org.joinmastodon.android.api.session.AccountLocalPreferences;
 import org.joinmastodon.android.api.session.AccountSession;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.model.Account;
+import org.joinmastodon.android.ui.utils.PostSeparationPolicy;
 
 import java.lang.reflect.Type;
 
@@ -59,6 +60,8 @@ public class GlobalUserPreferences{
 	public static PostDividerStyle postDividerStyle=PostDividerStyle.NONE;
 	public static PostSpacing postSpacing=PostSpacing.DEFAULT;
 	public static boolean alternatingPostBackgrounds;
+	public static AlternatingPostTintTone alternatingPostTintTone=AlternatingPostTintTone.NEUTRAL;
+	public static int alternatingPostTintOpacity=PostSeparationPolicy.DEFAULT_ALTERNATING_TINT_OPACITY_PERCENT;
 	/** MAMMUT: post content spans the timeline's full width instead of starting after the avatar column. */
 	public static boolean fullWidthPosts;
 	public static boolean relocatePublishButton;
@@ -183,6 +186,10 @@ public class GlobalUserPreferences{
 		showDividers=postDividerStyle!=PostDividerStyle.NONE;
 		postSpacing=enumOr(PostSpacing.class, prefs.getString("postSpacing", null), PostSpacing.DEFAULT);
 		alternatingPostBackgrounds=prefs.getBoolean("alternatingPostBackgrounds", false);
+		alternatingPostTintTone=enumOr(AlternatingPostTintTone.class, prefs.getString("alternatingPostTintTone", null), AlternatingPostTintTone.NEUTRAL);
+		alternatingPostTintOpacity=PostSeparationPolicy.normalizeAlternatingTintOpacity(
+				intOr(prefs, "alternatingPostTintOpacity", PostSeparationPolicy.DEFAULT_ALTERNATING_TINT_OPACITY_PERCENT)
+		);
 		fullWidthPosts=prefs.getBoolean("fullWidthPosts", false);
 		relocatePublishButton=prefs.getBoolean("relocatePublishButton", true);
 		defaultToUnlistedReplies=prefs.getBoolean("defaultToUnlistedReplies", false);
@@ -309,6 +316,8 @@ public class GlobalUserPreferences{
 				.putString("postDividerStyle", (postDividerStyle==null ? PostDividerStyle.NONE : postDividerStyle).name())
 				.putString("postSpacing", (postSpacing==null ? PostSpacing.DEFAULT : postSpacing).name())
 				.putBoolean("alternatingPostBackgrounds", alternatingPostBackgrounds)
+				.putString("alternatingPostTintTone", (alternatingPostTintTone==null ? AlternatingPostTintTone.NEUTRAL : alternatingPostTintTone).name())
+				.putInt("alternatingPostTintOpacity", PostSeparationPolicy.normalizeAlternatingTintOpacity(alternatingPostTintOpacity))
 				.putBoolean("fullWidthPosts", fullWidthPosts)
 				.putBoolean("relocatePublishButton", relocatePublishButton)
 				.putBoolean("enableDeleteNotifications", enableDeleteNotifications)
@@ -448,6 +457,14 @@ public class GlobalUserPreferences{
 		DEFAULT,
 		COMFORTABLE,
 		SPACIOUS
+	}
+
+	// MAMMUT: theme-derived tint shade for alternating post backgrounds
+	public enum AlternatingPostTintTone{
+		NEUTRAL,
+		ACCENT,
+		SECONDARY,
+		TERTIARY
 	}
 
 	public static PostDividerStyle resolvePostDividerStyle(String storedName, boolean legacyShowDividers){

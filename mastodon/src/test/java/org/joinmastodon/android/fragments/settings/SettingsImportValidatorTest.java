@@ -285,19 +285,37 @@ public class SettingsImportValidatorTest{
 		Map<String, Object> in=mapOf(
 				"postDividerStyle", "HIGH_CONTRAST",
 				"postSpacing", "SPACIOUS",
-				"alternatingPostBackgrounds", true
+				"alternatingPostBackgrounds", true,
+				"alternatingPostTintTone", "ACCENT",
+				"alternatingPostTintOpacity", 3
 		);
 		LinkedHashMap<String, Object> out=SettingsImportValidator.validate(in, SettingsSchema.GLOBAL);
 		assertEquals("HIGH_CONTRAST", out.get("postDividerStyle"));
 		assertEquals("SPACIOUS", out.get("postSpacing"));
 		assertEquals(Boolean.TRUE, out.get("alternatingPostBackgrounds"));
+		assertEquals("ACCENT", out.get("alternatingPostTintTone"));
+		assertEquals(Integer.valueOf(3), out.get("alternatingPostTintOpacity"));
 
 		LinkedHashMap<String, Object> bandOut=SettingsImportValidator.validate(
-				mapOf("postDividerStyle", "BAND", "postSpacing", "COMFORTABLE", "alternatingPostBackgrounds", false),
+				mapOf(
+						"postDividerStyle", "BAND",
+						"postSpacing", "COMFORTABLE",
+						"alternatingPostBackgrounds", false,
+						"alternatingPostTintTone", "TERTIARY",
+						"alternatingPostTintOpacity", 15
+				),
 				SettingsSchema.GLOBAL);
 		assertEquals("BAND", bandOut.get("postDividerStyle"));
 		assertEquals("COMFORTABLE", bandOut.get("postSpacing"));
 		assertEquals(Boolean.FALSE, bandOut.get("alternatingPostBackgrounds"));
+		assertEquals("TERTIARY", bandOut.get("alternatingPostTintTone"));
+		assertEquals(Integer.valueOf(15), bandOut.get("alternatingPostTintOpacity"));
+
+		// Legacy backups containing only alternatingPostBackgrounds remain valid.
+		LinkedHashMap<String, Object> legacyOut=SettingsImportValidator.validate(
+				mapOf("alternatingPostBackgrounds", true),
+				SettingsSchema.GLOBAL);
+		assertEquals(Boolean.TRUE, legacyOut.get("alternatingPostBackgrounds"));
 	}
 
 	@Test
@@ -322,6 +340,34 @@ public class SettingsImportValidatorTest{
 	public void alternatingPostBackgroundsRejectsWrongType(){
 		try{
 			SettingsImportValidator.validate(mapOf("alternatingPostBackgrounds", "yes"), SettingsSchema.GLOBAL);
+			fail("expected rejection");
+		}catch(SettingsImportException expected){
+		}
+	}
+
+	@Test
+	public void alternatingPostTintToneRejectsUnknownEnumValue(){
+		try{
+			SettingsImportValidator.validate(mapOf("alternatingPostTintTone", "RAINBOW"), SettingsSchema.GLOBAL);
+			fail("expected rejection");
+		}catch(SettingsImportException expected){
+		}
+	}
+
+	@Test
+	public void alternatingPostTintOpacityRejectsOutOfRangeAndWrongType(){
+		try{
+			SettingsImportValidator.validate(mapOf("alternatingPostTintOpacity", 0), SettingsSchema.GLOBAL);
+			fail("expected rejection");
+		}catch(SettingsImportException expected){
+		}
+		try{
+			SettingsImportValidator.validate(mapOf("alternatingPostTintOpacity", 16), SettingsSchema.GLOBAL);
+			fail("expected rejection");
+		}catch(SettingsImportException expected){
+		}
+		try{
+			SettingsImportValidator.validate(mapOf("alternatingPostTintOpacity", "5"), SettingsSchema.GLOBAL);
 			fail("expected rejection");
 		}catch(SettingsImportException expected){
 		}

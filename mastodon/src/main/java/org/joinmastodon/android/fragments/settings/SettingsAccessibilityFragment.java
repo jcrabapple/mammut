@@ -1,11 +1,20 @@
 package org.joinmastodon.android.fragments.settings;
 
 import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
+import android.widget.LinearLayout;
+import android.widget.ListAdapter;
+import android.widget.TextView;
 
 import org.joinmastodon.android.E;
 import org.joinmastodon.android.GlobalUserPreferences;
+import org.joinmastodon.android.GlobalUserPreferences.AlternatingPostTintTone;
 import org.joinmastodon.android.GlobalUserPreferences.PostDividerStyle;
 import org.joinmastodon.android.GlobalUserPreferences.PostSpacing;
 import org.joinmastodon.android.R;
@@ -13,7 +22,10 @@ import org.joinmastodon.android.events.StatusDisplaySettingsChangedEvent;
 import org.joinmastodon.android.model.viewmodel.CheckableListItem;
 import org.joinmastodon.android.model.viewmodel.ListItem;
 import org.joinmastodon.android.model.viewmodel.SectionHeaderListItem;
+import org.joinmastodon.android.model.viewmodel.SliderListItem;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
+import org.joinmastodon.android.ui.utils.PostSeparationPolicy;
+import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.PostSeparationPreviewView;
 
 import java.util.List;
@@ -22,6 +34,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import me.grishka.appkit.FragmentStackActivity;
 import me.grishka.appkit.utils.MergeRecyclerAdapter;
 import me.grishka.appkit.utils.SingleViewRecyclerAdapter;
+import me.grishka.appkit.utils.V;
 
 /**
  * Dedicated Accessibility settings screen covering timeline post separation
@@ -29,8 +42,10 @@ import me.grishka.appkit.utils.SingleViewRecyclerAdapter;
  */
 public class SettingsAccessibilityFragment extends BaseSettingsFragment<Void>{
 	private PostSeparationPreviewView previewView;
-	private ListItem<Void> dividersItem, spacingItem;
+	private ListItem<Void> dividersItem, spacingItem, alternatingTintToneItem;
+	private SliderListItem<Void> alternatingTintOpacityItem;
 	private CheckableListItem<Void> alternatingBgItem, enhanceTextSizeItem, underlinedLinksItem, reduceMotionItem, disableSwipeItem;
+	private boolean pendingOpacitySave;
 
 	@Override
 	public void onCreate(Bundle savedInstanceState){
@@ -58,6 +73,26 @@ public class SettingsAccessibilityFragment extends BaseSettingsFragment<Void>{
 				i->onAlternatingBgToggled(!alternatingBgItem.checked)
 		);
 		alternatingBgItem.checkedChangeListener=this::onAlternatingBgToggled;
+
+		alternatingTintToneItem=new ListItem<>(
+				getString(R.string.settings_alternating_tint_shade),
+				getAlternatingTintToneLabel(getActivity(), GlobalUserPreferences.alternatingPostTintTone),
+				R.drawable.ic_fluent_color_24_regular,
+				this::onAlternatingTintToneClick
+		);
+		alternatingTintToneItem.isEnabled=GlobalUserPreferences.alternatingPostBackgrounds;
+
+		alternatingTintOpacityItem=new SliderListItem<>(
+				R.string.settings_alternating_tint_opacity,
+				R.drawable.ic_fluent_transparency_square_24_regular,
+				PostSeparationPolicy.MIN_ALTERNATING_TINT_OPACITY_PERCENT,
+				PostSeparationPolicy.MAX_ALTERNATING_TINT_OPACITY_PERCENT,
+				PostSeparationPolicy.normalizeAlternatingTintOpacity(GlobalUserPreferences.alternatingPostTintOpacity),
+				v->getString(R.string.settings_alternating_tint_opacity_value, v),
+				this::onAlternatingTintOpacityChanged,
+				this::onAlternatingTintOpacityCommitted
+		);
+		alternatingTintOpacityItem.isEnabled=GlobalUserPreferences.alternatingPostBackgrounds;
 
 		enhanceTextSizeItem=new CheckableListItem<>(
 				R.string.mo_settings_enhance_text_size,
@@ -104,6 +139,8 @@ public class SettingsAccessibilityFragment extends BaseSettingsFragment<Void>{
 				dividersItem,
 				spacingItem,
 				alternatingBgItem,
+				alternatingTintToneItem,
+				alternatingTintOpacityItem,
 
 				new SectionHeaderListItem(R.string.settings_section_reading_and_motion),
 				enhanceTextSizeItem,
@@ -156,6 +193,16 @@ public class SettingsAccessibilityFragment extends BaseSettingsFragment<Void>{
 			alternatingBgItem.checked=GlobalUserPreferences.alternatingPostBackgrounds;
 			rebindItem(alternatingBgItem);
 		}
+		if(alternatingTintToneItem!=null){
+			alternatingTintToneItem.subtitle=getAlternatingTintToneLabel(getActivity(), GlobalUserPreferences.alternatingPostTintTone);
+			alternatingTintToneItem.isEnabled=GlobalUserPreferences.alternatingPostBackgrounds;
+			rebindItem(alternatingTintToneItem);
+		}
+		if(alternatingTintOpacityItem!=null){
+			alternatingTintOpacityItem.value=PostSeparationPolicy.normalizeAlternatingTintOpacity(GlobalUserPreferences.alternatingPostTintOpacity);
+			alternatingTintOpacityItem.isEnabled=GlobalUserPreferences.alternatingPostBackgrounds;
+			rebindItem(alternatingTintOpacityItem);
+		}
 		if(enhanceTextSizeItem!=null){
 			enhanceTextSizeItem.checked=GlobalUserPreferences.enhanceTextSize;
 			rebindItem(enhanceTextSizeItem);
@@ -175,12 +222,34 @@ public class SettingsAccessibilityFragment extends BaseSettingsFragment<Void>{
 		updatePreview();
 	}
 
+	@Override
+	protected void onHidden(){
+		super.onHidden();
+		flushPendingOpacitySave();
+	}
+
+	@Override
+	public void onDestroyView(){
+		flushPendingOpacitySave();
+		super.onDestroyView();
+	}
+
+	private void flushPendingOpacitySave(){
+		if(pendingOpacitySave){
+			pendingOpacitySave=false;
+			GlobalUserPreferences.save();
+			E.post(new StatusDisplaySettingsChangedEvent(accountID));
+		}
+	}
+
 	private void updatePreview(){
 		if(previewView!=null){
 			previewView.update(
 					GlobalUserPreferences.postDividerStyle,
 					GlobalUserPreferences.postSpacing,
-					GlobalUserPreferences.alternatingPostBackgrounds
+					GlobalUserPreferences.alternatingPostBackgrounds,
+					GlobalUserPreferences.alternatingPostTintTone,
+					GlobalUserPreferences.alternatingPostTintOpacity
 			);
 		}
 	}
@@ -245,7 +314,110 @@ public class SettingsAccessibilityFragment extends BaseSettingsFragment<Void>{
 	private void onAlternatingBgToggled(boolean checked){
 		alternatingBgItem.checked=checked;
 		rebindItem(alternatingBgItem);
+		if(alternatingTintToneItem!=null){
+			alternatingTintToneItem.isEnabled=checked;
+			rebindItem(alternatingTintToneItem);
+		}
+		if(alternatingTintOpacityItem!=null){
+			alternatingTintOpacityItem.isEnabled=checked;
+			rebindItem(alternatingTintOpacityItem);
+		}
 		GlobalUserPreferences.alternatingPostBackgrounds=checked;
+		GlobalUserPreferences.save();
+		updatePreview();
+		E.post(new StatusDisplaySettingsChangedEvent(accountID));
+	}
+
+	private void onAlternatingTintToneClick(ListItem<?> item_){
+		Context ctx=getActivity();
+		if(ctx==null)
+			return;
+		int onSurface=UiUtils.getThemeColor(ctx, R.attr.colorM3OnSurface);
+		int primary=UiUtils.getThemeColor(ctx, R.attr.colorM3Primary);
+		int secondary=UiUtils.getThemeColor(ctx, R.attr.colorM3Secondary);
+		int tertiary=UiUtils.getThemeColor(ctx, R.attr.colorM3Tertiary);
+		int outlineVariant=UiUtils.getThemeColor(ctx, R.attr.colorM3OutlineVariant);
+		AlternatingPostTintTone current=GlobalUserPreferences.alternatingPostTintTone!=null
+				? GlobalUserPreferences.alternatingPostTintTone
+				: AlternatingPostTintTone.NEUTRAL;
+		List<AlternatingPostTintTone> tones=PostSeparationPolicy.availableAlternatingTintTones(onSurface, primary, secondary, tertiary, current);
+
+		ListAdapter adapter=new ArrayAdapter<AlternatingPostTintTone>(ctx, android.R.layout.simple_list_item_1, tones){
+			@Override
+			public View getView(int position, View convertView, ViewGroup parent){
+				Context c=parent.getContext();
+				AlternatingPostTintTone tone=getItem(position);
+				LinearLayout row=new LinearLayout(c);
+				row.setOrientation(LinearLayout.HORIZONTAL);
+				row.setGravity(Gravity.CENTER_VERTICAL);
+				row.setMinimumHeight(V.dp(48));
+				int hPad=V.dp(24), vPad=V.dp(12);
+				row.setPadding(hPad, vPad, hPad, vPad);
+				boolean isSelected=tone==current;
+				row.setSelected(isSelected);
+
+				View swatch=new View(c);
+				GradientDrawable swatchBg=new GradientDrawable();
+				swatchBg.setShape(GradientDrawable.OVAL);
+				swatchBg.setColor(PostSeparationPolicy.resolveAlternatingTintColor(tone, onSurface, primary, secondary, tertiary));
+				swatchBg.setStroke(V.dp(1), outlineVariant);
+				swatch.setBackground(swatchBg);
+				swatch.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+				LinearLayout.LayoutParams swatchLp=new LinearLayout.LayoutParams(V.dp(24), V.dp(24));
+				swatchLp.setMarginEnd(V.dp(16));
+				row.addView(swatch, swatchLp);
+
+				TextView label=new TextView(c);
+				label.setText(getAlternatingTintToneLabel(c, tone));
+				label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+				label.setTextColor(onSurface);
+				row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+				if(isSelected){
+					TextView check=new TextView(c);
+					check.setText("✓");
+					check.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+					check.setTextColor(primary);
+					check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+					LinearLayout.LayoutParams checkLp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+					checkLp.setMarginStart(V.dp(16));
+					row.addView(check, checkLp);
+				}
+				return row;
+			}
+		};
+
+		new M3AlertDialogBuilder(ctx)
+				.setTitle(R.string.settings_alternating_tint_shade)
+				.setAdapter(adapter, (dlg, which)->{
+					AlternatingPostTintTone chosen=tones.get(which);
+					GlobalUserPreferences.alternatingPostTintTone=chosen;
+					GlobalUserPreferences.save();
+					alternatingTintToneItem.subtitle=getAlternatingTintToneLabel(ctx, chosen);
+					rebindItem(alternatingTintToneItem);
+					updatePreview();
+					E.post(new StatusDisplaySettingsChangedEvent(accountID));
+					dlg.dismiss();
+				})
+				.setNegativeButton(R.string.cancel, null)
+				.show();
+	}
+
+	private void onAlternatingTintOpacityChanged(int opacityPercent){
+		int normalized=PostSeparationPolicy.normalizeAlternatingTintOpacity(opacityPercent);
+		if(alternatingTintOpacityItem!=null)
+			alternatingTintOpacityItem.value=normalized;
+		GlobalUserPreferences.alternatingPostTintOpacity=normalized;
+		pendingOpacitySave=true;
+		updatePreview();
+	}
+
+	private void onAlternatingTintOpacityCommitted(int opacityPercent){
+		int normalized=PostSeparationPolicy.normalizeAlternatingTintOpacity(opacityPercent);
+		if(alternatingTintOpacityItem!=null)
+			alternatingTintOpacityItem.value=normalized;
+		GlobalUserPreferences.alternatingPostTintOpacity=normalized;
+		pendingOpacitySave=false;
 		GlobalUserPreferences.save();
 		updatePreview();
 		E.post(new StatusDisplaySettingsChangedEvent(accountID));
@@ -301,15 +473,30 @@ public class SettingsAccessibilityFragment extends BaseSettingsFragment<Void>{
 		});
 	}
 
+	public static String getAlternatingTintToneLabel(Context ctx, AlternatingPostTintTone tone){
+		AlternatingPostTintTone resolved=tone!=null ? tone : AlternatingPostTintTone.NEUTRAL;
+		return ctx.getString(switch(resolved){
+			case NEUTRAL -> R.string.settings_alternating_tint_shade_neutral;
+			case ACCENT -> R.string.settings_alternating_tint_shade_accent;
+			case SECONDARY -> R.string.settings_alternating_tint_shade_secondary;
+			case TERTIARY -> R.string.settings_alternating_tint_shade_tertiary;
+		});
+	}
+
 	public static String formatSeparationSummary(Context ctx){
 		String dividerLabel=getDividerStyleLabel(ctx, GlobalUserPreferences.postDividerStyle);
 		String spacingLabel=getPostSpacingLabel(ctx, GlobalUserPreferences.postSpacing);
-		return ctx.getString(
-				GlobalUserPreferences.alternatingPostBackgrounds
-						? R.string.settings_post_separation_summary_tinted
-						: R.string.settings_post_separation_summary_short,
-				dividerLabel,
-				spacingLabel
-		);
+		if(GlobalUserPreferences.alternatingPostBackgrounds){
+			String toneLabel=getAlternatingTintToneLabel(ctx, GlobalUserPreferences.alternatingPostTintTone);
+			int opacity=PostSeparationPolicy.normalizeAlternatingTintOpacity(GlobalUserPreferences.alternatingPostTintOpacity);
+			return ctx.getString(
+					R.string.settings_post_separation_summary_tinted,
+					dividerLabel,
+					spacingLabel,
+					toneLabel,
+					opacity
+			);
+		}
+		return ctx.getString(R.string.settings_post_separation_summary_short, dividerLabel, spacingLabel);
 	}
 }
