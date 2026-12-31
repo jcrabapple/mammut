@@ -17,8 +17,8 @@ on both F-Droid main and IzzyOnDroid. Moshidon's build metadata is the template 
 | Cleartext traffic | `usesCleartextTraffic` not set; `network_security_config.xml` present (release trusts system CAs only) ✓ |
 | Self-updater | `GithubSelfUpdater.needSelfUpdating()` is true only for `githubRelease`/`githubDebug`/`nightly`. **Disabled in `fdroidRelease`.** In the GitHub build the download/install is user-initiated (opt-in). ✓ |
 | Dependency metadata | `dependenciesInfo { includeInApk false; includeInBundle false }` already set ✓ |
-| Fastlane `en-US` | `title.txt` (Mammut), `short_description.txt` (75 chars <= 80), `full_description.txt`, `changelogs/` (`10906.txt`), `images/icon.png` (512x512 Mammut), `images/featureGraphic.png` (1024x500 Mammut), `images/phoneScreenshots/1.png`..`6.png` (1080x1920 Mammut) ✓ |
-| APK on tagged release, < 30 MB | `mammut-1.9.6.apk` ≈ 10.2 MB (`10,164,171` bytes) on GitHub release `v1.9.6` ✓ |
+| Fastlane `en-US` | `title.txt` (Mammut), `short_description.txt` (75 chars <= 80), `full_description.txt`, `changelogs/` (`10907.txt`), `images/icon.png` (512x512 Mammut), `images/featureGraphic.png` (1024x500 Mammut), `images/phoneScreenshots/1.png`..`6.png` (1080x1920 Mammut) ✓ |
+| APK on tagged release, < 30 MB | `mammut-1.9.7.apk` ≈ 10.2 MB (`10,175,091` bytes) on GitHub release `v1.9.7` ✓ |
 | Builds from source (F-Droid) | `./gradlew :mastodon:assembleFdroidRelease` → BUILD SUCCESSFUL; output `mastodon/build/outputs/apk/fdroidRelease/*.apk` (OpenJDK 17, API 36, AGP 8.9.1, Gradle 8.11.1) ✓ |
 | Manifest FCM cleanup | Dead upstream FCM `<receiver>` tags and `C2D_MESSAGE` permissions removed; `PushNotificationReceiver.java` retained solely as UnifiedPush notification helper ✓ |
 | Distinct application ID | `app.mammut.android` ✓ |
@@ -71,8 +71,8 @@ Category: Social Network
 
 Releases (signed APK attached, ~10.2 MB, < 30 MB):
 https://github.com/jcrabapple/mammut/releases
-Latest: https://github.com/jcrabapple/mammut/releases/tag/v1.9.6
-APK: https://github.com/jcrabapple/mammut/releases/download/v1.9.6/mammut-1.9.6.apk
+Latest: https://github.com/jcrabapple/mammut/releases/tag/v1.9.7
+APK: https://github.com/jcrabapple/mammut/releases/download/v1.9.7/mammut-1.9.7.apk
 
 Fastlane metadata (en-US) is in the repo under fastlane/metadata/android/en-US/
 (short_description 75 chars, full_description, changelogs, icon, featureGraphic, screenshots).
@@ -98,7 +98,7 @@ Author: Jason Crabtree (https://github.com/jcrabapple) — I am the maintainer o
 
 ### Before filing
 - Confirm the latest release tag/APK is current (bump if a newer release ships first).
-- Tag format: Mammut tags are `v1.9.6`; IzzyOnDroid matches tags to versionName/versionCode.
+- Tag format: Mammut tags are `v1.9.7`; IzzyOnDroid matches tags to versionName/versionCode.
   The `v` prefix is generally handled, but confirm the updater picks it up (Moshidon uses
   unprefixed tags). If needed, add `UpdateCheckMode: Tags` regex or tag without the `v`.
 

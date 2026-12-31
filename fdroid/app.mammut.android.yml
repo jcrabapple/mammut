@@ -27,9 +27,9 @@ Repo: https://github.com/jcrabapple/mammut.git
 # AllowedAPKSigningKeys: 9e6c898feb404dee7f774d8b9f5586e27d4ad2b7b3e1644b5afb0f32dfe6f887
 
 Builds:
-  - versionName: 1.9.6
-    versionCode: 10906
-    commit: 73ad59e42baffb12564f622df637591e5a379287
+  - versionName: 1.9.7
+    versionCode: 10907
+    commit: 9292ce5213f73758449ce73d196dd892303f76ee
     subdir: mastodon
     sudo:
       - apt-get update
@@ -41,5 +41,5 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 1.9.6
-CurrentVersionCode: 10906
+CurrentVersion: 1.9.7
+CurrentVersionCode: 10907
