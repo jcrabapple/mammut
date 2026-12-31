@@ -1,0 +1,3 @@
+- Replaced the leftover Moshidon wordmark on the welcome screen with Mammut
+- Replaced remaining Moshidon strings in Dutch translations
+- Fixed a crash when tapping the badged server announcements (megaphone) icon on instances with unread announcements by keeping the incomplete announcements screen hidden until it is properly implemented

@@ -1,22 +1,22 @@
 package org.joinmastodon.android.fragments.onboarding;
 
 import android.content.Context;
-import android.content.res.ColorStateList;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.RadioButton;
 import android.widget.Space;
 import android.widget.TextView;
 import android.widget.Toolbar;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.res.ResourcesCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import org.joinmastodon.android.R;
@@ -61,10 +61,13 @@ public class CustomWelcomeFragment extends InstanceCatalogFragment {
 		super.onUpdateToolbar();
 
 		if (!canGoBack()) {
-			ImageView toolbarLogo=new ImageView(getActivity());
-			toolbarLogo.setScaleType(ImageView.ScaleType.CENTER);
-			toolbarLogo.setImageResource(R.drawable.logo);
-			toolbarLogo.setImageTintList(ColorStateList.valueOf(UiUtils.getThemeColor(getActivity(), android.R.attr.textColorPrimary)));
+			TextView toolbarLogo=new TextView(getActivity());
+			toolbarLogo.setText(R.string.mo_app_name);
+			toolbarLogo.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
+			toolbarLogo.setTypeface(ResourcesCompat.getFont(getActivity(), R.font.inter_bold));
+			toolbarLogo.setLetterSpacing(-0.02f);
+			toolbarLogo.setTextColor(UiUtils.getThemeColor(getActivity(), android.R.attr.textColorPrimary));
+			toolbarLogo.setIncludeFontPadding(false);
 
 			FrameLayout logoWrap=new FrameLayout(getActivity());
 			FrameLayout.LayoutParams logoParams=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);

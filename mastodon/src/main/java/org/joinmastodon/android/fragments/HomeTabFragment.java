@@ -354,22 +354,9 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 			}
 		}).exec(accountID);
 
-		new GetAnnouncements(false).setCallback(new Callback<>() {
-			@Override
-			public void onSuccess(List<Announcement> result) {
-				if(getActivity()==null) return;
-				if (result.stream().anyMatch(a -> !a.read)) {
-					announcementsBadged = true;
-					announcements.setVisible(false);
-					announcementsAction.setVisible(true);
-				}
-			}
-
-			@Override
-			public void onError(ErrorResponse error) {
-				error.showToast(getActivity());
-			}
-		}).exec(accountID);
+		// MOSHIDON/MAMMUT: announcements remain disabled because AnnouncementsFragment is incomplete
+		// and crashes when opened from the badged megaphone action. Do not reveal announcementsAction
+		// here until AnnouncementsFragment is properly implemented.
 	}
 
 	public ElevationOnScrollListener getElevationOnScrollListener() {
@@ -760,8 +747,8 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 	public void onFragmentResult(int reqCode, boolean success, Bundle result){
 		if (reqCode == ANNOUNCEMENTS_RESULT && success) {
 			announcementsBadged = false;
-			announcements.setVisible(true);
-			announcementsAction.setVisible(false);
+			if (announcements != null) announcements.setVisible(false);
+			if (announcementsAction != null) announcementsAction.setVisible(false);
 		}
 	}
 
