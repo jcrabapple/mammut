@@ -76,6 +76,7 @@ public class SettingsServerAboutFragment extends LoaderFragment{
 		webView.getSettings().setJavaScriptEnabled(false);
 		webView.getSettings().setAllowFileAccess(false);
 		webView.getSettings().setAllowContentAccess(false);
+		webView.getSettings().setUseWideViewPort(true);
 		webView.setWebViewClient(new WebViewClient(){
 			@Override
 			public void onPageFinished(WebView view, String url){

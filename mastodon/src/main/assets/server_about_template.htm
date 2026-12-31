@@ -4,6 +4,7 @@
 <!-- MAMMUT: audit S1.5 — belt-and-suspenders CSP for instance-controlled content: no
      script of any kind runs in this WebView, no base-uri hijack, remote images only -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}</title>
 <style>
 	*{
@@ -47,6 +48,15 @@
 	}
 	ul>li, ol>li{
 		padding-inline-start: 4px;
+	}
+	img{
+		max-width: 100%;
+		height: auto;
+	}
+	pre{
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		max-width: 100%;
 	}
 </style>
 </head>
