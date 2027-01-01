@@ -20,6 +20,7 @@ import org.joinmastodon.android.model.NotificationType;
 import org.joinmastodon.android.model.NotificationTypeFilter;
 import org.joinmastodon.android.model.PushSubscription;
 import org.joinmastodon.android.model.TimelineDefinition;
+import org.joinmastodon.android.model.TimelineInputValidator;
 
 import java.lang.reflect.Type;
 import java.util.ArrayList;
@@ -73,7 +74,8 @@ public class AccountLocalPreferences{
 		bottomEncoding=prefs.getBoolean("bottomEncoding", false);
 		defaultContentType=enumValue(ContentType .class, prefs.getString("defaultContentType", ContentType.PLAIN.name()));
 		contentTypesEnabled=prefs.getBoolean("contentTypesEnabled", true);
-		timelines=fromJson(prefs.getString("timelines", null), timelinesType, TimelineDefinition.getDefaultTimelines(session.getID()));
+		timelines=TimelineInputValidator.sanitizeTimelines(
+				fromJson(prefs.getString("timelines", null), timelinesType, TimelineDefinition.getDefaultTimelines(session.getID())));
 		localOnlySupported=prefs.getBoolean("localOnlySupported", false);
 		glitchInstance=prefs.getBoolean("glitchInstance", false);
 		publishButtonText=prefs.getString("publishButtonText", null);
@@ -101,6 +103,7 @@ public class AccountLocalPreferences{
 	}
 
 	public void save(){
+		timelines=TimelineInputValidator.sanitizeTimelines(timelines);
 		prefs.edit()
 				.putBoolean("serverSideFilters", serverSideFiltersSupported)
 

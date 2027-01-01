@@ -26,7 +26,6 @@ import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.Switch;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
@@ -46,8 +45,10 @@ import org.joinmastodon.android.model.FollowList;
 import org.joinmastodon.android.model.Hashtag;
 import org.joinmastodon.android.model.HeaderPaginationList;
 import org.joinmastodon.android.model.TimelineDefinition;
+import org.joinmastodon.android.model.TimelineInputValidator;
 import org.joinmastodon.android.ui.DividerItemDecoration;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
+import org.joinmastodon.android.ui.utils.SimpleTextWatcher;
 import org.joinmastodon.android.ui.utils.UiUtils;
 
 import java.util.ArrayList;
@@ -160,29 +161,50 @@ public class EditTimelinesFragment extends MastodonRecyclerFragment<TimelineDefi
 
 	private void addTimeline(TimelineDefinition tl){
 		data.add(tl.copy());
-		adapter.notifyItemInserted(data.size());
+		if(adapter!=null) adapter.notifyItemInserted(data.size()-1);
 		saveTimelines();
 		updateOptionsMenu();
 	}
 
 	private void addNewLocalTimeline() {
-		FrameLayout inputWrap = new FrameLayout(getContext());
-		EditText input = new EditText(getContext());
+		Context ctx = getContext();
+		if (ctx == null) return;
+		FrameLayout inputWrap = new FrameLayout(ctx);
+		EditText input = new EditText(ctx);
 		input.setHint(R.string.sk_example_domain);
 		input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+		input.addTextChangedListener(new SimpleTextWatcher(e -> input.setError(null)));
 		FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 		params.setMargins(V.dp(16), V.dp(4), V.dp(16), V.dp(16));
 		input.setLayoutParams(params);
 		inputWrap.addView(input);
-		new M3AlertDialogBuilder(getContext()).setTitle(R.string.mo_add_custom_server_local_timeline).setView(inputWrap)
-				.setPositiveButton(R.string.save, (d, which) -> {
-					TimelineDefinition tl = TimelineDefinition.ofCustomLocalTimeline(input.getText().toString().trim());
-					data.add(tl);
-					saveTimelines();
-				})
-				.setNegativeButton(R.string.cancel, (d, which) -> {
-				})
-				.show();
+		AlertDialog dialog = new M3AlertDialogBuilder(ctx)
+				.setTitle(R.string.mo_add_custom_server_local_timeline)
+				.setView(inputWrap)
+				.setPositiveButton(R.string.save, null)
+				.setNegativeButton(R.string.cancel, null)
+				.create();
+		dialog.show();
+		Button positiveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+		if (positiveButton != null) {
+			positiveButton.setOnClickListener(v -> {
+				TimelineInputValidator.DomainValidationResult result =
+						TimelineInputValidator.validateCustomLocalDomain(input.getText().toString(), data);
+				if (!result.isValid()) {
+					int errorRes = switch (result.error) {
+						case BLANK -> R.string.mo_timeline_domain_error_empty;
+						case DUPLICATE -> R.string.mo_timeline_domain_error_duplicate;
+						default -> R.string.mo_timeline_domain_error_invalid;
+					};
+					input.setError(ctx.getString(errorRes));
+					input.requestFocus();
+					return;
+				}
+				input.setError(null);
+				addTimeline(TimelineDefinition.ofCustomLocalTimeline(result.normalizedDomain));
+				dialog.dismiss();
+			});
+		}
 	}
 
 	private void addTimelineToOptions(TimelineDefinition tl, Menu menu) {
@@ -198,7 +220,7 @@ public class EditTimelinesFragment extends MastodonRecyclerFragment<TimelineDefi
 	}
 
 	private void updateOptionsMenu(){
-		if(getActivity()==null) return;
+		if(optionsMenu==null || getActivity()==null || getContext()==null) return;
 		optionsMenu.clear();
 		timelineByMenuItem.clear();
 
@@ -235,7 +257,10 @@ public class EditTimelinesFragment extends MastodonRecyclerFragment<TimelineDefi
 	private void saveTimelines(){
 		updated=true;
 		AccountLocalPreferences prefs=AccountSessionManager.get(accountID).getLocalPreferences();
-		if(data.isEmpty()) data.add(TimelineDefinition.HOME_TIMELINE);
+		if(data.isEmpty()){
+			data.add(TimelineDefinition.HOME_TIMELINE.copy());
+			if(adapter!=null) adapter.notifyItemInserted(0);
+		}
 		prefs.timelines=data;
 		prefs.save();
 	}
@@ -294,6 +319,7 @@ public class EditTimelinesFragment extends MastodonRecyclerFragment<TimelineDefi
 	@SuppressLint("ClickableViewAccessibility")
 	protected void makeTimelineEditor(@Nullable TimelineDefinition item, Consumer<TimelineDefinition> onSave, Runnable onRemove){
 		Context ctx=getContext();
+		if(ctx==null || getActivity()==null) return;
 		View view=getActivity().getLayoutInflater().inflate(R.layout.edit_timeline, list, false);
 
 		View divider=view.findViewById(R.id.divider);
@@ -317,6 +343,8 @@ public class EditTimelinesFragment extends MastodonRecyclerFragment<TimelineDefi
 		view.findViewById(R.id.local_only).setOnClickListener(l->localOnlySwitch.setChecked(!localOnlySwitch.isChecked()));
 
 		EditText tagMain=view.findViewById(R.id.tag_main);
+		editText.addTextChangedListener(new SimpleTextWatcher(e->editText.setError(null)));
+		tagMain.addTextChangedListener(new SimpleTextWatcher(e->tagMain.setError(null)));
 		NachoTextView tagsAny=prepareChipTextView(view.findViewById(R.id.tags_any));
 		NachoTextView tagsAll=prepareChipTextView(view.findViewById(R.id.tags_all));
 		NachoTextView tagsNone=prepareChipTextView(view.findViewById(R.id.tags_none));
@@ -371,46 +399,58 @@ public class EditTimelinesFragment extends MastodonRecyclerFragment<TimelineDefi
 		AlertDialog.Builder builder=new M3AlertDialogBuilder(ctx)
 				.setTitle(item==null ? R.string.sk_add_timeline : R.string.sk_edit_timeline)
 				.setView(view)
-				.setPositiveButton(R.string.save, (d, which)->{
-					String name=editText.getText().toString().trim();
-
-					String mainHashtag=tagMain.getText().toString().trim();
-					if(item != null && item.getType()==TimelineDefinition.TimelineType.HASHTAG){
-						tagsAny.chipifyAllUnterminatedTokens();
-						tagsAll.chipifyAllUnterminatedTokens();
-						tagsNone.chipifyAllUnterminatedTokens();
-						if(TextUtils.isEmpty(mainHashtag)){
-							mainHashtag=name;
-							name=null;
-						}
-						if(TextUtils.isEmpty(mainHashtag) && (item!=null && item.getType()==TimelineDefinition.TimelineType.HASHTAG)){
-							Toast.makeText(ctx, R.string.sk_add_timeline_tag_error_empty, Toast.LENGTH_SHORT).show();
-							onSave.accept(null);
-							return;
-						}
-					}
-
-					TimelineDefinition tl=item!=null ? item : TimelineDefinition.ofHashtag(name);
-					TimelineDefinition.Icon icon=TimelineDefinition.Icon.values()[(int) btn.getTag()];
-					tl.setIcon(icon);
-					tl.setTitle(name);
-					if(item == null || item.getType()==TimelineDefinition.TimelineType.HASHTAG){
-						tl.setTagOptions(
-								TextUtils.isEmpty(mainHashtag) ? name : mainHashtag,
-								tagsAny.getChipValues(),
-								tagsAll.getChipValues(),
-								tagsNone.getChipValues(),
-								localOnlySwitch.isChecked()
-						);
-					}
-					onSave.accept(tl);
-				})
-				.setNegativeButton(R.string.cancel, (d, which)->{});
+				.setPositiveButton(R.string.save, null)
+				.setNegativeButton(R.string.cancel, null);
 
 		if(onRemove!=null) builder.setNeutralButton(R.string.sk_remove, (d, which)->onRemove.run());
 
-		builder.show();
+		AlertDialog dialog=builder.show();
 		btn.requestFocus();
+		Button positiveButton=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+		if(positiveButton!=null){
+			positiveButton.setOnClickListener(v->{
+				String rawName=editText.getText().toString();
+				String rawMainHashtag=tagMain.getText().toString();
+				TimelineDefinition.Icon icon=TimelineDefinition.Icon.values()[(int) btn.getTag()];
+
+				if(hashtagOptionsAvailable){
+					tagsAny.chipifyAllUnterminatedTokens();
+					tagsAll.chipifyAllUnterminatedTokens();
+					tagsNone.chipifyAllUnterminatedTokens();
+
+					TimelineInputValidator.HashtagValidationResult result=
+							TimelineInputValidator.validateHashtagInput(rawName, rawMainHashtag);
+					if(!result.isValid()){
+						EditText errorField=tagWrap.getVisibility()==View.VISIBLE ? tagMain : editText;
+						errorField.setError(ctx.getString(R.string.sk_add_timeline_tag_error_empty));
+						errorField.requestFocus();
+						return;
+					}
+
+					editText.setError(null);
+					tagMain.setError(null);
+					TimelineDefinition tl=item!=null ? item : TimelineDefinition.ofHashtag(result.mainHashtag);
+					tl.setIcon(icon);
+					tl.setTitle(result.customTitle);
+					tl.setTagOptions(
+							result.mainHashtag,
+							tagsAny.getChipValues(),
+							tagsAll.getChipValues(),
+							tagsNone.getChipValues(),
+							localOnlySwitch.isChecked()
+					);
+					onSave.accept(tl);
+					dialog.dismiss();
+					return;
+				}
+
+				String name=rawName.trim();
+				item.setIcon(icon);
+				item.setTitle(name);
+				onSave.accept(item);
+				dialog.dismiss();
+			});
+		}
 	}
 
 	private class TimelinesAdapter extends RecyclerView.Adapter<TimelineViewHolder>{
@@ -456,7 +496,8 @@ public class EditTimelinesFragment extends MastodonRecyclerFragment<TimelineDefi
 			});
 		}
 
-		private void onSave(TimelineDefinition tl){
+		private void onSave(@Nullable TimelineDefinition tl){
+			if(tl==null) return;
 			saveTimelines();
 			rebind();
 		}

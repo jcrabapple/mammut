@@ -25,6 +25,7 @@ import org.joinmastodon.android.fragments.discover.LocalTimelineFragment;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
@@ -102,6 +103,20 @@ public class TimelineDefinition {
 	}
 
 	@Nullable
+	public String getDomain() {
+		return domain;
+	}
+
+	public void setDomain(@Nullable String domain) {
+		this.domain = domain;
+	}
+
+	@Nullable
+	public String getListId() {
+		return listId;
+	}
+
+	@Nullable
 	public String getHashtagName() {
 		return hashtagName;
 	}
@@ -167,9 +182,11 @@ public class TimelineDefinition {
 	}
 
 	private List<String> sanitizeTagList(List<String> tags) {
+		if (tags == null) return new ArrayList<>();
 		return tags.stream()
+				.filter(Objects::nonNull)
 				.map(String::trim)
-				.filter(str -> !TextUtils.isEmpty(str))
+				.filter(str -> !str.isEmpty())
 				.collect(Collectors.toList());
 	}
 
@@ -248,11 +265,15 @@ public class TimelineDefinition {
 		TimelineDefinition that = (TimelineDefinition) o;
 		if (type != that.type) return false;
 		if (type == TimelineType.LIST) return Objects.equals(listId, that.listId);
-		if (type == TimelineType.CUSTOM_LOCAL_TIMELINE) return Objects.equals(domain.toLowerCase(), that.domain.toLowerCase());
+		if (type == TimelineType.CUSTOM_LOCAL_TIMELINE) {
+			if (domain == null && that.domain == null) return true;
+			if (domain == null || that.domain == null) return false;
+			return Objects.equals(domain.toLowerCase(Locale.ROOT), that.domain.toLowerCase(Locale.ROOT));
+		}
 		if (type == TimelineType.HASHTAG) {
 			if (hashtagName == null && that.hashtagName == null) return true;
 			if (hashtagName == null || that.hashtagName == null) return false;
-			return Objects.equals(hashtagName.toLowerCase(), that.hashtagName.toLowerCase());
+			return Objects.equals(hashtagName.toLowerCase(Locale.ROOT), that.hashtagName.toLowerCase(Locale.ROOT));
 		}
 		return true;
 	}
@@ -273,6 +294,7 @@ public class TimelineDefinition {
 		def.hashtagAny = hashtagAny;
 		def.hashtagAll = hashtagAll;
 		def.hashtagNone = hashtagNone;
+		def.hashtagLocalOnly = hashtagLocalOnly;
 		def.icon = icon == null ? null : Icon.values()[icon.ordinal()];
 		def.showBoosts = showBoosts;
 		def.showReplies = showReplies;
