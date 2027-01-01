@@ -82,6 +82,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import androidx.annotation.NonNull;
@@ -405,6 +406,104 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 	@FunctionalInterface
 	interface RangeInsertNotifier{
 		void onItemRangeInserted(int positionStart, int itemCount);
+	}
+
+	interface RangeChangeNotifier{
+		void notifyItemRangeChanged(int positionStart, int itemCount);
+		void notifyItemRangeInserted(int positionStart, int itemCount);
+		void notifyItemRangeRemoved(int positionStart, int itemCount);
+	}
+
+	@FunctionalInterface
+	protected interface RangeReplacedCallback{
+		void onRangeReplaced(int start, int oldSize, int newSize);
+	}
+
+	static boolean rebindDisplayItemsForParent(
+			List<StatusDisplayItem> displayItems,
+			String parentID,
+			Supplier<List<StatusDisplayItem>> itemBuilder,
+			boolean replaceAll,
+			@Nullable Consumer<List<? extends StatusDisplayItem>> onItemsRemoved,
+			@Nullable Consumer<List<? extends StatusDisplayItem>> onItemsAdded,
+			@Nullable RangeReplacedCallback beforeNotify,
+			RangeChangeNotifier notifier){
+		if(parentID==null)
+			return false;
+		boolean matched=false;
+		int i=0;
+		while(i<displayItems.size()){
+			if(parentID.equals(displayItems.get(i).parentID)){
+				int start=i;
+				while(i<displayItems.size() && parentID.equals(displayItems.get(i).parentID)){
+					i++;
+				}
+				int oldSize=i-start;
+				List<StatusDisplayItem> subList=displayItems.subList(start, i);
+				if(onItemsRemoved!=null)
+					onItemsRemoved.accept(subList);
+				subList.clear();
+				List<StatusDisplayItem> newItems=itemBuilder.get();
+				subList.addAll(newItems);
+				if(onItemsAdded!=null)
+					onItemsAdded.accept(newItems);
+				int newSize=newItems.size();
+				if(beforeNotify!=null)
+					beforeNotify.onRangeReplaced(start, oldSize, newSize);
+				if(oldSize==newSize){
+					notifier.notifyItemRangeChanged(start, newSize);
+				}else if(oldSize<newSize){
+					notifier.notifyItemRangeChanged(start, oldSize);
+					notifier.notifyItemRangeInserted(start+oldSize, newSize-oldSize);
+				}else{
+					notifier.notifyItemRangeChanged(start, newSize);
+					notifier.notifyItemRangeRemoved(start+newSize, oldSize-newSize);
+				}
+				matched=true;
+				if(!replaceAll)
+					return true;
+				i=start+newSize;
+			}else{
+				i++;
+			}
+		}
+		return matched;
+	}
+
+	protected boolean rebindDisplayItemsForParent(String parentID, Supplier<List<StatusDisplayItem>> itemBuilder){
+		return rebindDisplayItemsForParent(parentID, itemBuilder, false, null);
+	}
+
+	protected boolean rebindDisplayItemsForParent(
+			String parentID,
+			Supplier<List<StatusDisplayItem>> itemBuilder,
+			boolean replaceAll,
+			@Nullable RangeReplacedCallback beforeNotify){
+		return rebindDisplayItemsForParent(
+				displayItems,
+				parentID,
+				itemBuilder,
+				replaceAll,
+				this::onDisplayItemsRemoved,
+				this::onDisplayItemsAdded,
+				beforeNotify,
+				new RangeChangeNotifier(){
+					@Override
+					public void notifyItemRangeChanged(int positionStart, int itemCount){
+						adapter.notifyItemRangeChanged(positionStart, itemCount);
+					}
+
+					@Override
+					public void notifyItemRangeInserted(int positionStart, int itemCount){
+						adapter.notifyItemRangeInserted(positionStart, itemCount);
+					}
+
+					@Override
+					public void notifyItemRangeRemoved(int positionStart, int itemCount){
+						adapter.notifyItemRangeRemoved(positionStart, itemCount);
+					}
+				}
+		);
 	}
 
 	static <T> ArrayList<StatusDisplayItem> batchPrependDisplayItems(
