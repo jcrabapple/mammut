@@ -8,6 +8,8 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class SystemUiCompatTest{
@@ -21,6 +23,59 @@ public class SystemUiCompatTest{
 		assertTrue(SystemUiCompat.useInsetsController(Build.VERSION_CODES.R));
 		assertTrue(SystemUiCompat.useInsetsController(Build.VERSION_CODES.S));
 		assertTrue(SystemUiCompat.useInsetsController(35));
+		assertTrue(SystemUiCompat.useInsetsController(36));
+	}
+
+	@Test
+	public void selectsWindowInsetsTypeApiStartingAtApi30(){
+		assertFalse(SystemUiCompat.useWindowInsetsTypeApi(Build.VERSION_CODES.M));
+		assertFalse(SystemUiCompat.useWindowInsetsTypeApi(Build.VERSION_CODES.O_MR1));
+		assertFalse(SystemUiCompat.useWindowInsetsTypeApi(Build.VERSION_CODES.P));
+		assertFalse(SystemUiCompat.useWindowInsetsTypeApi(Build.VERSION_CODES.Q));
+		assertTrue(SystemUiCompat.useWindowInsetsTypeApi(Build.VERSION_CODES.R));
+		assertTrue(SystemUiCompat.useWindowInsetsTypeApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE));
+		assertTrue(SystemUiCompat.useWindowInsetsTypeApi(36));
+	}
+
+	@Test
+	public void supportsTappableElementInsetsStartingAtApi29(){
+		assertFalse(SystemUiCompat.supportsTappableElementInsets(Build.VERSION_CODES.M));
+		assertFalse(SystemUiCompat.supportsTappableElementInsets(Build.VERSION_CODES.O_MR1));
+		assertFalse(SystemUiCompat.supportsTappableElementInsets(Build.VERSION_CODES.P));
+		assertTrue(SystemUiCompat.supportsTappableElementInsets(Build.VERSION_CODES.Q));
+		assertTrue(SystemUiCompat.supportsTappableElementInsets(Build.VERSION_CODES.R));
+		assertTrue(SystemUiCompat.supportsTappableElementInsets(36));
+	}
+
+	@Test
+	public void gestureNavigationDetectionMatchesTappableBottomZero(){
+		assertTrue(SystemUiCompat.isGestureNavigationFromTappableBottom(0));
+		assertFalse(SystemUiCompat.isGestureNavigationFromTappableBottom(1));
+		assertFalse(SystemUiCompat.isGestureNavigationFromTappableBottom(126));
+	}
+
+	@Test
+	public void computeGestureNavigationBottomInsetHonorsApiLevelAndNavigationMode(){
+		assertEquals(0, SystemUiCompat.computeGestureNavigationBottomInset(Build.VERSION_CODES.M, 0, 72));
+		assertEquals(0, SystemUiCompat.computeGestureNavigationBottomInset(Build.VERSION_CODES.P, 0, 72));
+		assertEquals(72, SystemUiCompat.computeGestureNavigationBottomInset(Build.VERSION_CODES.Q, 0, 72));
+		assertEquals(0, SystemUiCompat.computeGestureNavigationBottomInset(Build.VERSION_CODES.Q, 126, 126));
+		assertEquals(64, SystemUiCompat.computeGestureNavigationBottomInset(Build.VERSION_CODES.R, 0, 64));
+		assertEquals(0, SystemUiCompat.computeGestureNavigationBottomInset(Build.VERSION_CODES.R, 126, 126));
+		assertEquals(0, SystemUiCompat.computeGestureNavigationBottomInset(36, 0, 0));
+	}
+
+	@Test
+	public void edgeInsetsValueSemantics(){
+		SystemUiCompat.EdgeInsets a=new SystemUiCompat.EdgeInsets(1, 2, 3, 4);
+		SystemUiCompat.EdgeInsets b=new SystemUiCompat.EdgeInsets(1, 2, 3, 4);
+		SystemUiCompat.EdgeInsets c=new SystemUiCompat.EdgeInsets(1, 2, 3, 5);
+		assertEquals(a, b);
+		assertEquals(a.hashCode(), b.hashCode());
+		assertNotEquals(a, c);
+		assertNotEquals(a, null);
+		assertEquals(new SystemUiCompat.EdgeInsets(0, 0, 0, 0), SystemUiCompat.EdgeInsets.NONE);
+		assertEquals("EdgeInsets{left=1, top=2, right=3, bottom=4}", a.toString());
 	}
 
 	@Test
@@ -32,6 +87,16 @@ public class SystemUiCompatTest{
 		SystemUiCompat.configureDarkEdgeToEdgeDialog(null);
 		SystemUiCompat.clearLightNavigationBar(null);
 		SystemUiCompat.configureThemeTransitionOverlay(null, null, null);
+		assertEquals(SystemUiCompat.EdgeInsets.NONE, SystemUiCompat.getSystemBarInsets(null));
+		assertEquals(0, SystemUiCompat.getSystemBarInsetTop(null));
+		assertEquals(0, SystemUiCompat.getSystemBarInsetBottom(null));
+		assertEquals(SystemUiCompat.EdgeInsets.NONE, SystemUiCompat.getTappableElementInsets(null));
+		assertFalse(SystemUiCompat.isGestureNavigation(null));
+		assertEquals(0, SystemUiCompat.getGestureNavigationBottomInset(null));
+		assertEquals(SystemUiCompat.EdgeInsets.NONE, SystemUiCompat.getStableSystemBarInsets(null));
+		assertNull(SystemUiCompat.replaceSystemBarInsets(null, 1, 2, 3, 4));
+		assertNull(SystemUiCompat.consumeSystemBarInsets(null));
+		assertNull(SystemUiCompat.consumeStableSystemBarInsets(null));
 	}
 
 	@Test

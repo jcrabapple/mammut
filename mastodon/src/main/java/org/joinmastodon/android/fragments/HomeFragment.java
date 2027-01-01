@@ -26,6 +26,7 @@ import org.joinmastodon.android.model.TimelineDefinition;
 import org.joinmastodon.android.ui.NavDestination;
 import org.joinmastodon.android.ui.NavMenuController;
 import org.joinmastodon.android.ui.utils.NavToolbarUtils;
+import org.joinmastodon.android.ui.utils.SystemUiCompat;
 import org.joinmastodon.android.ui.utils.UnreadConversationsStore;
 import org.joinmastodon.android.ui.utils.UnreadNotificationCounter;
 import org.joinmastodon.android.ui.utils.UnreadNotificationStore;
@@ -258,15 +259,16 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 	@Override
 	public void onApplyWindowInsets(WindowInsets insets){
 		lastInsets=insets;
+		SystemUiCompat.EdgeInsets sysInsets=SystemUiCompat.getSystemBarInsets(insets);
 		if(Build.VERSION.SDK_INT>=27){
 			// MAMMUT: the tab bar is gone; the timelines extend to the bottom inset and
 			// the navigation FAB floats 16dp above it
-			navMenuController.setBottomInset(insets.getSystemWindowInsetBottom());
-			super.onApplyWindowInsets(insets.replaceSystemWindowInsets(insets.getSystemWindowInsetLeft(), 0, insets.getSystemWindowInsetRight(), 0));
+			navMenuController.setBottomInset(sysInsets.bottom);
+			super.onApplyWindowInsets(SystemUiCompat.replaceSystemBarInsets(insets, sysInsets.left, 0, sysInsets.right, 0));
 		}else{
-			super.onApplyWindowInsets(insets.replaceSystemWindowInsets(insets.getSystemWindowInsetLeft(), 0, insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom()));
+			super.onApplyWindowInsets(SystemUiCompat.replaceSystemBarInsets(insets, sysInsets.left, 0, sysInsets.right, sysInsets.bottom));
 		}
-		WindowInsets topOnlyInsets=insets.replaceSystemWindowInsets(0, insets.getSystemWindowInsetTop(), 0, 0);
+		WindowInsets topOnlyInsets=SystemUiCompat.replaceSystemBarInsets(insets, 0, sysInsets.top, 0, 0);
 		// R4 F1: both children are consulted here; on recreation this can run before
 		// they are restored.
 		if(homeTabFragment!=null)
@@ -286,8 +288,8 @@ public class HomeFragment extends AppKitFragment implements AssistContentProvide
 	private void reapplyChildInsets(){
 		if(lastInsets==null)
 			return;
-		int top=lastInsets.getSystemWindowInsetTop();
-		WindowInsets topOnly=lastInsets.replaceSystemWindowInsets(0, top, 0, 0);
+		int top=SystemUiCompat.getSystemBarInsetTop(lastInsets);
+		WindowInsets topOnly=SystemUiCompat.replaceSystemBarInsets(lastInsets, 0, top, 0, 0);
 		reapplyChildTopInset(homeTabFragment, topOnly, top);
 		reapplyChildTopInset(notificationsFragment, topOnly, top);
 		reapplyChildTopInset(conversationsFragment, topOnly, top);

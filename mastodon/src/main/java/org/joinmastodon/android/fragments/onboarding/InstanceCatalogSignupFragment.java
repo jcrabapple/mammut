@@ -38,6 +38,7 @@ import org.joinmastodon.android.ui.BetterItemAnimator;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.text.HtmlParser;
 import org.joinmastodon.android.ui.utils.SimpleTextWatcher;
+import org.joinmastodon.android.ui.utils.SystemUiCompat;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.FilterChipView;
 import org.joinmastodon.android.utils.ElevationOnScrollListener;
@@ -580,8 +581,9 @@ public class InstanceCatalogSignupFragment extends InstanceCatalogFragment{
 
 	@Override
 	public void onApplyWindowInsets(WindowInsets insets){
-		topBar.setPadding(0, insets.getSystemWindowInsetTop(), 0, 0);
-		super.onApplyWindowInsets(insets.replaceSystemWindowInsets(insets.getSystemWindowInsetLeft(), 0, insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom()));
+		SystemUiCompat.EdgeInsets sysInsets=SystemUiCompat.getSystemBarInsets(insets);
+		topBar.setPadding(0, sysInsets.top, 0, 0);
+		super.onApplyWindowInsets(SystemUiCompat.replaceSystemBarInsets(insets, sysInsets.left, 0, sysInsets.right, sysInsets.bottom));
 	}
 
 	private void setSearchQueryMode(boolean enabled){

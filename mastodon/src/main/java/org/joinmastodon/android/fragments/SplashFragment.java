@@ -29,6 +29,7 @@ import org.joinmastodon.android.ui.InterpolatingMotionEffect;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.M3LoadingDialog;
 import org.joinmastodon.android.ui.text.HtmlParser;
+import org.joinmastodon.android.ui.utils.SystemUiCompat;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.ProgressBarButton;
 import org.joinmastodon.android.ui.views.SizeListenerFrameLayout;
@@ -228,7 +229,7 @@ public class SplashFragment extends AppKitFragment{
 	@Override
 	public void onApplyWindowInsets(WindowInsets insets){
 		super.onApplyWindowInsets(insets);
-		int bottomInset=insets.getSystemWindowInsetBottom();
+		int bottomInset=SystemUiCompat.getSystemBarInsetBottom(insets);
 		if(bottomInset>0 && bottomInset<V.dp(36)){
 			contentView.setPadding(contentView.getPaddingLeft(), contentView.getPaddingTop(), contentView.getPaddingRight(), V.dp(36));
 		}

@@ -1,6 +1,7 @@
 package org.joinmastodon.android.ui.utils;
 
 import android.app.Activity;
+import android.graphics.Insets;
 import android.os.Build;
 import android.view.View;
 import android.view.Window;
@@ -10,17 +11,149 @@ import android.view.WindowManager;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 
 /**
- * Platform compatibility helpers for system UI visibility and edge-to-edge overlays.
+ * Platform compatibility helpers for system UI visibility, edge-to-edge overlays,
+ * and {@link WindowInsets} access.
  *
  * <p>Uses API 30+ ({@link Build.VERSION_CODES#R}) {@link WindowInsetsController},
- * {@link Window#setDecorFitsSystemWindows(boolean)}, and
- * {@link WindowManager.LayoutParams#setFitInsetsTypes(int)} when available, while isolating
- * deprecated {@code SYSTEM_UI_FLAG_*} fallbacks strictly behind {@code SDK_INT < R} guards.
+ * {@link Window#setDecorFitsSystemWindows(boolean)},
+ * {@link WindowManager.LayoutParams#setFitInsetsTypes(int)}, and
+ * {@link WindowInsets.Type} / {@link WindowInsets.Builder} when available, while isolating
+ * deprecated {@code SYSTEM_UI_FLAG_*} and legacy {@link WindowInsets} fallbacks strictly
+ * behind {@code SDK_INT < R} guards.
  */
 public final class SystemUiCompat{
 	private SystemUiCompat(){}
+
+	/**
+	 * Immutable, API 23-safe container for left/top/right/bottom inset values.
+	 */
+	public static final class EdgeInsets{
+		public static final EdgeInsets NONE=new EdgeInsets(0, 0, 0, 0);
+
+		public final int left;
+		public final int top;
+		public final int right;
+		public final int bottom;
+
+		public EdgeInsets(int left, int top, int right, int bottom){
+			this.left=left;
+			this.top=top;
+			this.right=right;
+			this.bottom=bottom;
+		}
+
+		@Override
+		public boolean equals(Object o){
+			if(this==o)
+				return true;
+			if(!(o instanceof EdgeInsets that))
+				return false;
+			return left==that.left && top==that.top && right==that.right && bottom==that.bottom;
+		}
+
+		@Override
+		public int hashCode(){
+			int result=left;
+			result=31*result+top;
+			result=31*result+right;
+			result=31*result+bottom;
+			return result;
+		}
+
+		@NonNull
+		@Override
+		public String toString(){
+			return "EdgeInsets{left="+left+", top="+top+", right="+right+", bottom="+bottom+"}";
+		}
+	}
+
+	@NonNull
+	public static EdgeInsets getSystemBarInsets(@Nullable WindowInsets insets){
+		if(insets==null)
+			return EdgeInsets.NONE;
+		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.R){
+			Insets systemBars=insets.getInsets(WindowInsets.Type.systemBars());
+			return new EdgeInsets(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
+		}
+		return getLegacySystemBarInsets(insets);
+	}
+
+	public static int getSystemBarInsetTop(@Nullable WindowInsets insets){
+		return getSystemBarInsets(insets).top;
+	}
+
+	public static int getSystemBarInsetBottom(@Nullable WindowInsets insets){
+		return getSystemBarInsets(insets).bottom;
+	}
+
+	@NonNull
+	public static EdgeInsets getTappableElementInsets(@Nullable WindowInsets insets){
+		if(insets==null || !supportsTappableElementInsets(Build.VERSION.SDK_INT))
+			return EdgeInsets.NONE;
+		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.R){
+			Insets tappable=insets.getInsets(WindowInsets.Type.tappableElement());
+			return new EdgeInsets(tappable.left, tappable.top, tappable.right, tappable.bottom);
+		}
+		return getLegacyTappableElementInsets(insets);
+	}
+
+	public static boolean isGestureNavigation(@Nullable WindowInsets insets){
+		if(insets==null || !supportsTappableElementInsets(Build.VERSION.SDK_INT))
+			return false;
+		return isGestureNavigationFromTappableBottom(getTappableElementInsets(insets).bottom);
+	}
+
+	public static int getGestureNavigationBottomInset(@Nullable WindowInsets insets){
+		if(insets==null || !isGestureNavigation(insets))
+			return 0;
+		return getSystemBarInsetBottom(insets);
+	}
+
+	@NonNull
+	public static EdgeInsets getStableSystemBarInsets(@Nullable WindowInsets insets){
+		if(insets==null)
+			return EdgeInsets.NONE;
+		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.R){
+			Insets stable=insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars());
+			return new EdgeInsets(stable.left, stable.top, stable.right, stable.bottom);
+		}
+		return getLegacyStableSystemBarInsets(insets);
+	}
+
+	@Nullable
+	public static WindowInsets replaceSystemBarInsets(@Nullable WindowInsets insets, int left, int top, int right, int bottom){
+		if(insets==null)
+			return null;
+		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.R){
+			return new WindowInsets.Builder(insets)
+					.setInsets(WindowInsets.Type.systemBars(), Insets.of(left, top, right, bottom))
+					.build();
+		}
+		return replaceLegacySystemBarInsets(insets, left, top, right, bottom);
+	}
+
+	@Nullable
+	public static WindowInsets consumeSystemBarInsets(@Nullable WindowInsets insets){
+		if(insets==null)
+			return null;
+		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.R){
+			return WindowInsets.CONSUMED;
+		}
+		return consumeLegacySystemBarInsets(insets);
+	}
+
+	@Nullable
+	public static WindowInsets consumeStableSystemBarInsets(@Nullable WindowInsets insets){
+		if(insets==null)
+			return null;
+		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.R){
+			return WindowInsets.CONSUMED;
+		}
+		return consumeLegacyStableSystemBarInsets(insets);
+	}
 
 	public static void configureEdgeToEdgeOverlay(@Nullable View windowView, @Nullable WindowManager.LayoutParams wlp){
 		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.R){
@@ -131,6 +264,24 @@ public final class SystemUiCompat{
 		return sdkInt>=Build.VERSION_CODES.R;
 	}
 
+	static boolean useWindowInsetsTypeApi(int sdkInt){
+		return sdkInt>=Build.VERSION_CODES.R;
+	}
+
+	static boolean supportsTappableElementInsets(int sdkInt){
+		return sdkInt>=Build.VERSION_CODES.Q;
+	}
+
+	static boolean isGestureNavigationFromTappableBottom(int tappableBottom){
+		return tappableBottom==0;
+	}
+
+	static int computeGestureNavigationBottomInset(int sdkInt, int tappableBottom, int systemBarBottom){
+		return supportsTappableElementInsets(sdkInt) && isGestureNavigationFromTappableBottom(tappableBottom)
+				? systemBarBottom
+				: 0;
+	}
+
 	static int extractLightSystemBarsAppearance(int sourceAppearance){
 		int lightMask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
 				| WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -218,5 +369,53 @@ public final class SystemUiCompat{
 				sourceFlags=sourceWindow.getDecorView().getWindowSystemUiVisibility();
 		}
 		lp.systemUiVisibility=computeLegacyThemeTransitionFlags(sourceFlags);
+	}
+
+	@NonNull
+	@SuppressWarnings("deprecation")
+	private static EdgeInsets getLegacySystemBarInsets(@NonNull WindowInsets insets){
+		return new EdgeInsets(
+				insets.getSystemWindowInsetLeft(),
+				insets.getSystemWindowInsetTop(),
+				insets.getSystemWindowInsetRight(),
+				insets.getSystemWindowInsetBottom()
+		);
+	}
+
+	@NonNull
+	@RequiresApi(Build.VERSION_CODES.Q)
+	@SuppressWarnings("deprecation")
+	private static EdgeInsets getLegacyTappableElementInsets(@NonNull WindowInsets insets){
+		Insets tappable=insets.getTappableElementInsets();
+		return new EdgeInsets(tappable.left, tappable.top, tappable.right, tappable.bottom);
+	}
+
+	@NonNull
+	@SuppressWarnings("deprecation")
+	private static EdgeInsets getLegacyStableSystemBarInsets(@NonNull WindowInsets insets){
+		return new EdgeInsets(
+				insets.getStableInsetLeft(),
+				insets.getStableInsetTop(),
+				insets.getStableInsetRight(),
+				insets.getStableInsetBottom()
+		);
+	}
+
+	@NonNull
+	@SuppressWarnings("deprecation")
+	private static WindowInsets replaceLegacySystemBarInsets(@NonNull WindowInsets insets, int left, int top, int right, int bottom){
+		return insets.replaceSystemWindowInsets(left, top, right, bottom);
+	}
+
+	@NonNull
+	@SuppressWarnings("deprecation")
+	private static WindowInsets consumeLegacySystemBarInsets(@NonNull WindowInsets insets){
+		return insets.consumeSystemWindowInsets();
+	}
+
+	@NonNull
+	@SuppressWarnings("deprecation")
+	private static WindowInsets consumeLegacyStableSystemBarInsets(@NonNull WindowInsets insets){
+		return insets.consumeStableInsets();
 	}
 }

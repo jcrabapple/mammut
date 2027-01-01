@@ -60,6 +60,7 @@ import org.joinmastodon.android.ui.sheets.NonMutualPreReplySheet;
 import org.joinmastodon.android.ui.sheets.OldPostPreReplySheet;
 import org.joinmastodon.android.ui.utils.MediaAttachmentViewController;
 import org.joinmastodon.android.ui.utils.PostSeparationPolicy;
+import org.joinmastodon.android.ui.utils.SystemUiCompat;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.MediaGridLayout;
 import org.joinmastodon.android.utils.ProvidesAssistContent;
@@ -1454,10 +1455,11 @@ public abstract class BaseStatusListFragment<T extends DisplayItemsParent> exten
 
 	@Override
 	public void onApplyWindowInsets(WindowInsets insets){
-		if(Build.VERSION.SDK_INT>=29 && insets.getTappableElementInsets().bottom==0 && wantsOverlaySystemNavigation()){
-			list.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
-			onSetFabBottomInset(insets.getSystemWindowInsetBottom());
-			insets=insets.inset(0, 0, 0, insets.getSystemWindowInsetBottom());
+		if(SystemUiCompat.isGestureNavigation(insets) && wantsOverlaySystemNavigation()){
+			int bottomInset=SystemUiCompat.getSystemBarInsetBottom(insets);
+			list.setPadding(0, 0, 0, bottomInset);
+			onSetFabBottomInset(bottomInset);
+			insets=insets.inset(0, 0, 0, bottomInset);
 		}else{
 			onSetFabBottomInset(0);
 		}

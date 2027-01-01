@@ -1340,21 +1340,17 @@ public class UiUtils{
 
 	public static WindowInsets applyBottomInsetToFixedView(View view, WindowInsets insets){
 		if(Build.VERSION.SDK_INT>=27){
-			int inset=insets.getSystemWindowInsetBottom();
+			SystemUiCompat.EdgeInsets sysInsets=SystemUiCompat.getSystemBarInsets(insets);
+			int inset=sysInsets.bottom;
 			view.setPadding(0, 0, 0, inset>0 ? Math.max(inset, V.dp(40)) : 0);
-			return insets.replaceSystemWindowInsets(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), 0);
+			return SystemUiCompat.replaceSystemBarInsets(insets, sysInsets.left, sysInsets.top, sysInsets.right, 0);
 		}
 		return insets;
 	}
 
 	public static void applyBottomInsetToFAB(View fab, WindowInsets insets){
-		int inset;
-		if(Build.VERSION.SDK_INT>=29 && insets.getTappableElementInsets().bottom==0 /*&& wantsOverlaySystemNavigation()*/){
-			int bottomInset=insets.getSystemWindowInsetBottom();
-			inset=bottomInset>0 ? Math.max(V.dp(40), bottomInset) : 0;
-		}else{
-			inset=0;
-		}
+		int bottomInset=SystemUiCompat.getGestureNavigationBottomInset(insets);
+		int inset=bottomInset>0 ? Math.max(V.dp(40), bottomInset) : 0;
 		((ViewGroup.MarginLayoutParams) fab.getLayoutParams()).bottomMargin=V.dp(16)+inset;
 	}
 
