@@ -373,15 +373,6 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 		pageChangeRegistry.add(listener);
 	}
 
-	private void onFabClick(View v){
-		// MAMMUT: replaced by the navigation FAB's Compose menu entry
-	}
-
-	private boolean onFabLongClick(View v) {
-		// MAMMUT: replaced by the navigation FAB's Compose menu entry
-		return false;
-	}
-
 	private void addListsToOverflowMenu() {
 		Context ctx = getContext();
 		listsMenu.clear();

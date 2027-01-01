@@ -2,7 +2,6 @@ package org.joinmastodon.android.ui.sheets;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.graphics.drawable.Animatable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -19,21 +18,17 @@ import android.widget.TextView;
 import org.joinmastodon.android.GlobalUserPreferences;
 import org.joinmastodon.android.MainActivity;
 import org.joinmastodon.android.R;
-import org.joinmastodon.android.api.requests.oauth.RevokeOauthToken;
 import org.joinmastodon.android.api.session.AccountSession;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.fragments.HomeFragment;
-import org.joinmastodon.android.fragments.SplashFragment;
 import org.joinmastodon.android.fragments.onboarding.CustomWelcomeFragment;
 import org.joinmastodon.android.ui.ClickableSingleViewRecyclerAdapter;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
-import org.joinmastodon.android.ui.M3LoadingDialog;
 import org.joinmastodon.android.ui.OutlineProviders;
 import org.joinmastodon.android.ui.text.MammutTypeface;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.CheckableRelativeLayout;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BiConsumer;
@@ -45,8 +40,6 @@ import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import me.grishka.appkit.Nav;
-import me.grishka.appkit.api.Callback;
-import me.grishka.appkit.api.ErrorResponse;
 import me.grishka.appkit.imageloader.ImageLoaderRecyclerAdapter;
 import me.grishka.appkit.imageloader.ImageLoaderViewHolder;
 import me.grishka.appkit.imageloader.ListImageLoaderWrapper;
@@ -130,8 +123,6 @@ public class AccountSwitcherSheet extends BottomSheet{
 				Nav.go(activity, CustomWelcomeFragment.class, null);
 				dismiss();
 			}));
-			// disabled in moshidon
-//			adapter.addAdapter(new ClickableSingleViewRecyclerAdapter(makeSimpleListItem(R.string.log_out_all_accounts, R.drawable.ic_fluent_person_arrow_right_24_filled), this::confirmLogOutAll));
 		}
 		// /MOSHIDON
 
@@ -160,14 +151,6 @@ public class AccountSwitcherSheet extends BottomSheet{
 				.show();
 	}
 
-	private void confirmLogOutAll(){
-		new M3AlertDialogBuilder(activity)
-				.setMessage(R.string.confirm_log_out_all_accounts)
-				.setPositiveButton(R.string.log_out, (dialog, which) -> logOutAll())
-				.setNegativeButton(R.string.cancel, null)
-				.show();
-	}
-
 	private void logOut(String accountID){
 		String activeAccount=AccountSessionManager.getInstance().getLastActiveAccountID();
 		AccountSessionManager.get(accountID).logOut(activity, ()->{
@@ -176,42 +159,6 @@ public class AccountSwitcherSheet extends BottomSheet{
 			dismiss();
 			((MainActivity)activity).restartHomeFragment();
 		});
-	}
-
-	private void logOutAll(){
-		final AlertDialog progress=M3LoadingDialog.showIndeterminate(activity, R.string.loading, false);
-		ArrayList<AccountSession> sessions=new ArrayList<>(AccountSessionManager.getInstance().getLoggedInAccounts());
-		for(AccountSession session:sessions){
-			new RevokeOauthToken(session.app.clientId, session.app.clientSecret, session.token.accessToken)
-					.setCallback(new Callback<>(){
-						@Override
-						public void onSuccess(Object result){
-							AccountSessionManager.getInstance().removeAccount(session.getID());
-							sessions.remove(session);
-							if(sessions.isEmpty()){
-								if(onLoggedOutCallback!=null)
-									onLoggedOutCallback.run();
-								progress.dismiss();
-								Nav.goClearingStack(activity, SplashFragment.class, null);
-								dismiss();
-							}
-						}
-
-						@Override
-						public void onError(ErrorResponse error){
-							AccountSessionManager.getInstance().removeAccount(session.getID());
-							sessions.remove(session);
-							if(sessions.isEmpty()){
-								if(onLoggedOutCallback!=null)
-									onLoggedOutCallback.run();
-								progress.dismiss();
-								Nav.goClearingStack(activity, SplashFragment.class, null);
-								dismiss();
-							}
-						}
-					})
-					.exec(session.getID());
-		}
 	}
 
 	@Override
