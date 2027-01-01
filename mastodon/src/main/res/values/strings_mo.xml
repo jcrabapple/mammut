@@ -188,4 +188,7 @@
 	<string name="mo_notification_filter_supporting_text">Safety, moderation, and admin notifications always stay visible.</string>
 	<string name="mo_notification_filter_min_one">Select at least one notification type.</string>
 	<string name="mo_notifications_empty_filtered">No notifications match your type filters</string>
+	<string name="mo_timeline_domain_error_empty">Server domain must not be empty</string>
+	<string name="mo_timeline_domain_error_invalid">Enter a valid server domain</string>
+	<string name="mo_timeline_domain_error_duplicate">This server timeline is already added</string>
 </resources>
