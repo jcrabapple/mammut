@@ -9,6 +9,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
 import android.view.Menu;
@@ -73,6 +74,8 @@ import org.joinmastodon.android.GlobalUserPreferences;
 
 public class NotificationsListFragment extends BaseNotificationsListFragment{
 	static final int MAX_AUTO_EMPTY_PAGES=4;
+	static final long AUTO_REFRESH_TTL_MS=UnreadNotificationStore.REFRESH_TTL_MS;
+	static final long NO_REFRESH_TIMESTAMP=Long.MIN_VALUE;
 
 	private boolean onlyMentions;
 	private View tabBar;
@@ -89,13 +92,45 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 	private ArrayList<ListItem<Void>> requestsItems=new ArrayList<>();
 	private GenericListItemsAdapter<Void> requestsRowAdapter=new GenericListItemsAdapter<>(requestsItems);
 	private NotificationsPolicy lastPolicy;
-	private boolean refreshAfterLoading;
 	private APIRequest<?> policyRequest;
+	private long lastRefreshElapsedMs=NO_REFRESH_TIMESTAMP;
+	private boolean staleFromUnread;
+	private int lastObservedUnreadCount=-1;
+	private boolean registeringUnreadListener;
+	private int unreadInvalidationGeneration;
+	private boolean currentLoadIsTop;
+	private int currentLoadUnreadGeneration;
+	private final UnreadNotificationStore.Listener unreadListener=(count, more)->{
+		if(shouldInvalidateForUnreadUpdate(lastObservedUnreadCount, count, registeringUnreadListener)){
+			staleFromUnread=true;
+			unreadInvalidationGeneration++;
+		}
+		lastObservedUnreadCount=count;
+	};
 	private CharSequence defaultEmptyText;
 	private boolean usedFilteredEmptyState;
 	private int consecutiveEmptyPages;
 	private boolean autoPagingEmptyResults;
 	private int loadGeneration;
+
+	static boolean shouldAutoRefreshOnShown(boolean canRefreshWithoutUpsettingUser, boolean dataLoading,
+			long lastRefreshElapsedMs, long nowElapsedMs, long ttlMs, boolean unreadInvalidated){
+		if(!canRefreshWithoutUpsettingUser || dataLoading)
+			return false;
+		if(unreadInvalidated)
+			return true;
+		if(lastRefreshElapsedMs==NO_REFRESH_TIMESTAMP)
+			return true;
+		return (nowElapsedMs-lastRefreshElapsedMs)>=ttlMs;
+	}
+
+	static boolean shouldInvalidateForUnreadUpdate(int previousCount, int newCount, boolean isInitialCallback){
+		if(isInitialCallback)
+			return false;
+		if(previousCount<0)
+			return newCount>0;
+		return newCount>previousCount;
+	}
 
 	static boolean shouldShowFilterTypesMenuItem(boolean onlyMentions){
 		return !onlyMentions;
@@ -120,6 +155,9 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 		super.onCreate(savedInstanceState);
 		setLayout(R.layout.fragment_notifications);
 		E.register(this);
+		registeringUnreadListener=true;
+		UnreadNotificationStore.addListener(unreadListener, accountID);
+		registeringUnreadListener=false;
 		onlyMentions=AccountSessionManager.get(accountID).isNotificationsMentionsOnly();
 		setHasOptionsMenu(true);
 	}
@@ -128,6 +166,7 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 	public void onDestroy(){
 		super.onDestroy();
 		E.unregister(this);
+		UnreadNotificationStore.removeListener(unreadListener);
 		if(policyRequest!=null){
 			policyRequest.cancel();
 			policyRequest=null;
@@ -153,7 +192,11 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 		if(offset==0 && !isAutoPaging){
 			consecutiveEmptyPages=0;
 			loadGeneration++;
+			currentLoadIsTop=true;
+			currentLoadUnreadGeneration=unreadInvalidationGeneration;
 			reloadPolicy();
+		}else if(!isAutoPaging){
+			currentLoadIsTop=false;
 		}
 		final int generation=loadGeneration;
 		final boolean requestOnlyMentions=onlyMentions;
@@ -197,11 +240,13 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 						onDataLoaded(result.items, hasMore);
 						endMark.setVisibility(hasMore ? View.GONE : View.VISIBLE);
 						reloadingFromCache=false;
-						updateEmptyState();
-						if(refreshAfterLoading){
-							refreshAfterLoading=false;
-							refresh();
+						if(currentLoadIsTop){
+							currentLoadIsTop=false;
+							lastRefreshElapsedMs=SystemClock.elapsedRealtime();
+							if(unreadInvalidationGeneration==currentLoadUnreadGeneration)
+								staleFromUnread=false;
 						}
+						updateEmptyState();
 					}
 
 					@Override
@@ -211,7 +256,7 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 						reloadingFromCache=false;
 						consecutiveEmptyPages=0;
 						autoPagingEmptyResults=false;
-						refreshAfterLoading=false;
+						currentLoadIsTop=false;
 						super.onError(error);
 					}
 				});
@@ -221,11 +266,14 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 	protected void onShown(){
 		super.onShown();
 		unreadMarker=realUnreadMarker=AccountSessionManager.get(accountID).getLastKnownNotificationsMarker();
-		if(canRefreshWithoutUpsettingUser()){
-			if(dataLoading)
-				refreshAfterLoading=true;
-			else
-				refresh();
+		if(shouldAutoRefreshOnShown(
+				canRefreshWithoutUpsettingUser(),
+				dataLoading,
+				lastRefreshElapsedMs,
+				SystemClock.elapsedRealtime(),
+				AUTO_REFRESH_TTL_MS,
+				staleFromUnread)){
+			refresh();
 		}
 
 		NotificationManager nm=getActivity().getSystemService(NotificationManager.class);
@@ -534,10 +582,17 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 	}
 
 	private void reloadPolicy(){
-		policyRequest=new GetNotificationsPolicy()
-				.setCallback(new Callback<>(){
+		if(policyRequest!=null){
+			policyRequest.cancel();
+			policyRequest=null;
+		}
+		GetNotificationsPolicy req=new GetNotificationsPolicy();
+		policyRequest=req;
+		req.setCallback(new Callback<>(){
 					@Override
 					public void onSuccess(NotificationsPolicy policy){
+						if(policyRequest!=req)
+							return;
 						policyRequest=null;
 						if(getActivity()==null)
 							return;
@@ -546,7 +601,8 @@ public class NotificationsListFragment extends BaseNotificationsListFragment{
 
 					@Override
 					public void onError(ErrorResponse errorResponse){
-						policyRequest=null;
+						if(policyRequest==req)
+							policyRequest=null;
 					}
 				})
 				.exec(accountID);
