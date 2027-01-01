@@ -7,6 +7,7 @@
 	<string name="loading_instance">Retrieving server info…</string>
 	<string name="error">Error</string>
 	<string name="not_a_mastodon_instance">%s doesn’t appear to be a Mastodon server.</string>
+	<string name="invalid_server_domain">Please enter a full server domain, such as mastodon.social.</string>
 	<string name="ok">OK</string>
 	<string name="preparing_auth">Preparing for authentication…</string>
 	<string name="finishing_auth">Finishing authentication…</string>

@@ -38,6 +38,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -46,6 +47,7 @@ import java.util.stream.Collectors;
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
 import me.grishka.appkit.api.APIRequest;
 import me.grishka.appkit.api.Callback;
@@ -88,25 +90,44 @@ abstract class InstanceCatalogFragment extends BaseRecyclerFragment<CatalogInsta
 
 	protected abstract void proceedWithAuthOrSignup(Instance instance);
 
+	enum SubmissionAction{
+		SHOW_INVALID_DOMAIN_ERROR,
+		PROCEED_CACHED,
+		SHOW_PROGRESS_AND_LOAD,
+		SHOW_PROGRESS_AND_WAIT
+	}
+
+	enum LoadPreflightAction{
+		INVALID_SILENT,
+		INVALID_REPORT_ERROR,
+		CACHE_HIT_SILENT,
+		CACHE_HIT_PROCEED,
+		ALREADY_LOADING,
+		START_LOAD
+	}
+
 	protected boolean onSearchEnterPressed(TextView v, int actionId, KeyEvent event){
 		if(event!=null && event.getAction()!=KeyEvent.ACTION_DOWN)
 			return true;
-		currentSearchQuery=searchEdit.getText().toString().toLowerCase().trim();
+		currentSearchQuery=searchEdit.getText().toString().toLowerCase(Locale.ROOT).trim();
 		currentSearchQueryButWithCasePreserved=searchEdit.getText().toString().trim();
 		updateFilteredList();
 		searchEdit.removeCallbacks(searchDebouncer);
-		Instance instance=instancesCache.get(normalizeInstanceDomain(currentSearchQuery));
-		if(instance==null){
-			showProgressDialog();
-			loadInstanceInfo(currentSearchQuery, false);
-		}else{
-			proceedWithAuthOrSignup(instance);
+		String domain=validateAndNormalizeDomain(currentSearchQuery);
+		SubmissionAction action=resolveSubmissionAction(domain, instancesCache, null);
+		switch(action){
+			case SHOW_INVALID_DOMAIN_ERROR -> showInvalidDomainError();
+			case PROCEED_CACHED -> proceedWithAuthOrSignup(instancesCache.get(domain));
+			case SHOW_PROGRESS_AND_LOAD, SHOW_PROGRESS_AND_WAIT -> {
+				showProgressDialog();
+				loadInstanceInfo(domain, false);
+			}
 		}
 		return true;
 	}
 
 	protected void onSearchChangedDebounced(){
-		currentSearchQuery=searchEdit.getText().toString().toLowerCase().trim();
+		currentSearchQuery=searchEdit.getText().toString().toLowerCase(Locale.ROOT).trim();
 		currentSearchQueryButWithCasePreserved=searchEdit.getText().toString().trim();
 		updateFilteredList();
 		loadInstanceInfo(currentSearchQuery, false);
@@ -123,34 +144,133 @@ abstract class InstanceCatalogFragment extends BaseRecyclerFragment<CatalogInsta
 	protected abstract void updateFilteredList();
 
 	protected void showProgressDialog(){
+		dismissProgressDialog();
+		Activity activity=getActivity();
+		if(activity==null)
+			return;
 		instanceProgressDialog=M3LoadingDialog.showIndeterminate(
-				getActivity(),
+				activity,
 				R.string.loading_instance,
 				true,
 				dialog->cancelLoadingInstanceInfo()
 		);
 	}
 
-	protected String normalizeInstanceDomain(String _domain){
-		if(TextUtils.isEmpty(_domain))
+	protected boolean dismissProgressDialog(){
+		if(instanceProgressDialog!=null){
+			instanceProgressDialog.dismiss();
+			instanceProgressDialog=null;
+			return true;
+		}
+		return false;
+	}
+
+	protected void showInvalidDomainError(){
+		Activity activity=getActivity();
+		if(activity==null)
+			return;
+		new M3AlertDialogBuilder(activity)
+				.setTitle(R.string.error)
+				.setMessage(R.string.invalid_server_domain)
+				.setPositiveButton(R.string.ok, null)
+				.show();
+	}
+
+	private String getInvalidDomainErrorMessage(){
+		Activity activity=getActivity();
+		if(activity!=null)
+			return activity.getString(R.string.invalid_server_domain);
+		return "";
+	}
+
+	@Nullable
+	protected String normalizeInstanceDomain(@Nullable String _domain){
+		return normalizeInstanceDomain(_domain, redirects);
+	}
+
+	@Nullable
+	protected String validateAndNormalizeDomain(@Nullable String rawDomain){
+		return validateAndNormalizeDomain(rawDomain, redirects);
+	}
+
+	@Nullable
+	static String normalizeInstanceDomain(@Nullable String rawDomain, @Nullable Map<String, String> redirects){
+		if(rawDomain==null)
 			return null;
-		if(_domain.contains(":")){
+		String trimmed=rawDomain.trim();
+		if(trimmed.isEmpty())
+			return null;
+		if(trimmed.contains(":")){
 			try{
-				_domain=Uri.parse(_domain).getAuthority();
-			}catch(Exception ignore){
+				trimmed=new URI(trimmed).getRawAuthority();
+			}catch(URISyntaxException x){
+				return null;
 			}
-			if(TextUtils.isEmpty(_domain))
+			if(trimmed==null || trimmed.isEmpty())
 				return null;
 		}
 		String domain;
 		try{
-			domain=IDN.toASCII(_domain);
+			domain=IDN.toASCII(trimmed.toLowerCase(Locale.ROOT));
 		}catch(IllegalArgumentException x){
 			return null;
 		}
-		if(redirects.containsKey(domain))
-			return redirects.get(domain);
+		if(domain==null || domain.isEmpty())
+			return null;
+		domain=domain.toLowerCase(Locale.ROOT);
+		if(redirects!=null && redirects.containsKey(domain)){
+			String redirected=redirects.get(domain);
+			if(redirected!=null && !redirected.isEmpty())
+				return redirected;
+		}
 		return domain;
+	}
+
+	@Nullable
+	static String validateAndNormalizeDomain(@Nullable String rawDomain, @Nullable Map<String, String> redirects){
+		String domain=normalizeInstanceDomain(rawDomain, redirects);
+		if(domain==null || domain.isEmpty() || domain.indexOf('.')==-1)
+			return null;
+		if(domain.startsWith(".") || domain.endsWith(".") || domain.contains(".."))
+			return null;
+		try{
+			URI uri=new URI("https://"+domain+"/api/v1/instance");
+			String host=uri.getHost();
+			if(host==null || host.isEmpty() || host.indexOf('.')==-1)
+				return null;
+			if(uri.getRawUserInfo()!=null || !"/api/v1/instance".equals(uri.getRawPath()) || uri.getRawQuery()!=null || uri.getRawFragment()!=null)
+				return null;
+		}catch(URISyntaxException x){
+			return null;
+		}
+		return domain;
+	}
+
+	static SubmissionAction resolveSubmissionAction(
+			@Nullable String validatedDomain,
+			@NonNull Map<String, Instance> cache,
+			@Nullable String loadingDomain){
+		if(validatedDomain==null)
+			return SubmissionAction.SHOW_INVALID_DOMAIN_ERROR;
+		if(cache.containsKey(validatedDomain))
+			return SubmissionAction.PROCEED_CACHED;
+		if(validatedDomain.equals(loadingDomain))
+			return SubmissionAction.SHOW_PROGRESS_AND_WAIT;
+		return SubmissionAction.SHOW_PROGRESS_AND_LOAD;
+	}
+
+	static LoadPreflightAction resolveLoadPreflightAction(
+			@Nullable String validatedDomain,
+			@NonNull Map<String, Instance> cache,
+			@Nullable String loadingDomain,
+			boolean hasWaitingSubmission){
+		if(validatedDomain==null)
+			return hasWaitingSubmission ? LoadPreflightAction.INVALID_REPORT_ERROR : LoadPreflightAction.INVALID_SILENT;
+		if(cache.containsKey(validatedDomain))
+			return hasWaitingSubmission ? LoadPreflightAction.CACHE_HIT_PROCEED : LoadPreflightAction.CACHE_HIT_SILENT;
+		if(validatedDomain.equals(loadingDomain))
+			return LoadPreflightAction.ALREADY_LOADING;
+		return LoadPreflightAction.START_LOAD;
 	}
 
 	protected void loadInstanceInfo(String _domain, boolean isFromRedirect){
@@ -158,39 +278,63 @@ abstract class InstanceCatalogFragment extends BaseRecyclerFragment<CatalogInsta
 	}
 
 	protected void loadInstanceInfo(String _domain, boolean isFromRedirect, Consumer<Object> onError){
-		if(TextUtils.isEmpty(_domain) || _domain.indexOf('.')==-1)
-			return;
-		String domain=normalizeInstanceDomain(_domain);
-		if(domain==null)
-			return;
-		Instance cachedInstance=instancesCache.get(domain);
-		if(cachedInstance!=null){
-			for(CatalogInstance ci : filteredData){
-				if(ci.domain.equals(domain) && ci!=fakeInstance)
-					return;
+		String domain=validateAndNormalizeDomain(_domain);
+		boolean hasWaitingSubmission=instanceProgressDialog!=null || onError!=null;
+		LoadPreflightAction preflightAction=resolveLoadPreflightAction(domain, instancesCache, loadingInstanceDomain, hasWaitingSubmission);
+		switch(preflightAction){
+			case INVALID_SILENT -> {
+				return;
 			}
-			CatalogInstance ci=cachedInstance.toCatalogInstance();
-			if(TextUtils.isEmpty(ci.domain))
+			case INVALID_REPORT_ERROR -> {
+				boolean hadWaitingDialog=dismissProgressDialog();
+				if(onError!=null){
+					onError.accept(getInvalidDomainErrorMessage());
+				}else if(hadWaitingDialog){
+					showInvalidDomainError();
+				}
 				return;
-			filteredData.add(0, ci);
-			adapter.notifyItemInserted(0);
-			return;
-		}
-		if(loadingInstanceDomain!=null){
-			if(loadingInstanceDomain.equals(domain)){
+			}
+			case CACHE_HIT_SILENT, CACHE_HIT_PROCEED -> {
+				boolean hadWaitingDialog=dismissProgressDialog();
+				Instance cachedInstance=instancesCache.get(domain);
+				boolean alreadyInList=false;
+				for(CatalogInstance ci : filteredData){
+					if(Objects.equals(ci.domain, domain) && ci!=fakeInstance){
+						alreadyInList=true;
+						break;
+					}
+				}
+				if(!alreadyInList && cachedInstance!=null){
+					CatalogInstance ci=cachedInstance.toCatalogInstance();
+					if(!TextUtils.isEmpty(ci.domain)){
+						filteredData.add(0, ci);
+						if(adapter!=null)
+							adapter.notifyItemInserted(0);
+					}
+				}
+				if((hadWaitingDialog || onError!=null) && cachedInstance!=null){
+					proceedWithAuthOrSignup(cachedInstance);
+				}
 				return;
-			}else{
-				cancelLoadingInstanceInfo();
+			}
+			case ALREADY_LOADING -> {
+				return;
+			}
+			case START_LOAD -> {
+				if(loadingInstanceDomain!=null){
+					cancelLoadingInstanceRequests();
+				}
 			}
 		}
 		try{
 			new URI("https://"+domain+"/api/v1/instance"); // Validate the host by trying to parse the URI
 		}catch(URISyntaxException x){
+			boolean hadWaitingDialog=dismissProgressDialog();
 			if(onError!=null)
-				onError.accept(x);
-			else
-				showInstanceInfoLoadError(domain, x);
-			if(fakeInstance!=null){
+				onError.accept(getInvalidDomainErrorMessage());
+			else if(hadWaitingDialog)
+				showInvalidDomainError();
+			if(fakeInstance!=null && getActivity()!=null){
 				fakeInstance.description=getString(R.string.error);
 				if(!filteredData.isEmpty() && filteredData.get(0)==fakeInstance){
 					if(list.findViewHolderForAdapterPosition(1) instanceof BindableViewHolder<?> ivh){
@@ -218,6 +362,7 @@ abstract class InstanceCatalogFragment extends BaseRecyclerFragment<CatalogInsta
 				}
 				loadingInstanceDomain=null;
 				if(onError!=null){
+					dismissProgressDialog();
 					onError.accept(error);
 				}else if(error instanceof MastodonErrorResponse me && me.httpStatus==401 && "This method requires an authenticated user".equals(me.error) && shouldAllowLimitedFederationInstances()){
 					InstanceV1 instance=new InstanceV1();
@@ -248,12 +393,9 @@ abstract class InstanceCatalogFragment extends BaseRecyclerFragment<CatalogInsta
 		else if(result instanceof InstanceV2 v2)
 			v2.domain=domain;
 		instancesCache.put(domain, result);
-		if(instanceProgressDialog!=null || onError!=null)
+		boolean hadWaitingDialog=dismissProgressDialog();
+		if(hadWaitingDialog || onError!=null)
 			proceedWithAuthOrSignup(result);
-		if(instanceProgressDialog!=null){
-			instanceProgressDialog.dismiss();
-			instanceProgressDialog=null;
-		}
 		if(Objects.equals(domain, currentSearchQuery) || Objects.equals(currentSearchQuery, redirects.get(domain)) || Objects.equals(currentSearchQuery, redirectsInverse.get(domain))){
 			boolean found=false;
 			for(CatalogInstance ci:filteredData){
@@ -277,7 +419,7 @@ abstract class InstanceCatalogFragment extends BaseRecyclerFragment<CatalogInsta
 		}
 	}
 
-	private void cancelLoadingInstanceInfo(){
+	private void cancelLoadingInstanceRequests(){
 		if(loadingInstanceRequest!=null){
 			loadingInstanceRequest.cancel();
 			loadingInstanceRequest=null;
@@ -287,16 +429,18 @@ abstract class InstanceCatalogFragment extends BaseRecyclerFragment<CatalogInsta
 			loadingInstanceRedirectRequest=null;
 		}
 		loadingInstanceDomain=null;
-		if(instanceProgressDialog!=null){
-			instanceProgressDialog.dismiss();
-			instanceProgressDialog=null;
-		}
+	}
+
+	private void cancelLoadingInstanceInfo(){
+		cancelLoadingInstanceRequests();
+		dismissProgressDialog();
 	}
 
 	private void showInstanceInfoLoadError(String domain, Object error){
-		if(instanceProgressDialog!=null){
-			instanceProgressDialog.dismiss();
-			instanceProgressDialog=null;
+		if(dismissProgressDialog()){
+			Activity activity=getActivity();
+			if(activity==null)
+				return;
 			String additionalInfo;
 			if(error instanceof MastodonErrorResponse me){
 				additionalInfo="\n\n"+me.error;
@@ -305,7 +449,7 @@ abstract class InstanceCatalogFragment extends BaseRecyclerFragment<CatalogInsta
 			}else{
 				additionalInfo="";
 			}
-			new M3AlertDialogBuilder(getActivity())
+			new M3AlertDialogBuilder(activity)
 					.setTitle(R.string.error)
 					.setMessage(getString(R.string.not_a_mastodon_instance, domain)+additionalInfo)
 					.setPositiveButton(R.string.ok, null)
@@ -328,10 +472,12 @@ abstract class InstanceCatalogFragment extends BaseRecyclerFragment<CatalogInsta
 				if(a==null)
 					return;
 				a.runOnUiThread(()->{
-					if(onError!=null)
+					if(onError!=null){
+						dismissProgressDialog();
 						onError.accept(e);
-					else
+					}else{
 						showInstanceInfoLoadError(domain, e);
+					}
 				});
 			}
 
@@ -348,10 +494,12 @@ abstract class InstanceCatalogFragment extends BaseRecyclerFragment<CatalogInsta
 					if(!response.isSuccessful()){
 						a.runOnUiThread(()->{
 							String err=response.code()+" "+response.message();
-							if(onError!=null)
+							if(onError!=null){
+								dismissProgressDialog();
 								onError.accept(err);
-							else
+							}else{
 								showInstanceInfoLoadError(domain, err);
+							}
 						});
 						return;
 					}
@@ -363,26 +511,32 @@ abstract class InstanceCatalogFragment extends BaseRecyclerFragment<CatalogInsta
 							String template=el.getAttribute("template");
 							if("lrdd".equals(el.getAttribute("rel")) && !TextUtils.isEmpty(template) && template.contains("{uri}")){
 								Uri uri=Uri.parse(template.replace("{uri}", "qwe"));
-								String redirectDomain=normalizeInstanceDomain(uri.getHost());
-								redirects.put(domain, redirectDomain);
-								redirectsInverse.put(redirectDomain, domain);
-								a.runOnUiThread(()->loadInstanceInfo(redirectDomain, true));
-								return;
+								String redirectDomain=validateAndNormalizeDomain(uri.getHost());
+								if(redirectDomain!=null){
+									redirects.put(domain, redirectDomain);
+									redirectsInverse.put(redirectDomain, domain);
+									a.runOnUiThread(()->loadInstanceInfo(redirectDomain, true, onError));
+									return;
+								}
 							}
 						}
 					}
 					a.runOnUiThread(()->{
-						if(onError!=null)
+						if(onError!=null){
+							dismissProgressDialog();
 							onError.accept(origError);
-						else
+						}else{
 							showInstanceInfoLoadError(domain, origError);
+						}
 					});
 				}catch(Exception x){
 					a.runOnUiThread(()->{
-						if(onError!=null)
+						if(onError!=null){
+							dismissProgressDialog();
 							onError.accept(x);
-						else
+						}else{
 							showInstanceInfoLoadError(domain, x);
+						}
 					});
 				}
 			}
@@ -405,13 +559,14 @@ abstract class InstanceCatalogFragment extends BaseRecyclerFragment<CatalogInsta
 	}
 
 	protected void onNextClick(View v){
-		String domain=chosenInstance.domain;
-		Instance instance=instancesCache.get(domain);
-		if(instance!=null){
-			proceedWithAuthOrSignup(instance);
-		}else{
-			showProgressDialog();
-			if(!domain.equals(loadingInstanceDomain)){
+		String domain=chosenInstance!=null ? validateAndNormalizeDomain(chosenInstance.domain) : null;
+		SubmissionAction action=resolveSubmissionAction(domain, instancesCache, loadingInstanceDomain);
+		switch(action){
+			case SHOW_INVALID_DOMAIN_ERROR -> showInvalidDomainError();
+			case PROCEED_CACHED -> proceedWithAuthOrSignup(instancesCache.get(domain));
+			case SHOW_PROGRESS_AND_WAIT -> showProgressDialog();
+			case SHOW_PROGRESS_AND_LOAD -> {
+				showProgressDialog();
 				loadInstanceInfo(domain, false);
 			}
 		}
