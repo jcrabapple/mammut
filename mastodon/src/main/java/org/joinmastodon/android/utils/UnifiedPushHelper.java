@@ -13,6 +13,7 @@ import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.model.Application;
 import org.joinmastodon.android.model.Instance;
 import org.joinmastodon.android.model.PushSubscription;
+import org.joinmastodon.android.ui.utils.UiUtils;
 import org.unifiedpush.android.connector.UnifiedPush;
 
 // MAMMUT: port from upstream master
@@ -109,7 +110,8 @@ public class UnifiedPushHelper{
 			}
 		}
 		if(!registeredAny){
-			android.widget.Toast.makeText(context, missingVapid ? org.joinmastodon.android.R.string.mo_up_no_vapid : org.joinmastodon.android.R.string.mo_up_failed, android.widget.Toast.LENGTH_LONG).show();
+			int msgRes=missingVapid ? org.joinmastodon.android.R.string.mo_up_no_vapid : org.joinmastodon.android.R.string.mo_up_failed;
+			UiUtils.runOnUiThread(()->Toast.makeText(context, msgRes, Toast.LENGTH_LONG).show());
 		}
 	}
 

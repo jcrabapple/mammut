@@ -17,6 +17,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.content.res.Resources;
@@ -1065,14 +1066,23 @@ public class UiUtils{
 		setUserPreferredTheme(context, null);
 	}
 
+	@Nullable
+	public static AccountLocalPreferences.ColorPreference readAccountColorPreference(Context context, @Nullable String accountID){
+		if(accountID==null || accountID.isEmpty())
+			return null;
+		SharedPreferences accPrefs=context.getSharedPreferences(accountID, Context.MODE_PRIVATE);
+		return accPrefs.contains("color")
+				? GlobalUserPreferences.enumOr(AccountLocalPreferences.ColorPreference.class, accPrefs.getString("color", null), null)
+				: null;
+	}
+
+	public static void setUserPreferredThemeForAccount(Context context, @Nullable String accountID){
+		AccountLocalPreferences.ColorPreference accountColor=readAccountColorPreference(context, accountID);
+		applyUserPreferredTheme(context, PaletteFallback.resolve(accountColor, GlobalUserPreferences.color));
+	}
+
 	// MOSHIDON:
 	public static void setUserPreferredTheme(Context context, @Nullable AccountSession session) {
-		context.setTheme(switch(theme) {
-			case LIGHT -> R.style.Theme_Mastodon_Light;
-			case DARK -> R.style.Theme_Mastodon_Dark;
-			default -> R.style.Theme_Mastodon_AutoLightDark;
-		});
-
 		AccountLocalPreferences prefs=session!=null ? session.getLocalPreferences() : null;
 		// R4 F12: with no session (external share, account chooser) the palette falls
 		// back to the reader's GLOBAL palette choice, not a hard-coded MAMMUT; an
@@ -1081,6 +1091,16 @@ public class UiUtils{
 		AccountLocalPreferences.ColorPreference color=prefs!=null
 				? prefs.getCurrentColor()
 				: PaletteFallback.resolve(null, GlobalUserPreferences.color);
+		applyUserPreferredTheme(context, color);
+	}
+
+	private static void applyUserPreferredTheme(Context context, AccountLocalPreferences.ColorPreference color){
+		context.setTheme(switch(theme) {
+			case LIGHT -> R.style.Theme_Mastodon_Light;
+			case DARK -> R.style.Theme_Mastodon_Dark;
+			default -> R.style.Theme_Mastodon_AutoLightDark;
+		});
+
 		ColorPalette palette = ColorPalette.palettes.get(color);
 		if (palette != null) palette.apply(context, theme);
 

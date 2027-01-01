@@ -83,7 +83,7 @@ public class PushSubscriptionManager{
 	private static final String KID_VALUE="|ID|1|"; // request ID?
 	private static final long TOKEN_REFRESH_INTERVAL=30*24*60*60*1000L;
 
-	private static String deviceToken;
+	private static volatile String deviceToken;
 	private String accountID;
 	private PrivateKey privateKey;
 	private PublicKey publicKey;

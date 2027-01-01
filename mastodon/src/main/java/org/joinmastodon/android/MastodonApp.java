@@ -7,6 +7,7 @@ import android.content.res.Configuration;
 import android.webkit.WebView;
 
 import org.joinmastodon.android.api.PushSubscriptionManager;
+import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.ui.text.MammutTypeface;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.utils.UnifiedPushHelper;
@@ -25,19 +26,20 @@ public class MastodonApp extends Application{
 		super.onCreate();
 		context=getApplicationContext();
 		V.setApplicationContext(context);
+		NetworkUtils.setUserAgent("MastodonAndroid/"+BuildConfig.VERSION_NAME);
+		AccountSessionManager.preloadAsync(()->{
+			// MAMMUT: port from upstream master — prefer UnifiedPush when a distributor is in use
+			if(UnifiedPushHelper.isUnifiedPushEnabled(this)){
+				UnifiedPushHelper.registerAllAccounts(this);
+			}else{
+				PushSubscriptionManager.tryRegisterFCM();
+			}
+		});
 		ImageCache.Parameters params=new ImageCache.Parameters();
 		params.diskCacheSize=100*1024*1024;
 		params.maxMemoryCacheSize=Integer.MAX_VALUE;
 		ImageCache.setParams(params);
-		NetworkUtils.setUserAgent("MastodonAndroid/"+BuildConfig.VERSION_NAME);
 		UiUtils.updateLocalizedDateFormatters(context);
-
-		// MAMMUT: port from upstream master — prefer UnifiedPush when a distributor is in use
-		if(UnifiedPushHelper.isUnifiedPushEnabled(this)){
-			UnifiedPushHelper.registerAllAccounts(this);
-		}else{
-			PushSubscriptionManager.tryRegisterFCM();
-		}
 		GlobalUserPreferences.load();
 		// MAMMUT: FONT-SPEC §4.1 — app-wide typeface application, one factory per Activity
 		registerActivityLifecycleCallbacks(new MammutTypeface.LifecycleCallbacks());
