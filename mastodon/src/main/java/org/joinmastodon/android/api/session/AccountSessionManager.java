@@ -70,14 +70,18 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -103,9 +107,49 @@ public class AccountSessionManager{
 	/*package*/ static final class CustomEmojiLoader{
 		static final String READ_INSTANCE_INFO_SQL=
 				"SELECT domain, instance_obj, last_updated, version FROM instances WHERE `domain` = ?";
+		static final int INSTANCE_QUERY_BATCH_SIZE=500;
+		private static final String READ_INSTANCES_INFO_SQL_PREFIX=
+				"SELECT domain, instance_obj, last_updated, version FROM instances WHERE `domain` IN (";
 
 		static String normalizeDomain(String domain){
 			return domain==null ? "" : domain.toLowerCase(Locale.US);
+		}
+
+		static List<List<String>> partitionNormalizedDomains(@Nullable Collection<String> domains, int batchSize){
+			if(batchSize<=0)
+				throw new IllegalArgumentException("batchSize must be positive: "+batchSize);
+			if(domains==null || domains.isEmpty())
+				return Collections.emptyList();
+			LinkedHashSet<String> unique=new LinkedHashSet<>();
+			for(String rawDomain : domains){
+				String normalized=normalizeDomain(rawDomain);
+				if(!normalized.isEmpty()){
+					unique.add(normalized);
+				}
+			}
+			if(unique.isEmpty())
+				return Collections.emptyList();
+			List<String> ordered=new ArrayList<>(unique);
+			List<List<String>> batches=new ArrayList<>((ordered.size()+batchSize-1)/batchSize);
+			for(int start=0; start<ordered.size(); start+=batchSize){
+				int end=Math.min(start+batchSize, ordered.size());
+				batches.add(new ArrayList<>(ordered.subList(start, end)));
+			}
+			return batches;
+		}
+
+		static String buildBatchedInstanceInfoSql(int domainCount){
+			if(domainCount<=0)
+				throw new IllegalArgumentException("domainCount must be positive: "+domainCount);
+			StringBuilder sb=new StringBuilder(READ_INSTANCES_INFO_SQL_PREFIX.length()+domainCount*3);
+			sb.append(READ_INSTANCES_INFO_SQL_PREFIX);
+			for(int i=0; i<domainCount; i++){
+				if(i>0)
+					sb.append(", ");
+				sb.append('?');
+			}
+			sb.append(')');
+			return sb.toString();
 		}
 
 		static Instance parseInstance(Gson gson, String instanceJson, int version){
@@ -218,6 +262,133 @@ public class AccountSessionManager{
 		}
 	}
 
+	/*package*/ static final class SessionPreloadCoordinator{
+		private final Object lock=new Object();
+		private final CountDownLatch completedLatch=new CountDownLatch(1);
+		private final List<Runnable> completionCallbacks=new ArrayList<>();
+		private final Runnable hydrationTask;
+		private final Consumer<Runnable> asyncScheduler;
+		private final BooleanSupplier isOnWorkerThread;
+		@Nullable
+		private final Runnable onHydrationComplete;
+		@Nullable
+		private final Consumer<Throwable> errorHandler;
+		private boolean scheduled;
+		private boolean started;
+		private volatile boolean completed;
+
+		SessionPreloadCoordinator(
+				Runnable hydrationTask,
+				Consumer<Runnable> asyncScheduler,
+				BooleanSupplier isOnWorkerThread,
+				@Nullable Runnable onHydrationComplete,
+				@Nullable Consumer<Throwable> errorHandler){
+			this.hydrationTask=hydrationTask;
+			this.asyncScheduler=asyncScheduler;
+			this.isOnWorkerThread=isOnWorkerThread;
+			this.onHydrationComplete=onHydrationComplete;
+			this.errorHandler=errorHandler;
+		}
+
+		void startAsync(@Nullable Runnable onComplete){
+			boolean shouldSchedule=false;
+			boolean alreadyCompleted=false;
+			synchronized(lock){
+				if(completed){
+					alreadyCompleted=true;
+				}else{
+					if(onComplete!=null){
+						completionCallbacks.add(onComplete);
+					}
+					if(!scheduled){
+						scheduled=true;
+						shouldSchedule=true;
+					}
+				}
+			}
+			if(alreadyCompleted){
+				if(onComplete!=null){
+					if(isOnWorkerThread.getAsBoolean()){
+						runSafe(onComplete);
+					}else{
+						asyncScheduler.accept(()->runSafe(onComplete));
+					}
+				}
+				return;
+			}
+			if(shouldSchedule){
+				asyncScheduler.accept(this::runHydrationIfNeeded);
+			}
+		}
+
+		void awaitLoaded(){
+			if(completed){
+				return;
+			}
+			if(isOnWorkerThread.getAsBoolean()){
+				runHydrationIfNeeded();
+				return;
+			}
+			startAsync(null);
+			boolean interrupted=false;
+			while(true){
+				try{
+					completedLatch.await();
+					break;
+				}catch(InterruptedException e){
+					interrupted=true;
+				}
+			}
+			if(interrupted){
+				Thread.currentThread().interrupt();
+			}
+		}
+
+		boolean isCompleted(){
+			return completed;
+		}
+
+		private void runHydrationIfNeeded(){
+			synchronized(lock){
+				if(completed || started){
+					return;
+				}
+				started=true;
+			}
+			List<Runnable> callbacksToRun;
+			try{
+				hydrationTask.run();
+			}catch(Throwable t){
+				if(errorHandler!=null){
+					errorHandler.accept(t);
+				}
+			}finally{
+				synchronized(lock){
+					completed=true;
+					callbacksToRun=new ArrayList<>(completionCallbacks);
+					completionCallbacks.clear();
+				}
+				completedLatch.countDown();
+			}
+			if(onHydrationComplete!=null){
+				runSafe(onHydrationComplete);
+			}
+			for(Runnable cb : callbacksToRun){
+				runSafe(cb);
+			}
+		}
+
+		private void runSafe(Runnable action){
+			try{
+				action.run();
+			}catch(Throwable t){
+				if(errorHandler!=null){
+					errorHandler.accept(t);
+				}
+			}
+		}
+	}
+
 	private static final AccountSessionManager instance=new AccountSessionManager();
 
 	private final ConcurrentHashMap<String, AccountSession> sessions=new ConcurrentHashMap<>();
@@ -231,15 +402,25 @@ public class AccountSessionManager{
 	private boolean authenticatingForSignup;
 	private String authenticatingState;
 	private String authenticatingCodeVerifier;
-	private String lastActiveAccountID;
+	private volatile String lastActiveAccountID;
 	private SharedPreferences prefs;
-	private boolean loadedInstances;
+	private volatile boolean loadedInstances;
 	private DatabaseHelper db;
 	private final Runnable databaseCloseRunnable=this::closeDatabase;
 	private final Object databaseLock=new Object();
+	private final Object shortcutUpdateLock=new Object();
+	private final SessionPreloadCoordinator preloadCoordinator;
 
 	public static AccountSessionManager getInstance(){
 		return instance;
+	}
+
+	public static void preloadAsync(){
+		preloadAsync(null);
+	}
+
+	public static void preloadAsync(@Nullable Runnable onComplete){
+		getInstance().preloadCoordinator.startAsync(onComplete);
 	}
 
 	public static String getRedirectURI(){
@@ -258,11 +439,24 @@ public class AccountSessionManager{
 
 	private AccountSessionManager(){
 		prefs=MastodonApp.context.getSharedPreferences("account_manager", Context.MODE_PRIVATE);
+		lastActiveAccountID=prefs.getString("lastActiveAccount", null);
+		preloadCoordinator=new SessionPreloadCoordinator(
+				this::hydrateFromDatabase,
+				r->CacheController.databaseThread.postRunnable(r, 0),
+				()->Thread.currentThread()==CacheController.databaseThread,
+				this::maybeUpdateShortcutsAsync,
+				t->Log.w(TAG, "Async session preload error", t)
+		);
+		preloadCoordinator.startAsync(null);
+	}
+
+	private void hydrateFromDatabase(){
 		runWithDatabase(db->{
 			HashSet<String> domains=new HashSet<>();
 			try(Cursor cursor=db.query("accounts", null, null, null, null, null, null)){
 				ContentValues values=new ContentValues();
 				while(cursor.moveToNext()){
+					values.clear();
 					DatabaseUtils.cursorRowToContentValues(cursor, values);
 					AccountSession session=new AccountSession(values);
 					domains.add(CustomEmojiLoader.normalizeDomain(session.domain));
@@ -271,11 +465,14 @@ public class AccountSessionManager{
 			}
 			readInstanceInfo(db, domains);
 		});
-		lastActiveAccountID=prefs.getString("lastActiveAccount", null);
-		maybeUpdateShortcuts();
+	}
+
+	private void ensureLoaded(){
+		preloadCoordinator.awaitLoaded();
 	}
 
 	public void addAccount(Instance instance, Token token, Account self, Application app, AccountActivationInfo activationInfo){
+		ensureLoaded();
 		String normalizedDomain=CustomEmojiLoader.normalizeDomain(instance.getDomain());
 		instances.put(normalizedDomain, instance);
 		runOnDbThread(db->insertInstanceIntoDatabase(db, normalizedDomain, instance, null, 0));
@@ -300,16 +497,18 @@ public class AccountSessionManager{
 		}else if(PushSubscriptionManager.arePushNotificationsAvailable()){
 			session.getPushSubscriptionManager().registerAccountForPush(null);
 		}
-		maybeUpdateShortcuts();
+		maybeUpdateShortcutsAsync();
 	}
 
 	@NonNull
 	public List<AccountSession> getLoggedInAccounts(){
+		ensureLoaded();
 		return new ArrayList<>(sessions.values());
 	}
 
 	@NonNull
 	public AccountSession getAccount(String id){
+		ensureLoaded();
 		AccountSession session=sessions.get(id);
 		if(session==null)
 			throw new IllegalStateException("Account session "+id+" not found");
@@ -322,11 +521,13 @@ public class AccountSessionManager{
 
 	@Nullable
 	public AccountSession tryGetAccount(String id){
+		ensureLoaded();
 		return sessions.get(id);
 	}
 
 	@Nullable
 	public AccountSession getLastActiveAccount(){
+		ensureLoaded();
 		if(sessions.isEmpty() || lastActiveAccountID==null)
 			return null;
 		if(!sessions.containsKey(lastActiveAccountID)){
@@ -342,6 +543,7 @@ public class AccountSessionManager{
 	}
 
 	public void setLastActiveAccountID(String id){
+		ensureLoaded();
 		if(!sessions.containsKey(id))
 			throw new IllegalStateException("Account session "+id+" not found");
 		lastActiveAccountID=id;
@@ -391,7 +593,7 @@ public class AccountSessionManager{
 				nm.deleteNotificationChannelGroup(id);
 			}catch(Exception ignore){}
 		}
-		maybeUpdateShortcuts();
+		maybeUpdateShortcutsAsync();
 		E.post(new AccountLoggedOutEvent(id));
 	}
 
@@ -497,6 +699,7 @@ public class AccountSessionManager{
 	}
 
 	public void maybeUpdateLocalInfo(){
+		ensureLoaded();
 		long now=System.currentTimeMillis();
 		HashSet<String> domains=new HashSet<>();
 		for(AccountSession session:sessions.values()){
@@ -615,30 +818,49 @@ public class AccountSessionManager{
 	}
 
 	private void readInstanceInfo(SQLiteDatabase db, Set<String> domains){
-		for(String rawDomain : domains){
-			String domain=CustomEmojiLoader.normalizeDomain(rawDomain);
-			try(Cursor cursor=db.rawQuery(CustomEmojiLoader.READ_INSTANCE_INFO_SQL, new String[]{domain})){
+		List<List<String>> batches=CustomEmojiLoader.partitionNormalizedDomains(domains, CustomEmojiLoader.INSTANCE_QUERY_BATCH_SIZE);
+		HashSet<String> normalizedDomains=new HashSet<>();
+		for(List<String> batch : batches){
+			normalizedDomains.addAll(batch);
+			String sql=CustomEmojiLoader.buildBatchedInstanceInfoSql(batch.size());
+			String[] args=batch.toArray(new String[0]);
+			try(Cursor cursor=db.rawQuery(sql, args)){
 				ContentValues values=new ContentValues();
 				while(cursor.moveToNext()){
+					values.clear();
 					DatabaseUtils.cursorRowToContentValues(cursor, values);
-					int version=values.getAsInteger("version");
-					Instance instance=CustomEmojiLoader.parseInstance(MastodonAPIController.gson, values.getAsString("instance_obj"), version);
-					instances.put(domain, instance);
-					Long lastUpdated=values.getAsLong("last_updated");
-					if(lastUpdated!=null && lastUpdated>0){
-						instancesLastUpdated.put(domain, lastUpdated);
+					String domain=CustomEmojiLoader.normalizeDomain(values.getAsString("domain"));
+					if(domain.isEmpty())
+						continue;
+					try{
+						Integer version=values.getAsInteger("version");
+						if(version==null)
+							continue;
+						Instance instance=CustomEmojiLoader.parseInstance(MastodonAPIController.gson, values.getAsString("instance_obj"), version);
+						if(instance!=null){
+							instances.put(domain, instance);
+							Long lastUpdated=values.getAsLong("last_updated");
+							if(lastUpdated!=null && lastUpdated>0){
+								instancesLastUpdated.put(domain, lastUpdated);
+							}
+						}
+					}catch(Exception ex){
+						Log.d(TAG, "readInstanceInfo failed for "+domain, ex);
+						// instancesLastUpdated will not contain that domain, so instance data will be forced to be reloaded
 					}
 				}
 			}catch(Exception ex){
-				Log.d(TAG, "readInstanceInfo failed", ex);
-				// instancesLastUpdated will not contain that domain, so instance data will be forced to be reloaded
+				Log.d(TAG, "readInstanceInfo batch query failed", ex);
+				// instancesLastUpdated will not contain those domains, so instance data will be forced to be reloaded
 			}
 		}
 		if(!loadedInstances){
 			loadedInstances=true;
-			MastodonAPIController.runInBackground(()->maybeUpdateInstanceInfo(domains));
+			if(!normalizedDomains.isEmpty()){
+				MastodonAPIController.runInBackground(()->maybeUpdateInstanceInfo(normalizedDomains));
+			}
 		}
-		for(String domain : domains){
+		for(String domain : normalizedDomains){
 			loadCustomEmojisAsync(domain);
 		}
 	}
@@ -717,6 +939,7 @@ public class AccountSessionManager{
 	}
 
 	public Instance getInstanceInfo(String domain){
+		ensureLoaded();
 		String key=domain==null ? "" : domain.toLowerCase(java.util.Locale.US);
 		Instance i=instances.get(key);
 		if(i==null && domain!=null)
@@ -782,34 +1005,44 @@ public class AccountSessionManager{
 		});
 	}
 
+	private void maybeUpdateShortcutsAsync(){
+		if(Build.VERSION.SDK_INT<26)
+			return;
+		MastodonAPIController.runInBackground(this::maybeUpdateShortcuts);
+	}
+
 	private void maybeUpdateShortcuts(){
 		if(Build.VERSION.SDK_INT<26)
 			return;
-		ShortcutManager sm=MastodonApp.context.getSystemService(ShortcutManager.class);
-		if((sm.getDynamicShortcuts().isEmpty() || BuildConfig.DEBUG) && !sessions.isEmpty()){
-			// There are no shortcuts, but there are accounts. Add a compose shortcut.
-			ShortcutInfo compose=new ShortcutInfo.Builder(MastodonApp.context, "compose")
-					.setActivity(ComponentName.createRelative(MastodonApp.context, MainActivity.class.getName()))
-					.setShortLabel(MastodonApp.context.getString(R.string.new_post))
-					.setIcon(Icon.createWithResource(MastodonApp.context, R.mipmap.ic_shortcut_compose))
-					.setIntent(new Intent(MastodonApp.context, MainActivity.class)
-							.setAction(Intent.ACTION_MAIN)
-							.putExtra("compose", true))
-					.build();
-			ShortcutInfo explore=new ShortcutInfo.Builder(MastodonApp.context, "explore")
-					.setActivity(ComponentName.createRelative(MastodonApp.context, MainActivity.class.getName()))
-					.setShortLabel(MastodonApp.context.getString(R.string.tab_search))
-					.setIcon(Icon.createWithResource(MastodonApp.context, R.mipmap.ic_shortcut_explore))
-					.setIntent(new Intent(MastodonApp.context, MainActivity.class)
-							.setAction(Intent.ACTION_MAIN)
-							.putExtra("explore", true))
-					.build();
-			sm.setDynamicShortcuts(List.of(compose, explore));
-		}else if(sessions.isEmpty()){
-			// There are shortcuts, but no accounts. Disable existing shortcuts.
-			sm.disableShortcuts(List.of("compose", "explore"), MastodonApp.context.getString(R.string.err_not_logged_in));
-		}else{
-			sm.enableShortcuts(List.of("compose", "explore"));
+		synchronized(shortcutUpdateLock){
+			ShortcutManager sm=MastodonApp.context.getSystemService(ShortcutManager.class);
+			if(sm==null)
+				return;
+			if((sm.getDynamicShortcuts().isEmpty() || BuildConfig.DEBUG) && !sessions.isEmpty()){
+				// There are no shortcuts, but there are accounts. Add a compose shortcut.
+				ShortcutInfo compose=new ShortcutInfo.Builder(MastodonApp.context, "compose")
+						.setActivity(ComponentName.createRelative(MastodonApp.context, MainActivity.class.getName()))
+						.setShortLabel(MastodonApp.context.getString(R.string.new_post))
+						.setIcon(Icon.createWithResource(MastodonApp.context, R.mipmap.ic_shortcut_compose))
+						.setIntent(new Intent(MastodonApp.context, MainActivity.class)
+								.setAction(Intent.ACTION_MAIN)
+								.putExtra("compose", true))
+						.build();
+				ShortcutInfo explore=new ShortcutInfo.Builder(MastodonApp.context, "explore")
+						.setActivity(ComponentName.createRelative(MastodonApp.context, MainActivity.class.getName()))
+						.setShortLabel(MastodonApp.context.getString(R.string.tab_search))
+						.setIcon(Icon.createWithResource(MastodonApp.context, R.mipmap.ic_shortcut_explore))
+						.setIntent(new Intent(MastodonApp.context, MainActivity.class)
+								.setAction(Intent.ACTION_MAIN)
+								.putExtra("explore", true))
+						.build();
+				sm.setDynamicShortcuts(List.of(compose, explore));
+			}else if(sessions.isEmpty()){
+				// There are shortcuts, but no accounts. Disable existing shortcuts.
+				sm.disableShortcuts(List.of("compose", "explore"), MastodonApp.context.getString(R.string.err_not_logged_in));
+			}else{
+				sm.enableShortcuts(List.of("compose", "explore"));
+			}
 		}
 	}
 
@@ -919,7 +1152,9 @@ public class AccountSessionManager{
 	}
 
 	private static AccountSession findAnySessionForDomain(String domain){
-		for(AccountSession session:getInstance().sessions.values()){
+		AccountSessionManager mgr=getInstance();
+		mgr.ensureLoaded();
+		for(AccountSession session:mgr.sessions.values()){
 			if(domain.equalsIgnoreCase(session.domain))
 				return session;
 		}

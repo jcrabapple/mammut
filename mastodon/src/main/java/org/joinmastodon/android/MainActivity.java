@@ -11,6 +11,7 @@ import android.net.Uri;
 import android.os.BadParcelableException;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.util.Log;
 import android.widget.Toast;
 
@@ -51,8 +52,7 @@ public class MainActivity extends FragmentStackActivity{
 
 	@Override
 	protected void onCreate(@Nullable Bundle savedInstanceState){
-		AccountSession session=getCurrentSession();
-		UiUtils.setUserPreferredTheme(this, /* MOSHIDON: this is for per account user themes */ session);
+		UiUtils.setUserPreferredThemeForAccount(this, /* MOSHIDON: this is for per account user themes */ getCurrentAccountIDForTheme());
 		super.onCreate(savedInstanceState);
 
 		if(savedInstanceState==null){
@@ -337,6 +337,16 @@ public class MainActivity extends FragmentStackActivity{
 				maybeRequestNotificationsPermission();
 			}
 		}
+	}
+
+	@Nullable
+	private String getCurrentAccountIDForTheme(){
+		Intent intent=getIntent();
+		NotificationHandoff.Entry handoff=NotificationHandoff.peek(intent!=null ? intent.getStringExtra(EXTRA_NOTIFICATION_HANDOFF) : null);
+		if(handoff!=null && !TextUtils.isEmpty(handoff.accountID)){
+			return handoff.accountID;
+		}
+		return getSharedPreferences("account_manager", Context.MODE_PRIVATE).getString("lastActiveAccount", null);
 	}
 
 	// MOSHIDON:
