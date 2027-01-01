@@ -545,11 +545,6 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 		noteEdit.setText(relationship.note);
 	}
 
-	private void hidePrivateNote(){
-		noteWrap.setVisibility(View.GONE);
-		noteEdit.setText(null);
-	}
-
 	private void savePrivateNote(String note){
 		if(relationship==null)
 			return;

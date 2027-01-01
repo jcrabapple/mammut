@@ -17,16 +17,6 @@ public class BlurHashDecoder{
 	private static SparseArray<double[]> cacheCosinesY=new SparseArray<>();
 	private static final String CHAR_MAP="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~";
 
-	/**
-	 * Clear calculations stored in memory cache.
-	 * The cache is not big, but will increase when many image sizes are used,
-	 * if the app needs memory it is recommended to clear it.
-	 */
-	public static void clearCache(){
-		cacheCosinesX.clear();
-		cacheCosinesY.clear();
-	}
-
 	public static Bitmap decode(String blurHash, int width, int height){
 		return decode(blurHash, width, height, 1f, true);
 	}
