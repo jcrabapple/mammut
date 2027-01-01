@@ -8,6 +8,7 @@ import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.widget.DatePicker;
 import android.widget.EditText;
+import android.widget.Toast;
 
 import org.joinmastodon.android.E;
 import org.joinmastodon.android.R;
@@ -97,7 +98,9 @@ public class EditFilterFragment extends BaseSettingsFragment<Void>{
 		if(filter!=null){
 			endsAt=filter.expiresAt;
 			keywords.addAll(filter.keywords);
-			context=filter.context;
+			context=filter.context==null || filter.context.isEmpty()
+					? EnumSet.noneOf(FilterContext.class)
+					: EnumSet.copyOf(filter.context);
 			data.add(new ListItem<>(R.string.settings_delete_filter, 0, this::onDeleteClick, R.attr.colorM3Error, false));
 		}
 
@@ -152,7 +155,7 @@ public class EditFilterFragment extends BaseSettingsFragment<Void>{
 		options.add(getString(R.string.filter_duration_custom));
 		AlertDialog alert=new M3AlertDialogBuilder(getActivity())
 				.setTitle(R.string.settings_filter_duration_title)
-				.setSupportingText(endsAt==null ? null : getString(R.string.settings_filter_ends, UiUtils.formatRelativeTimestampAsMinutesAgo(getActivity(), endsAt, false)))
+				.setSupportingText(endsAt==null ? null : formatEndsAt(endsAt))
 				.setSingleChoiceItems(options.toArray(new String[0]), -1, (dlg, item)->{
 					AlertDialog a=(AlertDialog) dlg;
 					if(item==options.size()-1){ // custom
@@ -235,9 +238,14 @@ public class EditFilterFragment extends BaseSettingsFragment<Void>{
 		if(endsAt==null){
 			durationItem.subtitle=getString(R.string.filter_duration_forever);
 		}else{
-			durationItem.subtitle=getString(R.string.settings_filter_ends, UiUtils.formatRelativeTimestampAsMinutesAgo(getActivity(), endsAt, false));
+			durationItem.subtitle=formatEndsAt(endsAt);
 		}
 		rebindItem(durationItem);
+	}
+
+	private String formatEndsAt(Instant endsAt){
+		int resId=isExpiredAt(endsAt, Instant.now()) ? R.string.settings_filter_ended : R.string.settings_filter_ends;
+		return getString(resId, UiUtils.formatRelativeTimestampAsMinutesAgo(getActivity(), endsAt, false));
 	}
 
 	private void updateWordsItem(){
@@ -271,16 +279,22 @@ public class EditFilterFragment extends BaseSettingsFragment<Void>{
 	}
 
 	private void saveFilter(){
-		if(titleEdit.length()==0){
+		String title=normalizeTitle(titleEdit.getText());
+		if(title.isEmpty()){
 			titleEditLayout.setErrorState(getString(R.string.required_form_field_blank));
 			return;
 		}
+		if(!hasValidContext(context)){
+			Toast.makeText(getActivity(), R.string.settings_filter_context_required, Toast.LENGTH_SHORT).show();
+			return;
+		}
 		FilterAction action=getSelectedAction();
+		int expiresIn=computeExpiresInSeconds(endsAt, Instant.now());
 		MastodonAPIRequest<Filter> req;
 		if(filter==null){
-			req=new CreateFilter(titleEdit.getText().toString(), context, action, endsAt==null ? 0 : (int)(endsAt.getEpochSecond()-Instant.now().getEpochSecond()), keywords);
+			req=new CreateFilter(title, context, action, expiresIn, keywords);
 		}else{
-			req=new UpdateFilter(filter.id, titleEdit.getText().toString(), context, action, endsAt==null ? 0 : (int)(endsAt.getEpochSecond()-Instant.now().getEpochSecond()), keywords, deletedWordIDs);
+			req=new UpdateFilter(filter.id, title, context, action, expiresIn, keywords, deletedWordIDs);
 		}
 		req.setCallback(new Callback<>(){
 					@Override
@@ -321,7 +335,7 @@ public class EditFilterFragment extends BaseSettingsFragment<Void>{
 		if(success){
 			if(reqCode==CONTEXT_RESULT){
 				EnumSet<FilterContext> context=BundleIntentCompat.getEnumSet(result, "context", FilterContext.class);
-				if(context!=null && !context.equals(this.context)){
+				if(hasValidContext(context) && !context.equals(this.context)){
 					this.context=context;
 					dirty=true;
 					updateContextItem();
@@ -341,8 +355,38 @@ public class EditFilterFragment extends BaseSettingsFragment<Void>{
 	}
 
 	private boolean isDirty(){
+		String currentTitle=titleEdit==null ? "" : titleEdit.getText().toString();
+		return isDirty(dirty, filter, currentTitle, getSelectedAction());
+	}
+
+	static String normalizeTitle(CharSequence raw){
+		return raw==null ? "" : raw.toString().trim();
+	}
+
+	static boolean hasValidContext(EnumSet<FilterContext> context){
+		return context!=null && !context.isEmpty();
+	}
+
+	static boolean isExpiredAt(Instant endsAt, Instant now){
+		return endsAt!=null && !endsAt.isAfter(now);
+	}
+
+	static int computeExpiresInSeconds(Instant endsAt, Instant now){
+		if(endsAt==null || !endsAt.isAfter(now))
+			return 0;
+		long seconds=endsAt.getEpochSecond()-now.getEpochSecond();
+		if(seconds<=0)
+			return 1;
+		return (int) Math.min(Integer.MAX_VALUE, seconds);
+	}
+
+	static boolean isDirty(boolean dirtyFlag, Filter filter, String currentTitle, FilterAction selectedAction){
 		FilterAction initialAction=filter==null || filter.filterAction==null ? FilterAction.WARN : filter.filterAction;
-		return dirty || (filter!=null && !titleEdit.getText().toString().equals(filter.title)) || getSelectedAction()!=initialAction;
+		String title=currentTitle==null ? "" : currentTitle;
+		boolean titleChanged=filter==null
+				? !normalizeTitle(title).isEmpty()
+				: !title.equals(filter.title);
+		return dirtyFlag || titleChanged || selectedAction!=initialAction;
 	}
 
 	private FilterAction getSelectedAction(){

@@ -843,6 +843,9 @@
 	<string name="filter_duration_forever">Forever</string>
 	<!-- %s is the timestamp ("tomorrow at 12:34") -->
 	<string name="settings_filter_ends">Ends %s</string>
+	<!-- %s is the timestamp ("yesterday at 12:34") -->
+	<string name="settings_filter_ended">Ended %s</string>
+	<string name="settings_filter_context_required">Select at least one context</string>
 	<plurals name="settings_x_muted_words">
 		<item quantity="one">%d muted word or phrase</item>
 		<item quantity="other">%d muted words or phrases</item>
