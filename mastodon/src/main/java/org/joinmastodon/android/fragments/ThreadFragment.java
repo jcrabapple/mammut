@@ -151,7 +151,7 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 		if(inReplyToAccount!=null)
 			knownAccounts.put(inReplyToAccount.id, inReplyToAccount);
 		data.add(mainStatus);
-		activeStatusIndex.put(mainStatus);
+		activeStatusIndex.put(mainStatus, data.size()-1);
 		onAppendItems(Collections.singletonList(mainStatus));
 		// MAMMUT: Reading Room (docs/READING-ROOM-SPEC.md §3) — this screen is a
 		// Conversation. The title says so; the subtitle carries the factual counts
@@ -471,8 +471,9 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 						filterStatuses(result.ancestors);
 						if(footerProgress!=null)
 							footerProgress.setVisibility(View.GONE);
+						int startIndex=data.size();
 						data.addAll(result.descendants);
-						activeStatusIndex.putAll(result.descendants);
+						activeStatusIndex.putAll(result.descendants, startIndex);
 						int prevCount=displayItems.size();
 						onAppendItems(result.descendants);
 						int count=displayItems.size();
@@ -664,7 +665,7 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 			if(!unrollMode)
 				onAppendItems(Collections.singletonList(status));
 			data.add(status);
-			activeStatusIndex.put(status);
+			activeStatusIndex.put(status, data.size()-1);
 			// The chain is computed from what is in memory at bind time; a new reply
 			// may extend it, and the counts and the Unroll action must stay honest.
 			onConversationChanged();
@@ -675,6 +676,7 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 	protected void prependItems(List<Status> items, boolean notify){
 		activeStatusIndex.putAll(items);
 		super.prependItems(items, notify);
+		activeStatusIndex.rebuild(data, preloadedData);
 	}
 
 	@Override
@@ -703,7 +705,7 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 	@Override
 	protected void removeStatus(Status status){
 		super.removeStatus(status);
-		activeStatusIndex.remove(status);
+		activeStatusIndex.rebuild(data, preloadedData);
 		// §6: a member deleted between fetch and open shortens the chain rather than
 		// showing a hole; if it drops below eligibility the mode exits quietly.
 		onConversationChanged();
@@ -1003,19 +1005,11 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 	}
 
 	private Status findPreviousStatus(String id){
-		for(int i=0;i<data.size();i++){
-			if(data.get(i).id.equals(id))
-				return i>0 ? data.get(i-1) : null;
-		}
-		return null;
+		return activeStatusIndex.findPrevious(data, id);
 	}
 
 	private Status findNextStatus(String id){
-		for(int i=0;i<data.size();i++){
-			if(data.get(i).id.equals(id))
-				return i<data.size()-1 ? data.get(i+1) : null;
-		}
-		return null;
+		return activeStatusIndex.findNext(data, id);
 	}
 
 	@Override
@@ -1098,10 +1092,10 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 				if(!Objects.equals(currentID, itemID)){
 					currentID=itemID;
 					Status current=getStatusByID(currentID);
-					Status previous=findPreviousStatus(currentID);
-					Status next=findNextStatus(currentID);
 					if(current==null)
 						continue;
+					Status previous=findPreviousStatus(currentID);
+					Status next=findNextStatus(currentID);
 
 					connectUp=previous!=null && previous.id.equals(current.inReplyToId);
 					connectToRoot=mainStatus.id.equals(current.inReplyToId);
@@ -1332,41 +1326,77 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 	 */
 	static final class ActiveStatusIndex{
 		private final HashMap<String, Status> byID=new HashMap<>();
+		private final HashMap<String, Integer> indexByID=new HashMap<>();
 
 		@Nullable
 		Status get(@Nullable String id){
 			return id==null ? null : byID.get(id);
 		}
 
+		@Nullable
+		Status findPrevious(@Nullable List<Status> data, @Nullable String id){
+			if(data==null || id==null)
+				return null;
+			Integer index=indexByID.get(id);
+			if(index==null || index<=0 || index>=data.size())
+				return null;
+			return data.get(index-1);
+		}
+
+		@Nullable
+		Status findNext(@Nullable List<Status> data, @Nullable String id){
+			if(data==null || id==null)
+				return null;
+			Integer index=indexByID.get(id);
+			if(index==null || index<0 || index>=data.size()-1)
+				return null;
+			return data.get(index+1);
+		}
+
 		void put(@Nullable Status status){
-			if(status!=null && status.id!=null)
+			put(status, -1);
+		}
+
+		void put(@Nullable Status status, int index){
+			if(status!=null && status.id!=null){
 				byID.put(status.id, status);
+				if(index>=0)
+					indexByID.putIfAbsent(status.id, index);
+			}
 		}
 
 		void putAll(@Nullable List<Status> statuses){
+			putAll(statuses, -1);
+		}
+
+		void putAll(@Nullable List<Status> statuses, int startIndex){
 			if(statuses==null)
 				return;
 			for(int i=0;i<statuses.size();i++){
-				put(statuses.get(i));
+				put(statuses.get(i), startIndex>=0 ? startIndex+i : -1);
 			}
 		}
 
 		void remove(@Nullable Status status){
-			if(status!=null && status.id!=null)
-				byID.remove(status.id, status);
+			if(status!=null && status.id!=null && byID.remove(status.id, status))
+				indexByID.remove(status.id);
 		}
 
 		void clear(){
 			byID.clear();
+			indexByID.clear();
 		}
 
 		void rebuild(@Nullable List<Status> data, @Nullable List<Status> preloadedData){
 			byID.clear();
+			indexByID.clear();
 			if(data!=null){
 				for(int i=0;i<data.size();i++){
 					Status s=data.get(i);
-					if(s!=null && s.id!=null)
+					if(s!=null && s.id!=null){
 						byID.putIfAbsent(s.id, s);
+						indexByID.putIfAbsent(s.id, i);
+					}
 				}
 			}
 			if(preloadedData!=null){
