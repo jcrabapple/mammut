@@ -552,33 +552,8 @@ public class ConversationsListFragment extends BaseStatusListFragment<Conversati
 	private void rebindConversation(Conversation c){
 		if(adapter==null)
 			return;
-		int i=0;
-		for(StatusDisplayItem item:displayItems){
-			if(c.getID().equals(item.parentID)){
-				int start=i;
-				for(;i<displayItems.size();i++){
-					if(!c.getID().equals(displayItems.get(i).parentID))
-						break;
-				}
-				List<StatusDisplayItem> sub=displayItems.subList(start, i);
-				sub.clear();
-				sub.addAll(buildDisplayItems(c));
-				int oldSize=i-start, newSize=sub.size();
-				if(oldSize==newSize){
-					adapter.notifyItemRangeChanged(start, newSize);
-				}else if(oldSize<newSize){
-					adapter.notifyItemRangeChanged(start, oldSize);
-					adapter.notifyItemRangeInserted(start+oldSize, newSize-oldSize);
-				}else{
-					adapter.notifyItemRangeChanged(start, newSize);
-					adapter.notifyItemRangeRemoved(start+newSize, oldSize-newSize);
-				}
-				if(list!=null)
-					list.invalidateItemDecorations();
-				break;
-			}
-			i++;
-		}
+		if(rebindDisplayItemsForParent(c.getID(), ()->buildDisplayItems(c)) && list!=null)
+			list.invalidateItemDecorations();
 	}
 
 	@Override

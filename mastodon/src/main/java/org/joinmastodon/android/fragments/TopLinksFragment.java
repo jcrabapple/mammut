@@ -828,45 +828,20 @@ public class TopLinksFragment extends HomeSnapshotFillFragment{
 	}
 
 	private void updateStatusDisplayItemsInPlace(Status s, List<StatusDisplayItem> replacedItems){
-		int i=0;
-		while(i<displayItems.size()){
-			if(s.id.equals(displayItems.get(i).parentID)){
-				int start=i;
-				while(i<displayItems.size() && s.id.equals(displayItems.get(i).parentID)){
-					i++;
-				}
-				int oldSize=i-start;
+		rebindDisplayItemsForParent(s.id, ()->{
+			List<StatusDisplayItem> newPostItems=buildCardPostDisplayItems(s);
+			replacedItems.addAll(newPostItems);
+			return newPostItems;
+		}, true, (start, oldSize, newSize)->{
+			if(oldSize!=newSize){
 				int cardId=cardGroups.get(start);
-				List<StatusDisplayItem> newPostItems=buildCardPostDisplayItems(s);
-				replacedItems.addAll(newPostItems);
-				int newSize=newPostItems.size();
-
-				List<StatusDisplayItem> subList=displayItems.subList(start, i);
-				subList.clear();
-				subList.addAll(newPostItems);
-
-				if(oldSize!=newSize){
-					List<Integer> groupSubList=cardGroups.subList(start, i);
-					groupSubList.clear();
-					for(int k=0;k<newSize;k++)
-						groupSubList.add(cardId);
-					syncCardDecoration();
-				}
-
-				if(oldSize==newSize){
-					adapter.notifyItemRangeChanged(start, newSize);
-				}else if(oldSize<newSize){
-					adapter.notifyItemRangeChanged(start, oldSize);
-					adapter.notifyItemRangeInserted(start+oldSize, newSize-oldSize);
-				}else{
-					adapter.notifyItemRangeChanged(start, newSize);
-					adapter.notifyItemRangeRemoved(start+newSize, oldSize-newSize);
-				}
-				i=start+newSize;
-			}else{
-				i++;
+				List<Integer> groupSubList=cardGroups.subList(start, start+oldSize);
+				groupSubList.clear();
+				for(int k=0;k<newSize;k++)
+					groupSubList.add(cardId);
+				syncCardDecoration();
 			}
-		}
+		});
 	}
 
 	@Override

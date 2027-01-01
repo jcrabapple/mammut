@@ -250,31 +250,7 @@ public abstract class BaseNotificationsListFragment extends BaseStatusListFragme
 	}
 
 	private void rebindNotification(NotificationViewModel s){
-		int i=0;
-		for(StatusDisplayItem item:displayItems){
-			if(item.parentID.equals(s.getID())){
-				int start=i;
-				for(;i<displayItems.size();i++){
-					if(!displayItems.get(i).parentID.equals(s.getID()))
-						break;
-				}
-				List<StatusDisplayItem> postItems=displayItems.subList(start, i);
-				postItems.clear();
-				postItems.addAll(buildDisplayItems(s));
-				int oldSize=i-start, newSize=postItems.size();
-				if(oldSize==newSize){
-					adapter.notifyItemRangeChanged(start, newSize);
-				}else if(oldSize<newSize){
-					adapter.notifyItemRangeChanged(start, oldSize);
-					adapter.notifyItemRangeInserted(start+oldSize, newSize-oldSize);
-				}else{
-					adapter.notifyItemRangeChanged(start, newSize);
-					adapter.notifyItemRangeRemoved(start+newSize, oldSize-newSize);
-				}
-				break;
-			}
-			i++;
-		}
+		rebindDisplayItemsForParent(s.getID(), ()->buildDisplayItems(s));
 	}
 
 	/**

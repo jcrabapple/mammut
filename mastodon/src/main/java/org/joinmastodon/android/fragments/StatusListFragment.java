@@ -310,34 +310,7 @@ public abstract class StatusListFragment extends BaseStatusListFragment<Status>{
 			return;
 
 		for(Status s:statusesForDisplayItems){
-			int i=0;
-			for(StatusDisplayItem item:displayItems){
-				if(item.parentID.equals(s.id)){
-					int start=i;
-					for(;i<displayItems.size();i++){
-						if(!displayItems.get(i).parentID.equals(s.id))
-							break;
-					}
-					List<StatusDisplayItem> postItems=displayItems.subList(start, i);
-					onDisplayItemsRemoved(postItems);
-					postItems.clear();
-					List<StatusDisplayItem> rebuiltItems=buildDisplayItems(s);
-					postItems.addAll(rebuiltItems);
-					onDisplayItemsAdded(rebuiltItems);
-					int oldSize=i-start, newSize=postItems.size();
-					if(oldSize==newSize){
-						adapter.notifyItemRangeChanged(start, newSize);
-					}else if(oldSize<newSize){
-						adapter.notifyItemRangeChanged(start, oldSize);
-						adapter.notifyItemRangeInserted(start+oldSize, newSize-oldSize);
-					}else{
-						adapter.notifyItemRangeChanged(start, newSize);
-						adapter.notifyItemRangeRemoved(start+newSize, oldSize-newSize);
-					}
-					break;
-				}
-				i++;
-			}
+			rebindDisplayItemsForParent(s.id, ()->buildDisplayItems(s));
 		}
 	}
 
