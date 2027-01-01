@@ -150,12 +150,14 @@ public class FilterWordsFragment extends BaseSettingsFragment<FilterKeyword>{
 		Button saveBtn=alert.getButton(AlertDialog.BUTTON_POSITIVE);
 		saveBtn.setEnabled(false);
 		saveBtn.setOnClickListener(v->{
-			String input=edit.getText().toString();
-			for(ListItem<FilterKeyword> item:data){
-				if(item.parentObject.keyword.equalsIgnoreCase(input)){
-					editWrap.setErrorState(getString(R.string.filter_word_already_in_list));
-					return;
-				}
+			String input=normalizeKeyword(edit.getText());
+			if(input.isEmpty()){
+				saveBtn.setEnabled(false);
+				return;
+			}
+			if(isDuplicateKeyword(data, word, input)){
+				editWrap.setErrorState(getString(R.string.filter_word_already_in_list));
+				return;
 			}
 			if(word==null){
 				FilterKeyword w=new FilterKeyword();
@@ -167,18 +169,38 @@ public class FilterWordsFragment extends BaseSettingsFragment<FilterKeyword>{
 				data.add(item);
 				itemsAdapter.notifyItemInserted(data.size()-1);
 			}else{
-				word.keyword=input;
-				word.wholeWord=true;
-				for(ListItem<FilterKeyword> item:data){
-					if(item.parentObject==word){
-						rebindItem(item);
-						break;
-					}
-				}
+				ListItem<FilterKeyword> updatedItem=applyEditedKeyword(data, word, input);
+				if(updatedItem!=null)
+					rebindItem(updatedItem);
 			}
 			alert.dismiss();
 		});
-		edit.addTextChangedListener(new SimpleTextWatcher(e->saveBtn.setEnabled(e.length()>0)));
+		edit.addTextChangedListener(new SimpleTextWatcher(e->saveBtn.setEnabled(!normalizeKeyword(e).isEmpty())));
+	}
+
+	static String normalizeKeyword(CharSequence raw){
+		return raw==null ? "" : raw.toString().trim();
+	}
+
+	static boolean isDuplicateKeyword(List<ListItem<FilterKeyword>> items, FilterKeyword editingWord, String normalizedInput){
+		for(ListItem<FilterKeyword> item:items){
+			FilterKeyword existing=item.parentObject;
+			if(existing!=null && existing!=editingWord && existing.keyword!=null && existing.keyword.equalsIgnoreCase(normalizedInput)){
+				return true;
+			}
+		}
+		return false;
+	}
+
+	static ListItem<FilterKeyword> applyEditedKeyword(List<ListItem<FilterKeyword>> items, FilterKeyword word, String normalizedInput){
+		word.keyword=normalizedInput;
+		for(ListItem<FilterKeyword> item:items){
+			if(item.parentObject==word){
+				item.title=normalizedInput;
+				return item;
+			}
+		}
+		return null;
 	}
 
 	private void confirmDeleteWords(List<FilterKeyword> words, Runnable onConfirmed){
