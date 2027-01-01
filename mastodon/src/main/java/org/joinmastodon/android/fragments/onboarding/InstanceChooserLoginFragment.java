@@ -67,16 +67,27 @@ public class InstanceChooserLoginFragment extends InstanceCatalogFragment{
 		ArrayList<CatalogInstance> prevData=new ArrayList<>(filteredData);
 		filteredData.clear();
 		if(!TextUtils.isEmpty(currentSearchQuery)){
+			String validDomain=validateAndNormalizeDomain(currentSearchQuery);
+			String matchQuery=validDomain!=null ? validDomain : currentSearchQuery;
 			boolean foundExactMatch=false;
 			for(CatalogInstance inst:data){
-				if(inst.normalizedDomain.contains(currentSearchQuery)){
+				if(inst.normalizedDomain.contains(matchQuery)){
 					filteredData.add(inst);
-					if(inst.normalizedDomain.equals(currentSearchQuery))
+					if(inst.normalizedDomain.equals(matchQuery))
 						foundExactMatch=true;
 				}
 			}
-			if(!foundExactMatch && currentSearchQuery.indexOf('.')!=-1)
+			if(!foundExactMatch && validDomain!=null){
+				fakeInstance.domain=fakeInstance.normalizedDomain=validDomain;
+				if(TextUtils.isEmpty(fakeInstance.description))
+					fakeInstance.description=getString(R.string.loading_instance);
 				filteredData.add(0, fakeInstance);
+			}
+		}
+		if(chosenInstance==fakeInstance && !filteredData.contains(fakeInstance)){
+			chosenInstance=null;
+			if(nextButton!=null)
+				nextButton.setEnabled(false);
 		}
 		if(filteredData.isEmpty()){
 			for(CatalogInstance inst:data){
@@ -156,20 +167,25 @@ public class InstanceChooserLoginFragment extends InstanceCatalogFragment{
 				searchEdit.postDelayed(searchDebouncer, 300);
 
 				if(s.length()>0){
-					fakeInstance.domain=fakeInstance.normalizedDomain=s.toString();
-					fakeInstance.description=getString(R.string.loading_instance);
-					if(filteredData.size()>0 && filteredData.get(0)==fakeInstance){
-						if(list.findViewHolderForAdapterPosition(1) instanceof InstanceViewHolder ivh){
-							ivh.rebind();
-						}
-					}
-					if(filteredData.isEmpty()){
-						filteredData.add(fakeInstance);
-						adapter.notifyItemInserted(0);
-					}
 					clearBtn.setVisibility(View.VISIBLE);
+					String validDomain=validateAndNormalizeDomain(s.toString().trim());
+					if(validDomain!=null){
+						fakeInstance.domain=fakeInstance.normalizedDomain=validDomain;
+						fakeInstance.description=getString(R.string.loading_instance);
+						if(!filteredData.isEmpty() && filteredData.get(0)==fakeInstance){
+							if(list.findViewHolderForAdapterPosition(1) instanceof InstanceViewHolder ivh){
+								ivh.rebind();
+							}
+						}else if(filteredData.isEmpty()){
+							filteredData.add(fakeInstance);
+							adapter.notifyItemInserted(0);
+						}
+					}else{
+						removeFakeInstanceIfPresent();
+					}
 				}else{
 					clearBtn.setVisibility(View.GONE);
+					removeFakeInstanceIfPresent();
 				}
 			}
 
@@ -198,6 +214,18 @@ public class InstanceChooserLoginFragment extends InstanceCatalogFragment{
 			}
 		});
 		((UsableRecyclerView)list).setDrawSelectorOnTop(true);
+	}
+
+	private void removeFakeInstanceIfPresent(){
+		if(!filteredData.isEmpty() && filteredData.get(0)==fakeInstance){
+			filteredData.remove(0);
+			adapter.notifyItemRemoved(0);
+		}
+		if(chosenInstance==fakeInstance){
+			chosenInstance=null;
+			if(nextButton!=null)
+				nextButton.setEnabled(false);
+		}
 	}
 
 	@Override
