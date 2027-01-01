@@ -17,6 +17,7 @@ import org.joinmastodon.android.model.Instance;
 import org.joinmastodon.android.ui.SimpleViewHolder;
 import org.joinmastodon.android.ui.tabs.TabLayout;
 import org.joinmastodon.android.ui.tabs.TabLayoutMediator;
+import org.joinmastodon.android.ui.utils.SystemUiCompat;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.NestedRecyclerScrollView;
 
@@ -125,9 +126,10 @@ public class SettingsServerFragment extends AppKitFragment{
 	@Override
 	public void onApplyWindowInsets(WindowInsets insets){
 		if(contentView!=null){
-			if(Build.VERSION.SDK_INT>=29 && insets.getTappableElementInsets().bottom==0){
-				int insetBottom=insets.getSystemWindowInsetBottom();
-				childInsets=insets.inset(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), 0);
+			if(SystemUiCompat.isGestureNavigation(insets)){
+				SystemUiCompat.EdgeInsets sysInsets=SystemUiCompat.getSystemBarInsets(insets);
+				int insetBottom=sysInsets.bottom;
+				childInsets=insets.inset(sysInsets.left, sysInsets.top, sysInsets.right, 0);
 				applyChildWindowInsets();
 				insets=insets.inset(0, 0, 0, insetBottom);
 			}

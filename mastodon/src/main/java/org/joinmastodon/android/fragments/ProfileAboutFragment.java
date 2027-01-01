@@ -21,6 +21,7 @@ import org.joinmastodon.android.model.AccountField;
 import org.joinmastodon.android.ui.BetterItemAnimator;
 import org.joinmastodon.android.ui.text.CustomEmojiSpan;
 import org.joinmastodon.android.ui.utils.SimpleTextWatcher;
+import org.joinmastodon.android.ui.utils.SystemUiCompat;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.LinkedTextView;
 
@@ -96,8 +97,8 @@ public class ProfileAboutFragment extends Fragment implements WindowInsetsAwareF
 
 	@Override
 	public void onApplyWindowInsets(WindowInsets insets){
-		if(Build.VERSION.SDK_INT>=29 && insets.getTappableElementInsets().bottom==0){
-			list.setPadding(0, V.dp(16), 0, V.dp(12)+insets.getSystemWindowInsetBottom());
+		if(SystemUiCompat.isGestureNavigation(insets)){
+			list.setPadding(0, V.dp(16), 0, V.dp(12)+SystemUiCompat.getSystemBarInsetBottom(insets));
 		}
 	}
 

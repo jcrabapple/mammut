@@ -182,8 +182,9 @@ public class ProfileQrCodeFragment extends AppKitFragment{
 		content=View.inflate(themeWrapper, R.layout.fragment_profile_qr, container);
 		View decor=getDialog().getWindow().getDecorView();
 		decor.setOnApplyWindowInsetsListener((v, insets)->{
-			content.setPadding(insets.getStableInsetLeft(), insets.getStableInsetTop(), insets.getStableInsetRight(), insets.getStableInsetBottom());
-			return insets.consumeStableInsets();
+			SystemUiCompat.EdgeInsets stableInsets=SystemUiCompat.getStableSystemBarInsets(insets);
+			content.setPadding(stableInsets.left, stableInsets.top, stableInsets.right, stableInsets.bottom);
+			return SystemUiCompat.consumeStableSystemBarInsets(insets);
 		});
 		SystemUiCompat.configureDarkEdgeToEdgeDialog(getDialog().getWindow());
 		content.setBackground(scrim);

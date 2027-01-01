@@ -138,11 +138,11 @@ public abstract class BaseSettingsFragment<T> extends MastodonRecyclerFragment<L
 
 	@Override
 	public void onApplyWindowInsets(WindowInsets insets){
-		int bottomInset=0;
+		int bottomInset;
 		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.R){
 			bottomInset=insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()).bottom;
-		}else if(Build.VERSION.SDK_INT>=29 && insets.getTappableElementInsets().bottom==0){
-			bottomInset=insets.getSystemWindowInsetBottom();
+		}else{
+			bottomInset=SystemUiCompat.getGestureNavigationBottomInset(insets);
 		}
 		if(bottomInset>0){
 			list.setPadding(0, 0, 0, bottomInset);

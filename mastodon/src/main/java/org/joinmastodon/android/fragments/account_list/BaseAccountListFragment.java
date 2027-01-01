@@ -14,6 +14,7 @@ import org.joinmastodon.android.fragments.MastodonRecyclerFragment;
 import org.joinmastodon.android.model.Relationship;
 import org.joinmastodon.android.model.viewmodel.AccountViewModel;
 import org.joinmastodon.android.ui.DividerItemDecoration;
+import org.joinmastodon.android.ui.utils.SystemUiCompat;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.viewholders.AccountViewHolder;
 import org.joinmastodon.android.utils.ProvidesAssistContent;
@@ -131,11 +132,12 @@ public abstract class BaseAccountListFragment extends MastodonRecyclerFragment<A
 
 	@Override
 	public void onApplyWindowInsets(WindowInsets insets){
-		if(Build.VERSION.SDK_INT>=29 && insets.getTappableElementInsets().bottom==0){
-			list.setPadding(0, V.dp(16), 0, V.dp(16)+insets.getSystemWindowInsetBottom());
-			emptyView.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
-			progress.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
-			insets=insets.inset(0, 0, 0, insets.getSystemWindowInsetBottom());
+		if(SystemUiCompat.isGestureNavigation(insets)){
+			int bottomInset=SystemUiCompat.getSystemBarInsetBottom(insets);
+			list.setPadding(0, V.dp(16), 0, V.dp(16)+bottomInset);
+			emptyView.setPadding(0, 0, 0, bottomInset);
+			progress.setPadding(0, 0, 0, bottomInset);
+			insets=insets.inset(0, 0, 0, bottomInset);
 		}else{
 			list.setPadding(0, V.dp(16), 0, V.dp(16));
 		}

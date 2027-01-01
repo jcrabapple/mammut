@@ -16,7 +16,6 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
-import android.graphics.Insets;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
@@ -240,12 +239,13 @@ public class PhotoViewer implements ZoomPanView.Listener{
 			return false;
 		});
 		windowView.setDispatchApplyWindowInsetsListener((v, insets)->{
-			int bottomInset=insets.getSystemWindowInsetBottom();
+			SystemUiCompat.EdgeInsets sysInsets=SystemUiCompat.getSystemBarInsets(insets);
+			int bottomInset=sysInsets.bottom;
 			bottomBar.setPadding(bottomBar.getPaddingLeft(), bottomBar.getPaddingTop(), bottomBar.getPaddingRight(), bottomInset>0 ? Math.max(bottomInset+V.dp(8), V.dp(40)) : V.dp(12));
-			insets=insets.replaceSystemWindowInsets(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(), insets.getSystemWindowInsetRight(), 0);
+			insets=SystemUiCompat.replaceSystemBarInsets(insets, sysInsets.left, sysInsets.top, sysInsets.right, 0);
 			if(Build.VERSION.SDK_INT>=29){
 				DisplayCutout cutout=insets.getDisplayCutout();
-				Insets tappable=insets.getTappableElementInsets();
+				SystemUiCompat.EdgeInsets tappable=SystemUiCompat.getTappableElementInsets(insets);
 				if(cutout!=null){
 					// Make controls extend beneath the cutout, and replace insets to avoid cutout insets being filled with "navigation bar color"
 					int leftInset=Math.max(0, cutout.getSafeInsetLeft()-tappable.left);
@@ -256,10 +256,10 @@ public class PhotoViewer implements ZoomPanView.Listener{
 					toolbarWrap.setPadding(0, 0, 0, 0);
 					bottomBar.setPadding(0, bottomBar.getPaddingTop(), 0, bottomBar.getPaddingBottom());
 				}
-				insets=insets.replaceSystemWindowInsets(tappable.left, tappable.top, tappable.right, bottomBar.getVisibility()==View.VISIBLE ? 0 : tappable.bottom);
+				insets=SystemUiCompat.replaceSystemBarInsets(insets, tappable.left, tappable.top, tappable.right, bottomBar.getVisibility()==View.VISIBLE ? 0 : tappable.bottom);
 			}
 			uiOverlay.dispatchApplyWindowInsets(insets);
-			return insets.consumeSystemWindowInsets();
+			return SystemUiCompat.consumeSystemBarInsets(insets);
 		});
 		windowView.setBackground(background);
 		background.setAlpha(0);

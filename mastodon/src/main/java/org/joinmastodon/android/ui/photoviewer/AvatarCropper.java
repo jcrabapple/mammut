@@ -87,7 +87,7 @@ public class AvatarCropper implements ZoomPanView.Listener{
 		windowView.setDispatchApplyWindowInsetsListener((v, insets)->{
 			int bottomInset=0;
 			if(Build.VERSION.SDK_INT>=27){
-				int inset=insets.getSystemWindowInsetBottom();
+				int inset=SystemUiCompat.getSystemBarInsetBottom(insets);
 				bottomInset=inset>0 ? Math.max(inset, V.dp(24)) : 0;
 			}
 			((FrameLayout.LayoutParams)confirmButton.getLayoutParams()).bottomMargin=bottomInset+V.dp(16+80);

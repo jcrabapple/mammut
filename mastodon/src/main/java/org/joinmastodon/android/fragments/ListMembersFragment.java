@@ -33,6 +33,7 @@ import org.joinmastodon.android.model.FollowList;
 import org.joinmastodon.android.model.viewmodel.AccountViewModel;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.utils.ActionModeHelper;
+import org.joinmastodon.android.ui.utils.SystemUiCompat;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.viewholders.AccountViewHolder;
 import org.joinmastodon.android.utils.BundleIntentCompat;
@@ -172,11 +173,12 @@ public class ListMembersFragment extends PaginatedAccountListFragment implements
 		if(searchFragment!=null)
 			searchFragment.onApplyWindowInsets(insets);
 		UiUtils.applyBottomInsetToFAB(fab, insets);
-		if(Build.VERSION.SDK_INT>=29 && insets.getTappableElementInsets().bottom==0){
-			list.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
-			emptyView.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
-			progress.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
-			insets=insets.inset(0, 0, 0, insets.getSystemWindowInsetBottom());
+		if(SystemUiCompat.isGestureNavigation(insets)){
+			int bottomInset=SystemUiCompat.getSystemBarInsetBottom(insets);
+			list.setPadding(0, 0, 0, bottomInset);
+			emptyView.setPadding(0, 0, 0, bottomInset);
+			progress.setPadding(0, 0, 0, bottomInset);
+			insets=insets.inset(0, 0, 0, bottomInset);
 		}else{
 			list.setPadding(0, 0, 0, 0);
 		}

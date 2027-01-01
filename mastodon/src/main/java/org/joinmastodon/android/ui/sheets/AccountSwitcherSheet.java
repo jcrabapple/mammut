@@ -30,6 +30,7 @@ import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.M3LoadingDialog;
 import org.joinmastodon.android.ui.OutlineProviders;
 import org.joinmastodon.android.ui.text.MammutTypeface;
+import org.joinmastodon.android.ui.utils.SystemUiCompat;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.views.CheckableRelativeLayout;
 
@@ -216,14 +217,9 @@ public class AccountSwitcherSheet extends BottomSheet{
 
 	@Override
 	protected void onWindowInsetsUpdated(WindowInsets insets){
-		if(Build.VERSION.SDK_INT>=29){
-			int tappableBottom=insets.getTappableElementInsets().bottom;
-			int insetBottom=insets.getSystemWindowInsetBottom();
-			if(tappableBottom==0 && insetBottom>0){
-				list.setPadding(0, 0, 0, V.dp(48)-insetBottom);
-			}else{
-				list.setPadding(0, 0, 0, V.dp(24));
-			}
+		int insetBottom=SystemUiCompat.getGestureNavigationBottomInset(insets);
+		if(insetBottom>0){
+			list.setPadding(0, 0, 0, V.dp(48)-insetBottom);
 		}else{
 			list.setPadding(0, 0, 0, V.dp(24));
 		}

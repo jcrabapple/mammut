@@ -28,6 +28,7 @@ import org.joinmastodon.android.model.Instance;
 import org.joinmastodon.android.model.viewmodel.AccountViewModel;
 import org.joinmastodon.android.model.viewmodel.ListItem;
 import org.joinmastodon.android.ui.OutlineProviders;
+import org.joinmastodon.android.ui.utils.SystemUiCompat;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.ui.viewholders.AccountViewHolder;
 import org.joinmastodon.android.ui.viewholders.SimpleListItemViewHolder;
@@ -238,10 +239,11 @@ public class SettingsServerAboutFragment extends LoaderFragment{
 
 	@Override
 	public void onApplyWindowInsets(WindowInsets insets){
-		if(Build.VERSION.SDK_INT>=29 && insets.getTappableElementInsets().bottom==0){
-			scroller.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
-			progress.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
-			insets=insets.inset(0, 0, 0, insets.getSystemWindowInsetBottom());
+		if(SystemUiCompat.isGestureNavigation(insets)){
+			int bottomInset=SystemUiCompat.getSystemBarInsetBottom(insets);
+			scroller.setPadding(0, 0, 0, bottomInset);
+			progress.setPadding(0, 0, 0, bottomInset);
+			insets=insets.inset(0, 0, 0, bottomInset);
 		}else{
 			scroller.setPadding(0, 0, 0, 0);
 		}
