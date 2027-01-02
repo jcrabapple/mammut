@@ -393,6 +393,112 @@ public class CatchUpFillTest{
 		assertFalse(serverProgress.determinate);
 	}
 
+	// Session window preservation across configuration changes
+
+	@Test
+	public void freshOpenResolvesWindowFromLastAtAndCommitsMarkerOnCompletion(){
+		long now=1_000_000_000L;
+		long lastAt=now-2*60*60*1000L;
+		CatchUpFill.SessionWindow window=CatchUpFill.resolveSessionWindow(now, lastAt, DAY, 0, 0, false, false);
+		assertEquals(lastAt, window.windowStart);
+		assertEquals(now, window.fillStartedAt);
+		assertTrue(window.hasPreviousCatchUp);
+		assertFalse(window.markerCommitted);
+
+		State s=CatchUpFill.initialState();
+		CatchUpFill.onFillPage(s, rawIDs(104, 103), items(window.windowStart, 104, 103), window.windowStart, 3, MAX_POSTS, CEILING);
+		assertEquals(End.SERVER_END, s.end);
+		assertTrue(CatchUpFill.shouldCommitMarker(s, window.markerCommitted, window.fillStartedAt));
+
+		// First-ever open (no previous marker) falls back to the 24h floor.
+		CatchUpFill.SessionWindow firstEver=CatchUpFill.resolveSessionWindow(now, 0, DAY, 0, 0, false, false);
+		assertEquals(now-DAY, firstEver.windowStart);
+		assertEquals(now, firstEver.fillStartedAt);
+		assertFalse(firstEver.hasPreviousCatchUp);
+		assertFalse(firstEver.markerCommitted);
+	}
+
+	@Test
+	public void recreatedSessionAfterMarkerSavePreservesWindowAndSkipsDuplicateCommit(){
+		long openTime=1_000_000_000L;
+		long previousLastAt=openTime-3*60*60*1000L;
+		CatchUpFill.SessionWindow initial=CatchUpFill.resolveSessionWindow(openTime, previousLastAt, DAY, 0, 0, false, false);
+
+		// Initial fill completed and committed lp.catchUpLastAt = openTime.
+		long persistedLastAt=initial.fillStartedAt;
+		boolean markerCommitted=true;
+
+		// Configuration change 5 seconds later: lp.catchUpLastAt is now openTime,
+		// but the restored session window must keep previousLastAt as windowStart.
+		long recreateTime=openTime+5_000L;
+		CatchUpFill.SessionWindow restored=CatchUpFill.resolveSessionWindow(
+				recreateTime, persistedLastAt, DAY,
+				initial.windowStart, initial.fillStartedAt, initial.hasPreviousCatchUp, markerCommitted);
+		assertEquals(previousLastAt, restored.windowStart);
+		assertEquals(openTime, restored.fillStartedAt);
+		assertTrue(restored.hasPreviousCatchUp);
+		assertTrue(restored.markerCommitted);
+
+		State recreatedFill=CatchUpFill.initialState();
+		CatchUpFill.onFillPage(recreatedFill, rawIDs(104, 103), items(restored.windowStart, 104, 103), restored.windowStart, 3, MAX_POSTS, CEILING);
+		assertEquals(End.SERVER_END, recreatedFill.end);
+		assertFalse("recreated session must not re-commit catchUpLastAt",
+				CatchUpFill.shouldCommitMarker(recreatedFill, restored.markerCommitted, restored.fillStartedAt));
+	}
+
+	@Test
+	public void midFillRecreationPreservesWindowAndCommitsOriginalFillStartedAt(){
+		long openTime=1_000_000_000L;
+		long previousLastAt=openTime-4*60*60*1000L;
+		CatchUpFill.SessionWindow initial=CatchUpFill.resolveSessionWindow(openTime, previousLastAt, DAY, 0, 0, false, false);
+
+		// Configuration change happens before onFillCompleted runs: markerCommitted is still false.
+		long recreateTime=openTime+2_000L;
+		CatchUpFill.SessionWindow restored=CatchUpFill.resolveSessionWindow(
+				recreateTime, previousLastAt, DAY,
+				initial.windowStart, initial.fillStartedAt, initial.hasPreviousCatchUp, false);
+		assertEquals(previousLastAt, restored.windowStart);
+		assertEquals(openTime, restored.fillStartedAt);
+		assertTrue(restored.hasPreviousCatchUp);
+		assertFalse(restored.markerCommitted);
+
+		// Recreated fill completes and commits the original openTime marker once.
+		State recreatedFill=CatchUpFill.initialState();
+		List<PageItem> boundaryPage=List.of(
+				new PageItem("103", restored.windowStart+103),
+				new PageItem("102", restored.windowStart-500));
+		CatchUpFill.onFillPage(recreatedFill, rawIDs(103, 102), boundaryPage, restored.windowStart, 2, MAX_POSTS, CEILING);
+		assertEquals(End.WINDOW_END, recreatedFill.end);
+		assertTrue(CatchUpFill.shouldCommitMarker(recreatedFill, restored.markerCommitted, restored.fillStartedAt));
+		assertEquals(openTime, restored.fillStartedAt);
+	}
+
+	@Test
+	public void capTruncatedFillDoesNotCommitMarkerAcrossRecreations(){
+		long openTime=1_000_000_000L;
+		long previousLastAt=openTime-6*60*60*1000L;
+		CatchUpFill.SessionWindow initial=CatchUpFill.resolveSessionWindow(openTime, previousLastAt, DAY, 0, 0, false, false);
+
+		State firstFill=CatchUpFill.initialState();
+		CatchUpFill.onFillPage(firstFill, rawIDs(160, 159, 158, 157), items(initial.windowStart, 160, 159, 158, 157), initial.windowStart, 4, 4, CEILING);
+		assertEquals(End.CAP, firstFill.end);
+		assertFalse(CatchUpFill.shouldCommitMarker(firstFill, initial.markerCommitted, initial.fillStartedAt));
+
+		// Recreate after a cap-truncated fill: window is preserved, marker still must not advance.
+		long recreateTime=openTime+3_000L;
+		CatchUpFill.SessionWindow restored=CatchUpFill.resolveSessionWindow(
+				recreateTime, previousLastAt, DAY,
+				initial.windowStart, initial.fillStartedAt, initial.hasPreviousCatchUp, false);
+		assertEquals(previousLastAt, restored.windowStart);
+		assertEquals(openTime, restored.fillStartedAt);
+		assertFalse(restored.markerCommitted);
+
+		State recreatedFill=CatchUpFill.initialState();
+		CatchUpFill.onFillPage(recreatedFill, rawIDs(160, 159, 158, 157), items(restored.windowStart, 160, 159, 158, 157), restored.windowStart, 4, 4, CEILING);
+		assertEquals(End.CAP, recreatedFill.end);
+		assertFalse(CatchUpFill.shouldCommitMarker(recreatedFill, restored.markerCommitted, restored.fillStartedAt));
+	}
+
 	private static Status newStatus(String id, long createdAtMillis, boolean boost, boolean reply){
 		Status s=new Status();
 		s.id=id;

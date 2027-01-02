@@ -123,6 +123,20 @@ final class CatchUpFill{
 			s.oldestKeptID=items.get(items.size()-1).id;
 	}
 
+	static final class SessionWindow{
+		final long windowStart;
+		final long fillStartedAt;
+		final boolean hasPreviousCatchUp;
+		final boolean markerCommitted;
+
+		SessionWindow(long windowStart, long fillStartedAt, boolean hasPreviousCatchUp, boolean markerCommitted){
+			this.windowStart=windowStart;
+			this.fillStartedAt=fillStartedAt;
+			this.hasPreviousCatchUp=hasPreviousCatchUp;
+			this.markerCommitted=markerCommitted;
+		}
+	}
+
 	/**
 	 * R4 F5: only a fill that ran to a non-cap stop advanced the whole window the
 	 * reader asked about. A CAP-truncated fill leaves the marker where it was, so
@@ -130,6 +144,36 @@ final class CatchUpFill{
 	 */
 	static boolean shouldAdvanceMarker(State s){
 		return s.end!=End.NONE && !s.capTruncated;
+	}
+
+	/**
+	 * Returns true when a completed fill should persist {@code fillStartedAt} as
+	 * the new {@code catchUpLastAt} marker: the fill finished without cap truncation,
+	 * {@code fillStartedAt} is valid, and the marker has not yet been committed in
+	 * this session.
+	 */
+	static boolean shouldCommitMarker(State s, boolean markerCommitted, long fillStartedAt){
+		return !markerCommitted && fillStartedAt>0 && shouldAdvanceMarker(s);
+	}
+
+	/**
+	 * Resolves the active Catch Up window for a fill. When an existing session
+	 * window is already initialized (for example restored across a configuration
+	 * change or view recreation), it is preserved instead of recomputed from
+	 * {@code lastAt}; otherwise a fresh window is computed from {@code now} and
+	 * {@code lastAt}.
+	 */
+	static SessionWindow resolveSessionWindow(long now, long lastAt, long windowMs,
+			long existingWindowStart, long existingFillStartedAt, boolean existingHasPreviousCatchUp,
+			boolean existingMarkerCommitted){
+		if(existingWindowStart>0 && existingFillStartedAt>0){
+			return new SessionWindow(existingWindowStart, existingFillStartedAt, existingHasPreviousCatchUp, existingMarkerCommitted);
+		}
+		return new SessionWindow(
+				windowStart(now, lastAt, windowMs),
+				now,
+				hasPreviousCatchUp(now, lastAt, windowMs),
+				false);
 	}
 
 	/** R4 F9: a marker from the future (clock skew, restored backup) is rejected; the window falls back to the 24h floor. */
