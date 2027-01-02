@@ -10,6 +10,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -115,14 +116,16 @@ public abstract class AccountRestrictionConfirmationSheet extends BottomSheet{
 		}
 
 		org.joinmastodon.android.ui.views.AutoOrientationLinearLayout layout=new org.joinmastodon.android.ui.views.AutoOrientationLinearLayout(getContext());
-		// allow complete row to trigger child click listener
-		if(view.hasOnClickListeners())
+		// allow complete row to trigger child click listener or toggle switches
+		if(view.hasOnClickListeners() || view instanceof CompoundButton)
 			layout.setOnClickListener(v -> view.performClick());
 		LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT);
 		lp.gravity=Gravity.CENTER;
 		lp.weight=1f;
 		layout.addView(tv, lp);
-		layout.addView(view, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+		LinearLayout.LayoutParams viewLp=new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+		viewLp.gravity=Gravity.CENTER_VERTICAL;
+		layout.addView(view, viewLp);
 		contentWrap.addView(layout, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 		MammutTypeface.applyRecursively(layout); // M2-b: covers tv and the trailing widget (e.g. the duration Button from addDurationRow)
 	}
