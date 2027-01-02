@@ -1,6 +1,5 @@
 package org.joinmastodon.android.fragments;
 
-import android.content.res.TypedArray;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Parcelable;
@@ -13,9 +12,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewStub;
 import android.view.WindowInsets;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
-import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import org.joinmastodon.android.E;
@@ -45,22 +42,13 @@ import me.grishka.appkit.Nav;
 import me.grishka.appkit.api.Callback;
 import me.grishka.appkit.api.ErrorResponse;
 import me.grishka.appkit.api.SimpleCallback;
-import me.grishka.appkit.utils.CubicBezierInterpolator;
-import me.grishka.appkit.utils.V;
-import me.grishka.appkit.views.FragmentRootLinearLayout;
 
 public class CreateListAddMembersFragment extends BaseAccountListFragment implements AddNewListMembersFragment.Listener{
 	private FollowList followList;
 	private Button nextButton;
 	private View buttonBar;
-	private FragmentRootLinearLayout rootView;
-	private FrameLayout searchFragmentContainer;
-	private FrameLayout fragmentContentWrap;
-	private AddNewListMembersFragment searchFragment;
-	private WindowInsets lastInsets;
-	private boolean dismissingSearchFragment;
+	private final ListMemberSearchOverlayController searchOverlay=new ListMemberSearchOverlayController(this, this::addBackCallback, this::removeBackCallback);
 	private HashSet<String> accountIDsInList=new HashSet<>();
-	private Runnable searchFragmentDismisser=this::dismissSearchFragment;
 
 	@Override
 	public void onCreate(Bundle savedInstanceState){
@@ -95,12 +83,7 @@ public class CreateListAddMembersFragment extends BaseAccountListFragment implem
 
 	@Override
 	public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState){
-		View view=super.onCreateView(inflater, container, savedInstanceState);
-		FrameLayout wrapper=new FrameLayout(getActivity());
-		wrapper.addView(view);
-		rootView=(FragmentRootLinearLayout) view;
-		fragmentContentWrap=wrapper;
-		return wrapper;
+		return searchOverlay.wrapRootView(super.onCreateView(inflater, container, savedInstanceState));
 	}
 
 	@Override
@@ -115,11 +98,9 @@ public class CreateListAddMembersFragment extends BaseAccountListFragment implem
 
 	@Override
 	public void onApplyWindowInsets(WindowInsets insets){
-		lastInsets=insets;
-		if(searchFragment!=null)
-			searchFragment.onApplyWindowInsets(insets);
+		searchOverlay.onApplyWindowInsets(insets);
 		insets=UiUtils.applyBottomInsetToFixedView(buttonBar, insets);
-		rootView.dispatchApplyWindowInsets(insets);
+		searchOverlay.getRootView().dispatchApplyWindowInsets(insets);
 	}
 
 	@Override
@@ -136,29 +117,7 @@ public class CreateListAddMembersFragment extends BaseAccountListFragment implem
 
 	@Override
 	public boolean onOptionsItemSelected(MenuItem item){
-		if(searchFragmentContainer!=null)
-			return true;
-
-		searchFragmentContainer=new FrameLayout(getActivity());
-		searchFragmentContainer.setId(R.id.search_fragment);
-		fragmentContentWrap.addView(searchFragmentContainer);
-
-		Bundle args=new Bundle();
-		args.putString("account", accountID);
-		args.putParcelable("list", Parcels.wrap(followList));
-		args.putBoolean("_can_go_back", true);
-		searchFragment=new AddNewListMembersFragment(this);
-		searchFragment.setArguments(args);
-		getChildFragmentManager().beginTransaction().add(R.id.search_fragment, searchFragment).commit();
-		getChildFragmentManager().executePendingTransactions();
-		if(lastInsets!=null)
-			searchFragment.onApplyWindowInsets(lastInsets);
-		searchFragmentContainer.setTranslationX(V.dp(100));
-		searchFragmentContainer.setAlpha(0f);
-		searchFragmentContainer.animate().translationX(0).alpha(1).setDuration(300).withLayer().setInterpolator(CubicBezierInterpolator.DEFAULT).withEndAction(()->{
-			rootView.setVisibility(View.GONE);
-		}).start();
-		addBackCallback(searchFragmentDismisser);
+		searchOverlay.open(accountID, followList, this);
 		return true;
 	}
 
@@ -175,29 +134,12 @@ public class CreateListAddMembersFragment extends BaseAccountListFragment implem
 
 	@Override
 	protected void setStatusBarColor(int color){
-		rootView.setStatusBarColor(color);
+		searchOverlay.setStatusBarColor(color);
 	}
 
 	@Override
 	protected void setNavigationBarColor(int color){
-		rootView.setNavigationBarColor(color);
-	}
-
-	private void dismissSearchFragment(){
-		if(searchFragment==null || dismissingSearchFragment)
-			return;
-		removeBackCallback(searchFragmentDismisser);
-		dismissingSearchFragment=true;
-		rootView.setVisibility(View.VISIBLE);
-		searchFragmentContainer.animate().translationX(V.dp(100)).alpha(0).setDuration(200).withLayer().setInterpolator(CubicBezierInterpolator.DEFAULT).withEndAction(()->{
-			getChildFragmentManager().beginTransaction().remove(searchFragment).commit();
-			getChildFragmentManager().executePendingTransactions();
-			fragmentContentWrap.removeView(searchFragmentContainer);
-			searchFragmentContainer=null;
-			searchFragment=null;
-			dismissingSearchFragment=false;
-		}).start();
-		getActivity().getSystemService(InputMethodManager.class).hideSoftInputFromWindow(contentView.getWindowToken(), 0);
+		searchOverlay.setNavigationBarColor(color);
 	}
 
 	private void onNextClick(View v){
@@ -269,46 +211,12 @@ public class CreateListAddMembersFragment extends BaseAccountListFragment implem
 
 	@Override
 	protected void onConfigureViewHolder(AccountViewHolder holder){
-		holder.setStyle(AccountViewHolder.AccessoryType.CUSTOM_BUTTON, false);
-		holder.setOnLongClickListener(vh->false);
-		Button button=holder.getButton();
-		button.setPadding(V.dp(24), 0, V.dp(24), 0);
-		button.setMinimumWidth(0);
-		button.setMinWidth(0);
-		button.setOnClickListener(v->{
-			holder.setActionProgressVisible(true);
-			holder.itemView.setHasTransientState(true);
-			Runnable onDone=()->{
-				holder.setActionProgressVisible(false);
-				holder.itemView.setHasTransientState(false);
-			};
-			AccountViewModel account=holder.getItem();
-			if(isAccountInList(account)){
-				removeAccountAccountFromList(account, onDone);
-			}else{
-				addAccountToList(account, onDone);
-			}
-		});
+		AddNewListMembersFragment.configureMemberActionButton(holder, this, null);
 	}
 
 	@Override
 	protected void onBindViewHolder(AccountViewHolder holder){
-		Button button=holder.getButton();
-		int textRes, styleRes;
-		if(isAccountInList(holder.getItem())){
-			textRes=R.string.remove;
-			styleRes=R.style.Widget_Mastodon_M3_Button_Tonal_Error;
-		}else{
-			textRes=R.string.add;
-			styleRes=R.style.Widget_Mastodon_M3_Button_Filled;
-		}
-		button.setText(textRes);
-		TypedArray ta=button.getContext().obtainStyledAttributes(styleRes, new int[]{android.R.attr.background});
-		button.setBackground(ta.getDrawable(0));
-		ta.recycle();
-		ta=button.getContext().obtainStyledAttributes(styleRes, new int[]{android.R.attr.textColor});
-		button.setTextColor(ta.getColorStateList(0));
-		ta.recycle();
+		AddNewListMembersFragment.bindMemberActionButton(holder, this);
 	}
 
 	@Override

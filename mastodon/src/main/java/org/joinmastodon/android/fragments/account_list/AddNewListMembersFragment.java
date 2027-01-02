@@ -18,6 +18,7 @@ import org.joinmastodon.android.ui.viewholders.AccountViewHolder;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import androidx.annotation.Nullable;
 import me.grishka.appkit.api.SimpleCallback;
 import me.grishka.appkit.utils.V;
 
@@ -69,6 +70,15 @@ public class AddNewListMembersFragment extends AccountSearchFragment{
 
 	@Override
 	protected void onConfigureViewHolder(AccountViewHolder holder){
+		configureMemberActionButton(holder, listener, ()->onBindViewHolder(holder));
+	}
+
+	@Override
+	protected void onBindViewHolder(AccountViewHolder holder){
+		bindMemberActionButton(holder, listener);
+	}
+
+	public static void configureMemberActionButton(AccountViewHolder holder, Listener listener, @Nullable Runnable onAfterDone){
 		holder.setStyle(AccountViewHolder.AccessoryType.CUSTOM_BUTTON, false);
 		holder.setOnLongClickListener(vh->false);
 		Button button=holder.getButton();
@@ -81,7 +91,8 @@ public class AddNewListMembersFragment extends AccountSearchFragment{
 			Runnable onDone=()->{
 				holder.setActionProgressVisible(false);
 				holder.itemView.setHasTransientState(false);
-				onBindViewHolder(holder);
+				if(onAfterDone!=null)
+					onAfterDone.run();
 			};
 			AccountViewModel account=holder.getItem();
 			if(listener.isAccountInList(account)){
@@ -92,8 +103,7 @@ public class AddNewListMembersFragment extends AccountSearchFragment{
 		});
 	}
 
-	@Override
-	protected void onBindViewHolder(AccountViewHolder holder){
+	public static void bindMemberActionButton(AccountViewHolder holder, Listener listener){
 		Button button=holder.getButton();
 		int textRes, styleRes;
 		if(listener.isAccountInList(holder.getItem())){

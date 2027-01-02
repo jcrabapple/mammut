@@ -12,8 +12,6 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
-import android.view.inputmethod.InputMethodManager;
-import android.widget.FrameLayout;
 import android.widget.ImageButton;
 
 import com.squareup.otto.Subscribe;
@@ -47,9 +45,7 @@ import java.util.stream.Collectors;
 import me.grishka.appkit.Nav;
 import me.grishka.appkit.api.Callback;
 import me.grishka.appkit.api.ErrorResponse;
-import me.grishka.appkit.utils.CubicBezierInterpolator;
 import me.grishka.appkit.utils.V;
-import me.grishka.appkit.views.FragmentRootLinearLayout;
 
 public class ListMembersFragment extends PaginatedAccountListFragment implements AddNewListMembersFragment.Listener{
 	private ImageButton fab;
@@ -58,14 +54,8 @@ public class ListMembersFragment extends PaginatedAccountListFragment implements
 	private Set<String> selectedAccounts=new HashSet<>();
 	private ActionMode actionMode;
 	private MenuItem deleteItem;
-	private FrameLayout searchFragmentContainer;
-	private FrameLayout fragmentContentWrap;
-	private AddNewListMembersFragment searchFragment;
-	private FragmentRootLinearLayout rootView;
-	private WindowInsets lastInsets;
+	private final ListMemberSearchOverlayController searchOverlay=new ListMemberSearchOverlayController(this, this::addBackCallback, this::removeBackCallback);
 	private HashSet<String> accountIDsInList=new HashSet<>();
-	private boolean dismissingSearchFragment;
-	private Runnable searchFragmentDismisser=this::dismissSearchFragment;;
 	private Runnable actionModeDismisser=()->actionMode.finish();
 
 	public ListMembersFragment(){
@@ -104,12 +94,7 @@ public class ListMembersFragment extends PaginatedAccountListFragment implements
 
 	@Override
 	public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState){
-		View view=super.onCreateView(inflater, container, savedInstanceState);
-		FrameLayout wrapper=new FrameLayout(getActivity());
-		wrapper.addView(view);
-		rootView=(FragmentRootLinearLayout) view;
-		fragmentContentWrap=wrapper;
-		return wrapper;
+		return searchOverlay.wrapRootView(super.onCreateView(inflater, container, savedInstanceState));
 	}
 
 	@Override
@@ -168,9 +153,7 @@ public class ListMembersFragment extends PaginatedAccountListFragment implements
 
 	@Override
 	public void onApplyWindowInsets(WindowInsets insets){
-		lastInsets=insets;
-		if(searchFragment!=null)
-			searchFragment.onApplyWindowInsets(insets);
+		searchOverlay.onApplyWindowInsets(insets);
 		UiUtils.applyBottomInsetToFAB(fab, insets);
 		if(Build.VERSION.SDK_INT>=29 && insets.getTappableElementInsets().bottom==0){
 			list.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
@@ -180,7 +163,7 @@ public class ListMembersFragment extends PaginatedAccountListFragment implements
 		}else{
 			list.setPadding(0, 0, 0, 0);
 		}
-		rootView.onApplyWindowInsets(insets);
+		searchOverlay.getRootView().onApplyWindowInsets(insets);
 	}
 
 	@Subscribe
@@ -199,26 +182,7 @@ public class ListMembersFragment extends PaginatedAccountListFragment implements
 	}
 
 	private void onFabClick(){
-		searchFragmentContainer=new FrameLayout(getActivity());
-		searchFragmentContainer.setId(R.id.search_fragment);
-		fragmentContentWrap.addView(searchFragmentContainer);
-
-		Bundle args=new Bundle();
-		args.putString("account", accountID);
-		args.putParcelable("list", Parcels.wrap(followList));
-		args.putBoolean("_can_go_back", true);
-		searchFragment=new AddNewListMembersFragment(this);
-		searchFragment.setArguments(args);
-		getChildFragmentManager().beginTransaction().add(R.id.search_fragment, searchFragment).commit();
-		getChildFragmentManager().executePendingTransactions();
-		if(lastInsets!=null)
-			searchFragment.onApplyWindowInsets(lastInsets);
-		searchFragmentContainer.setTranslationX(V.dp(100));
-		searchFragmentContainer.setAlpha(0f);
-		searchFragmentContainer.animate().translationX(0).alpha(1).setDuration(300).withLayer().setInterpolator(CubicBezierInterpolator.DEFAULT).withEndAction(()->{
-			rootView.setVisibility(View.GONE);
-		}).start();
-		addBackCallback(searchFragmentDismisser);
+		searchOverlay.open(accountID, followList, this);
 	}
 
 	private void onItemClick(AccountViewHolder holder){
@@ -378,31 +342,14 @@ public class ListMembersFragment extends PaginatedAccountListFragment implements
 		removeAccounts(Set.of(account.account.id), onDone);
 	}
 
-	private void dismissSearchFragment(){
-		if(searchFragment==null || dismissingSearchFragment)
-			return;
-		dismissingSearchFragment=true;
-		rootView.setVisibility(View.VISIBLE);
-		searchFragmentContainer.animate().translationX(V.dp(100)).alpha(0).setDuration(200).withLayer().setInterpolator(CubicBezierInterpolator.DEFAULT).withEndAction(()->{
-			getChildFragmentManager().beginTransaction().remove(searchFragment).commit();
-			getChildFragmentManager().executePendingTransactions();
-			fragmentContentWrap.removeView(searchFragmentContainer);
-			searchFragmentContainer=null;
-			searchFragment=null;
-			dismissingSearchFragment=false;
-		}).start();
-		removeBackCallback(searchFragmentDismisser);
-		getActivity().getSystemService(InputMethodManager.class).hideSoftInputFromWindow(contentView.getWindowToken(), 0);
-	}
-
 	@Override
 	protected void setStatusBarColor(int color){
-		rootView.setStatusBarColor(color);
+		searchOverlay.setStatusBarColor(color);
 	}
 
 	@Override
 	protected void setNavigationBarColor(int color){
-		rootView.setNavigationBarColor(color);
+		searchOverlay.setNavigationBarColor(color);
 	}
 
 	// MOSHIDON:
