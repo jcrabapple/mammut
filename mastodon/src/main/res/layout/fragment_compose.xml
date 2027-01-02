@@ -6,6 +6,55 @@
 	android:layout_width="match_parent"
 	android:layout_height="match_parent">
 
+	<LinearLayout
+		android:id="@+id/scheduled_banner"
+		android:layout_width="match_parent"
+		android:layout_height="wrap_content"
+		android:minHeight="48dp"
+		android:orientation="horizontal"
+		android:gravity="center_vertical"
+		android:paddingStart="16dp"
+		android:paddingEnd="8dp"
+		android:paddingTop="6dp"
+		android:paddingBottom="6dp"
+		android:visibility="gone"
+		tools:visibility="visible">
+
+		<ImageView
+			android:id="@+id/scheduled_banner_icon"
+			android:layout_width="20dp"
+			android:layout_height="20dp"
+			android:layout_marginEnd="12dp"
+			android:src="@drawable/ic_fluent_calendar_clock_20_regular"
+			android:tint="?colorM3Primary"
+			android:importantForAccessibility="no"/>
+
+		<TextView
+			android:id="@+id/scheduled_banner_text"
+			android:layout_width="0dp"
+			android:layout_height="wrap_content"
+			android:layout_weight="1"
+			android:singleLine="true"
+			android:ellipsize="end"
+			android:textAppearance="@style/m3_body_medium"
+			android:textColor="?colorM3OnSurface"
+			tools:text="Scheduled for Jan 3, 2027, 10:00 AM"/>
+
+		<TextView
+			android:id="@+id/scheduled_banner_change"
+			android:layout_width="wrap_content"
+			android:layout_height="wrap_content"
+			android:minHeight="40dp"
+			android:paddingStart="12dp"
+			android:paddingEnd="12dp"
+			android:gravity="center"
+			android:background="@drawable/bg_rect_4dp_ripple"
+			android:text="@string/change"
+			android:textAppearance="@style/m3_label_large"
+			android:textColor="?colorM3Primary"/>
+
+	</LinearLayout>
+
 	<org.joinmastodon.android.ui.views.NestedRecyclerScrollView
 		android:id="@+id/outer_scroller"
 		android:layout_width="match_parent"

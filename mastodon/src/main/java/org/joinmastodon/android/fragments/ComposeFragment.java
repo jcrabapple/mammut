@@ -66,8 +66,10 @@ import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.MastodonErrorResponse;
 import org.joinmastodon.android.api.MastodonAPIController;
 import org.joinmastodon.android.api.requests.statuses.CreateStatus;
+import org.joinmastodon.android.api.requests.statuses.DeleteScheduledStatus;
 import org.joinmastodon.android.api.requests.statuses.EditStatus;
 import org.joinmastodon.android.api.requests.statuses.ScheduleStatus;
+import org.joinmastodon.android.api.requests.statuses.UpdateScheduledStatus;
 import org.joinmastodon.android.api.session.AccountSession;
 import org.joinmastodon.android.api.session.AccountSessionManager;
 import org.joinmastodon.android.drafts.ComposeDraft;
@@ -79,6 +81,7 @@ import org.joinmastodon.android.events.StatusCountersUpdatedEvent;
 import org.joinmastodon.android.events.StatusCreatedEvent;
 import org.joinmastodon.android.events.StatusUpdatedEvent;
 import org.joinmastodon.android.events.ScheduledStatusCreatedEvent;
+import org.joinmastodon.android.events.ScheduledStatusUpdatedEvent;
 import org.joinmastodon.android.fragments.account_list.AccountSearchFragment;
 import org.joinmastodon.android.fragments.drafts.DraftsListFragment;
 import org.joinmastodon.android.model.Account;
@@ -217,6 +220,12 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	public Instance instance;
 
 	public Status editingStatus;
+	public ScheduledStatus editingScheduledStatus;
+	private Instant editingScheduledAt;
+	private ScheduledEditPolicy.Snapshot originalScheduledSnapshot;
+	private View scheduledBanner;
+	private TextView scheduledBannerText;
+	private View scheduledBannerChangeBtn;
 	private boolean creatingView;
 	private boolean ignoreSelectionChanges=false;
 	private MenuItem publishButton;
@@ -333,6 +342,22 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		if(getArguments().containsKey("editStatus")){
 			editingStatus=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "editStatus", Parcelable.class));
 		}
+		if(getArguments().containsKey("editScheduledStatus")){
+			editingScheduledStatus=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "editScheduledStatus", Parcelable.class));
+			if(editingScheduledStatus!=null){
+				originalScheduledSnapshot=ScheduledEditPolicy.fromScheduledStatus(editingScheduledStatus);
+				if(savedInstanceState!=null && savedInstanceState.containsKey("editingScheduledAt"))
+					editingScheduledAt=Instant.ofEpochMilli(savedInstanceState.getLong("editingScheduledAt"));
+				else
+					editingScheduledAt=editingScheduledStatus.scheduledAt;
+				if(savedInstanceState==null && editingScheduledStatus.params!=null){
+					if(editingScheduledStatus.params.inReplyToId>0)
+						restoredReplyToStatusId=String.valueOf(editingScheduledStatus.params.inReplyToId);
+					if(!TextUtils.isEmpty(editingScheduledStatus.params.language))
+						postLang=new ComposeLanguageAlertViewController.SelectedOption(-1, Locale.forLanguageTag(editingScheduledStatus.params.language), null);
+				}
+			}
+		}
 		if(instance==null){
 			Nav.finish(this);
 			return;
@@ -389,7 +414,12 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		else
 			charLimit=500;
 
-		setTitle(editingStatus==null ? R.string.new_post : R.string.edit_post);
+		if(editingStatus!=null)
+			setTitle(R.string.edit_post);
+		else if(editingScheduledStatus!=null)
+			setTitle(R.string.edit_scheduled_post);
+		else
+			setTitle(R.string.new_post);
 		if(savedInstanceState!=null)
 			postLang=Parcels.unwrap(BundleIntentCompat.getParcelable(savedInstanceState, "postLang", Parcelable.class));
 
@@ -475,6 +505,22 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		emojiKeyboardHider=emojiKeyboard::hide;
 
 		View view=inflater.inflate(R.layout.fragment_compose, container, false);
+		scheduledBanner=view.findViewById(R.id.scheduled_banner);
+		scheduledBannerText=view.findViewById(R.id.scheduled_banner_text);
+		scheduledBannerChangeBtn=view.findViewById(R.id.scheduled_banner_change);
+		if(editingScheduledStatus!=null){
+			scheduledBanner.setVisibility(View.VISIBLE);
+			scheduledBanner.setBackgroundColor(UiUtils.alphaBlendThemeColors(getActivity(), R.attr.colorM3Background, R.attr.colorM3Primary, 0.08f));
+			View.OnClickListener changeScheduleListener=v->showScheduleDateTimePicker(getActivity(), editingScheduledAt, when->{
+				editingScheduledAt=when;
+				updateScheduledBanner();
+				updatePublishButtonState();
+				updateDraftState();
+			});
+			scheduledBanner.setOnClickListener(changeScheduleListener);
+			scheduledBannerChangeBtn.setOnClickListener(changeScheduleListener);
+			updateScheduledBanner();
+		}
 		mainLayout=view.findViewById(R.id.compose_main_ll);
 		mainEditText=view.findViewById(R.id.toot_text);
 		mainEditTextWrap=view.findViewById(R.id.toot_text_wrap);
@@ -569,7 +615,13 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			spoilerWrap.setVisibility(View.VISIBLE);
 			spoilerEdit.setText(getArguments().getString("sourceSpoiler", editingStatus.spoilerText));
 			spoilerBtn.setSelected(true);
-		}else if(savedInstanceState==null && draftToRestore==null && editingStatus==null){
+		}else if(savedInstanceState==null && editingScheduledStatus!=null && editingScheduledStatus.params!=null && (!TextUtils.isEmpty(editingScheduledStatus.params.spoilerText) || editingScheduledStatus.params.sensitive)){
+			hasSpoiler=true;
+			spoilerWrap.setVisibility(View.VISIBLE);
+			if(!TextUtils.isEmpty(editingScheduledStatus.params.spoilerText))
+				spoilerEdit.setText(editingScheduledStatus.params.spoilerText);
+			spoilerBtn.setSelected(true);
+		}else if(savedInstanceState==null && draftToRestore==null && !isEditingAny()){
 			Preferences prefs=AccountSessionManager.get(accountID).preferences;
 			if(prefs!=null && prefs.postingDefaultSpoilerField){
 				hasSpoiler=true;
@@ -583,6 +635,14 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			statusVisibility=editingStatus.visibility;
 			if(editingStatus.quoteApproval!=null){
 				statusQuotePolicy=editingStatus.quoteApproval.toQuotePolicy();
+			}
+		}else if(editingScheduledStatus!=null){
+			if(savedInstanceState!=null && savedInstanceState.containsKey("visibility")){
+				StatusPrivacy savedVis=BundleIntentCompat.getSerializable(savedInstanceState, "visibility", StatusPrivacy.class);
+				if(savedVis!=null)
+					statusVisibility=savedVis;
+			}else if(editingScheduledStatus.params!=null && editingScheduledStatus.params.visibility!=null){
+				statusVisibility=editingScheduledStatus.params.visibility;
 			}
 		}
 		updateVisibilityButton(false);
@@ -649,8 +709,8 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		};
 		mainEditText.setOnFocusChangeListener(mainFocusListener);
 		spoilerEdit.setOnFocusChangeListener(mainFocusListener);
-		if(editingStatus!=null){
-			// §4: editing an existing post is always single-segment — no
+		if(isEditingAny()){
+			// §4: editing an existing or scheduled post is always single-segment — no
 			// add control, no thread chrome, no thread code path runs.
 			addSegmentBtn.setVisibility(View.GONE);
 			segmentOneHeader.setVisibility(View.GONE);
@@ -714,6 +774,8 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		outState.putBoolean("hasSpoiler", hasSpoiler);
 		outState.putSerializable("visibility", statusVisibility);
 		outState.putString("draftId", draftId);
+		if(editingScheduledAt!=null)
+			outState.putLong("editingScheduledAt", editingScheduledAt.toEpochMilli());
 		outState.putParcelable("postLang", Parcels.wrap(postLang));
 		// Audit R1 F1/F2/F6: the publish identity and per-draft choices
 		// survive process death — see onCreate for the restore side.
@@ -755,7 +817,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		// MAMMUT: Composer 2.0 (§3) — autosave on backgrounding. Back while
 		// there is content goes through confirmDiscardDraftAndFinish instead.
 		// An empty composer writes nothing, and the edit path never autosaves.
-		if(editingStatus==null && !finished && hasDraft()){
+		if(!isEditingAny() && !finished && hasDraft()){
 			// §6/N5: the autosave is awaited, not fire-and-forget — a process
 			// kill in the gap between scheduling and the write would silently
 			// lose the draft. The wait is bounded so a slow media copy can
@@ -786,6 +848,10 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	 */
 	private CountDownLatch saveDraft(Runnable onSaved){
 		if(editingStatus!=null)
+			return null;
+		// Scheduled-edit sessions never auto-save on pause; only an explicit
+		// "Save draft" choice in the discard dialog writes a local draft.
+		if(editingScheduledStatus!=null && onSaved==null)
 			return null;
 		// §4 (review M3): after a partial publish the tail draft on disk is
 		// the source of truth for the remaining thread; the fire-and-forget
@@ -905,7 +971,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	@Override
 	public void onViewCreated(View view, Bundle savedInstanceState){
 		super.onViewCreated(view, savedInstanceState);
-		if(editingStatus==null)
+		if(!isEditingAny())
 			loadDefaultStatusVisibility(savedInstanceState);
 		contentView.setSizeListener(emojiKeyboard::onContentViewSizeChanged);
 		InputMethodManager imm=getActivity().getSystemService(InputMethodManager.class);
@@ -1069,6 +1135,14 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 				mainEditText.setSelection(mainEditText.length());
 				ignoreSelectionChanges=false;
 				mediaViewController.onViewCreated(savedInstanceState);
+			}else if(editingScheduledStatus!=null){
+				initialText=editingScheduledStatus.params!=null && editingScheduledStatus.params.text!=null
+						? editingScheduledStatus.params.text : "";
+				mainEditText.setText(initialText);
+				ignoreSelectionChanges=true;
+				mainEditText.setSelection(mainEditText.length());
+				ignoreSelectionChanges=false;
+				mediaViewController.onViewCreated(savedInstanceState);
 			}else{
 				String prefilledText=getArguments().getString("prefilledText");
 				if(draftToRestore==null && !TextUtils.isEmpty(prefilledText)){
@@ -1091,6 +1165,8 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			updateCharCounter();
 			visibilityBtn.setEnabled(false);
 			visibilityBtn.setAlpha(0.5f);
+		}else if(editingScheduledStatus!=null){
+			updateCharCounter();
 		}
 		updateMediaPollStates();
 		if(draftToRestore!=null){
@@ -1209,7 +1285,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	public void onCreateOptionsMenu(Menu menu, MenuInflater inflater){
 		if(!ComposeActionPlacement.showTopToolbarActions(actionsAtBottom))
 			return;
-		inflater.inflate(editingStatus==null ? R.menu.compose : R.menu.compose_edit, menu);
+		inflater.inflate(!isEditingAny() ? R.menu.compose : R.menu.compose_edit, menu);
 		publishButton=menu.findItem(R.id.publish);
 		scheduleButton=menu.findItem(R.id.schedule);
 		updatePublishButtonState();
@@ -1236,14 +1312,15 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		setHorizontalMargins(languageBtn, 0, toolGap);
 		setEndMargin(charCounter, counterEnd);
 
+		boolean isEditing=isEditingAny();
 		boolean showPublish=ComposeActionPlacement.showBottomPublishButton(actionsAtBottom);
-		boolean showSchedule=ComposeActionPlacement.showBottomScheduleButton(actionsAtBottom, editingStatus!=null);
+		boolean showSchedule=ComposeActionPlacement.showBottomScheduleButton(actionsAtBottom, isEditing);
 		bottomPublishBtn.setVisibility(showPublish ? View.VISIBLE : View.GONE);
 		bottomScheduleBtn.setVisibility(showSchedule ? View.VISIBLE : View.GONE);
 		bottomPublishBtn.setEnabled(false);
 		bottomScheduleBtn.setEnabled(false);
 		if(showPublish){
-			if(editingStatus!=null){
+			if(isEditing){
 				bottomPublishBtn.setImageResource(R.drawable.ic_save_24px);
 				String saveLabel=getString(R.string.save);
 				bottomPublishBtn.setContentDescription(saveLabel);
@@ -1271,7 +1348,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	}
 
 	private void onPublishActionClicked(){
-		if(GlobalUserPreferences.altTextReminders && editingStatus==null)
+		if(GlobalUserPreferences.altTextReminders && editingStatus==null && (editingScheduledStatus==null || hasScheduledContentChanges()))
 			checkAltTextsAndRun(this::publish, R.string.alt_text_reminder_post_anyway);
 		else
 			publish();
@@ -1512,6 +1589,10 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		// a stale enabled state must never send an invalid poll.
 		if(!pollViewController.isEmpty() && !pollViewController.isPollValidForPosting()){
 			Toast.makeText(getActivity(), R.string.error, Toast.LENGTH_SHORT).show();
+			return;
+		}
+		if(editingScheduledStatus!=null){
+			saveScheduledEdit();
 			return;
 		}
 		Runnable publishAction=()->{
@@ -2094,34 +2175,55 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	}
 
 	private void showScheduleDatePicker(){
-		ZonedDateTime def=defaultScheduleInstant().atZone(ZoneId.systemDefault());
-		DatePicker picker=new DatePicker(getActivity());
-		picker.setMinDate(minScheduleInstant().toEpochMilli());
-		picker.setMaxDate(maxScheduleInstant().toEpochMilli());
-		picker.updateDate(def.getYear(), def.getMonthValue()-1, def.getDayOfMonth());
-		new M3AlertDialogBuilder(getActivity())
+		showScheduleDateTimePicker(getActivity(), null, this::actuallySchedule);
+	}
+
+	/**
+	 * Opens the date and time pickers pre-filled with {@code initialInstant}
+	 * (or {@link #defaultScheduleInstant()} when null), enforcing
+	 * {@link #validateScheduleInstant(Instant, Instant)} inline before calling
+	 * {@code onConfirmed}.
+	 */
+	public static void showScheduleDateTimePicker(Activity activity, @Nullable Instant initialInstant, Consumer<Instant> onConfirmed){
+		if(activity==null)
+			return;
+		Instant min=minScheduleInstant();
+		Instant max=maxScheduleInstant();
+		Instant initial=ScheduledEditPolicy.resolvePickerInitialInstant(initialInstant, defaultScheduleInstant());
+		ZonedDateTime def=initial.atZone(ZoneId.systemDefault());
+		DatePicker picker=new DatePicker(activity);
+		picker.setMinDate(min.toEpochMilli());
+		picker.setMaxDate(max.toEpochMilli());
+		Instant clampedDate=initial.isBefore(min) ? min : (initial.isAfter(max) ? max : initial);
+		ZonedDateTime dateDef=clampedDate.atZone(ZoneId.systemDefault());
+		picker.updateDate(dateDef.getYear(), dateDef.getMonthValue()-1, dateDef.getDayOfMonth());
+		new M3AlertDialogBuilder(activity)
 				.setTitle(R.string.schedule_pick_date)
 				.setView(picker)
-				.setPositiveButton(R.string.ok, (dlg, which)->showScheduleTimePicker(LocalDate.of(picker.getYear(), picker.getMonth()+1, picker.getDayOfMonth())))
+				.setPositiveButton(R.string.ok, (dlg, which)->showScheduleTimePicker(
+						activity,
+						LocalDate.of(picker.getYear(), picker.getMonth()+1, picker.getDayOfMonth()),
+						def.toLocalTime(),
+						onConfirmed
+				))
 				.setNegativeButton(R.string.cancel, null)
 				.show();
 	}
 
-	private void showScheduleTimePicker(LocalDate date){
-		ZonedDateTime def=defaultScheduleInstant().atZone(ZoneId.systemDefault());
-		LinearLayout container=new LinearLayout(getActivity());
+	private static void showScheduleTimePicker(Activity activity, LocalDate date, LocalTime initialTime, Consumer<Instant> onConfirmed){
+		LinearLayout container=new LinearLayout(activity);
 		container.setOrientation(LinearLayout.VERTICAL);
 
-		TimePicker picker=new TimePicker(getActivity());
-		picker.setIs24HourView(android.text.format.DateFormat.is24HourFormat(getActivity()));
-		picker.setHour(def.getHour());
-		picker.setMinute(def.getMinute());
+		TimePicker picker=new TimePicker(activity);
+		picker.setIs24HourView(android.text.format.DateFormat.is24HourFormat(activity));
+		picker.setHour(initialTime.getHour());
+		picker.setMinute(initialTime.getMinute());
 		container.addView(picker);
 
-		TextView errorView=new TextView(getActivity());
+		TextView errorView=new TextView(activity);
 		errorView.setTextAppearance(R.style.m3_body_small);
 		errorView.setTypeface(MammutTypeface.apply(errorView.getTypeface()));
-		errorView.setTextColor(UiUtils.getThemeColor(getActivity(), R.attr.colorM3Error));
+		errorView.setTextColor(UiUtils.getThemeColor(activity, R.attr.colorM3Error));
 		errorView.setPadding(V.dp(24), V.dp(8), V.dp(24), 0);
 		errorView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 		errorView.setVisibility(View.GONE);
@@ -2129,10 +2231,10 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 
 		picker.setOnTimeChangedListener((view, hourOfDay, minute)->errorView.setVisibility(View.GONE));
 
-		ScrollView scrollView=new ScrollView(getActivity());
+		ScrollView scrollView=new ScrollView(activity);
 		scrollView.addView(container);
 
-		AlertDialog dialog=new M3AlertDialogBuilder(getActivity())
+		AlertDialog dialog=new M3AlertDialogBuilder(activity)
 				.setTitle(R.string.schedule_pick_time)
 				.setView(scrollView)
 				.setPositiveButton(R.string.ok, null)
@@ -2153,9 +2255,188 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 				}
 				positive.setEnabled(false);
 				dialog.dismiss();
-				actuallySchedule(when);
+				onConfirmed.accept(when);
 			});
 		}
+	}
+
+	private boolean isEditingAny(){
+		return editingStatus!=null || editingScheduledStatus!=null;
+	}
+
+	private void updateScheduledBanner(){
+		if(scheduledBannerText==null || editingScheduledAt==null || getActivity()==null)
+			return;
+		String timeStr=UiUtils.formatScheduledDateTime(getActivity(), editingScheduledAt);
+		scheduledBannerText.setText(getString(R.string.scheduled_for, timeStr));
+	}
+
+	private ScheduledEditPolicy.Snapshot buildCurrentScheduledSnapshot(){
+		String text=mainEditText!=null ? mainEditText.getText().toString() : "";
+		String spoilerText=hasSpoiler && spoilerEdit!=null ? spoilerEdit.getText().toString() : "";
+		boolean sensitive=hasSpoiler && spoilerText.isEmpty() && !openedSpoilerByDefault;
+		String lang=postLang!=null && postLang.locale!=null ? postLang.locale.toLanguageTag() : null;
+		List<String> mediaIds=mediaViewController.getAttachmentIDs();
+		boolean mediaMetaChanged=mediaViewController.hasMediaMetadataChangesRelativeTo(
+				editingScheduledStatus!=null ? editingScheduledStatus.mediaAttachments : null);
+		ScheduledEditPolicy.PollSnapshot pollSnap=null;
+		if(!pollViewController.isEmpty()){
+			CreateStatus.Request.Poll reqPoll=pollViewController.getPollForRequest();
+			pollSnap=new ScheduledEditPolicy.PollSnapshot(reqPoll.options, reqPoll.expiresIn, reqPoll.multiple);
+		}
+		return new ScheduledEditPolicy.Snapshot(
+				text,
+				spoilerText,
+				sensitive,
+				statusVisibility,
+				lang,
+				mediaIds,
+				mediaMetaChanged,
+				pollSnap,
+				editingScheduledAt
+		);
+	}
+
+	private boolean hasScheduledContentChanges(){
+		if(editingScheduledStatus==null || originalScheduledSnapshot==null)
+			return false;
+		return ScheduledEditPolicy.hasContentChanges(originalScheduledSnapshot, buildCurrentScheduledSnapshot());
+	}
+
+	private void saveScheduledEdit(){
+		if(editingScheduledStatus==null || originalScheduledSnapshot==null)
+			return;
+		ScheduledEditPolicy.Snapshot current=buildCurrentScheduledSnapshot();
+		ScheduledEditPolicy.SaveAction action=ScheduledEditPolicy.decideSaveAction(originalScheduledSnapshot, current);
+		if(action==ScheduledEditPolicy.SaveAction.NO_OP){
+			finished=true;
+			removeBackCallback(discardConfirmationCallback);
+			removeBackCallback(emojiKeyboardHider);
+			Nav.finish(this);
+			return;
+		}
+		int errorRes=editingScheduledAt!=null ? validateScheduleInstant(editingScheduledAt, Instant.now()) : R.string.schedule_too_soon;
+		if(errorRes!=0){
+			Toast.makeText(getActivity(), errorRes, Toast.LENGTH_LONG).show();
+			return;
+		}
+		showSendingOverlay();
+		if(action==ScheduledEditPolicy.SaveAction.UPDATE_TIME_ONLY){
+			doUpdateScheduledTime(editingScheduledAt);
+		}else{
+			saveAllAltTextsBeforePublishing(()->doReplaceScheduledStatus(editingScheduledAt), this::handlePublishError);
+		}
+	}
+
+	private void showSendingOverlay(){
+		FrameLayout overlay=new FrameLayout(getActivity());
+		sendingOverlay=overlay;
+		WindowManager.LayoutParams overlayParams=new WindowManager.LayoutParams();
+		overlayParams.type=WindowManager.LayoutParams.TYPE_APPLICATION_PANEL;
+		overlayParams.flags=WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR | WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+		overlayParams.width=overlayParams.height=WindowManager.LayoutParams.MATCH_PARENT;
+		overlayParams.format=PixelFormat.TRANSLUCENT;
+		overlayParams.softInputMode=WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED;
+		overlayParams.token=mainEditText.getWindowToken();
+		wm.addView(sendingOverlay, overlayParams);
+		addBackCallback(sendingBackButtonBlocker);
+
+		setPublishEnabled(false);
+		setScheduleEnabled(false);
+		V.setVisibilityAnimated(sendProgress, View.VISIBLE);
+	}
+
+	private void doUpdateScheduledTime(Instant when){
+		final String scheduledId=editingScheduledStatus.id;
+		new UpdateScheduledStatus(scheduledId, when)
+				.setCallback(new Callback<>(){
+					@Override
+					public void onSuccess(ScheduledStatus result){
+						finished=true;
+						dismissSendingOverlay();
+						removeBackCallback(discardConfirmationCallback);
+						removeBackCallback(emojiKeyboardHider);
+						E.post(new ScheduledStatusUpdatedEvent(scheduledId, result, accountID));
+						Activity activity=getActivity();
+						String snackText=activity!=null
+								? getString(R.string.scheduled_for, UiUtils.formatScheduledDateTime(activity, result.scheduledAt!=null ? result.scheduledAt : when))
+								: null;
+						Nav.finish(ComposeFragment.this);
+						if(activity!=null && !activity.isFinishing() && snackText!=null){
+							new Snackbar.Builder(activity)
+									.setText(snackText)
+									.show();
+						}
+					}
+
+					@Override
+					public void onError(ErrorResponse error){
+						handlePublishError(error);
+					}
+				})
+				.exec(accountID);
+	}
+
+	private void doReplaceScheduledStatus(Instant when){
+		final String oldId=editingScheduledStatus.id;
+		SegmentPublish pub=buildPublishForFirstSegment(when);
+		pub.req.inReplyToId=currentReplyAnchorId();
+		new ScheduleStatus(pub.req, pub.idempotencyKey)
+				.setCallback(new Callback<>(){
+					@Override
+					public void onSuccess(ScheduledStatus newScheduled){
+						new DeleteScheduledStatus(oldId)
+								.setCallback(new Callback<>(){
+									@Override
+									public void onSuccess(Void unused){
+										finished=true;
+										dismissSendingOverlay();
+										removeBackCallback(discardConfirmationCallback);
+										removeBackCallback(emojiKeyboardHider);
+										E.post(new ScheduledStatusUpdatedEvent(oldId, newScheduled, accountID));
+										Activity activity=getActivity();
+										String snackText=activity!=null
+												? getString(R.string.scheduled_for, UiUtils.formatScheduledDateTime(activity, newScheduled.scheduledAt!=null ? newScheduled.scheduledAt : when))
+												: null;
+										Nav.finish(ComposeFragment.this);
+										if(activity!=null && !activity.isFinishing() && snackText!=null){
+											new Snackbar.Builder(activity)
+													.setText(snackText)
+													.show();
+										}
+									}
+
+									@Override
+									public void onError(ErrorResponse error){
+										// Replacement succeeded on the server; do not allow retrying
+										// ScheduleStatus or creating another copy. Inform the user clearly.
+										finished=true;
+										dismissSendingOverlay();
+										removeBackCallback(discardConfirmationCallback);
+										removeBackCallback(emojiKeyboardHider);
+										E.post(new ScheduledStatusUpdatedEvent(null, newScheduled, accountID));
+										Activity activity=getActivity();
+										if(activity!=null && !activity.isFinishing()){
+											new M3AlertDialogBuilder(activity)
+													.setTitle(R.string.scheduled_post_updated_title)
+													.setMessage(R.string.scheduled_post_old_delete_failed)
+													.setPositiveButton(R.string.ok, (dlg, which)->Nav.finish(ComposeFragment.this))
+													.setOnCancelListener(dlg->Nav.finish(ComposeFragment.this))
+													.show();
+										}else{
+											Nav.finish(ComposeFragment.this);
+										}
+									}
+								})
+								.exec(accountID);
+					}
+
+					@Override
+					public void onError(ErrorResponse error){
+						handlePublishError(error);
+					}
+				})
+				.exec(accountID);
 	}
 
 	/**
@@ -2300,6 +2581,9 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 				return true;
 			return pollViewController.isPollChanged();
 		}
+		if(editingScheduledStatus!=null && originalScheduledSnapshot!=null){
+			return ScheduledEditPolicy.hasChanges(originalScheduledSnapshot, buildCurrentScheduledSnapshot());
+		}
 		boolean pollFieldsHaveContent=pollViewController.getNonEmptyOptionsCount()>0;
 		// R1 F7: a CW-only composer holds a real draft (an empty body with
 		// the media-flagged sensitivity still publishes something).
@@ -2383,6 +2667,25 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 					.setPositiveButton(R.string.discard, (dialog, which)->{
 						removeBackCallback(discardConfirmationCallback);
 						Nav.finish(this);
+					})
+					.setNegativeButton(R.string.cancel, null)
+					.show();
+			return;
+		}
+		if(editingScheduledStatus!=null){
+			new M3AlertDialogBuilder(getActivity())
+					.setTitle(R.string.discard_changes)
+					.setPositiveButton(R.string.discard, (dialog, which)->{
+						finished=true;
+						removeBackCallback(discardConfirmationCallback);
+						Nav.finish(this);
+					})
+					.setNeutralButton(R.string.save_draft, (dialog, which)->{
+						saveDraft(()->{
+							finished=true;
+							removeBackCallback(discardConfirmationCallback);
+							Nav.finish(this);
+						});
 					})
 					.setNegativeButton(R.string.cancel, null)
 					.show();
@@ -2565,6 +2868,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 					statusVisibility=visibility;
 					statusQuotePolicy=policy;
 					updateVisibilityButton(true);
+					updateDraftState();
 					if(quotedStatus!=null && visibility==StatusPrivacy.DIRECT){
 						mainEditText.append("\n\n"+quotedStatus.url);
 						removeQuote();
@@ -2581,6 +2885,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 					userChangedVisibility=true;
 					statusVisibility=i.parentObject;
 					updateVisibilityButton(true);
+					updateDraftState();
 				}
 				menu.dismiss();
 			};
@@ -2884,6 +3189,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 
 	private void setPostLanguage(ComposeLanguageAlertViewController.SelectedOption language){
 		postLang=language;
+		updateDraftState();
 	}
 
 	// MAMMUT: Composer 2.0 (§4) — segment management. Every method here is
@@ -3016,7 +3322,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	private void updateThreadChrome(){
 		if(segmentOneHeader==null || segmentOneMoveUp==null || segmentOneMoveDown==null)
 			return;
-		if(editingStatus!=null){
+		if(isEditingAny()){
 			segmentOneHeader.setVisibility(View.GONE);
 			return;
 		}

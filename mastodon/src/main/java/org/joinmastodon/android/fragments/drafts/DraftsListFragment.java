@@ -20,19 +20,23 @@ import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.MastodonAPIController;
 import org.joinmastodon.android.api.requests.statuses.DeleteScheduledStatus;
 import org.joinmastodon.android.api.requests.statuses.GetScheduledStatuses;
+import org.joinmastodon.android.api.requests.statuses.UpdateScheduledStatus;
 import org.joinmastodon.android.drafts.ComposeDraft;
 import org.joinmastodon.android.drafts.DraftAttachment;
 import org.joinmastodon.android.drafts.DraftStore;
 import org.joinmastodon.android.drafts.Segment;
 import org.joinmastodon.android.events.ScheduledStatusCreatedEvent;
+import org.joinmastodon.android.events.ScheduledStatusUpdatedEvent;
 import org.joinmastodon.android.fragments.ComposeFragment;
 import org.joinmastodon.android.fragments.MastodonToolbarFragment;
 import org.joinmastodon.android.model.Attachment;
 import org.joinmastodon.android.model.HeaderPaginationList;
 import org.joinmastodon.android.model.ScheduledStatus;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
+import org.joinmastodon.android.ui.Snackbar;
 import org.joinmastodon.android.ui.tabs.TabLayout;
 import org.joinmastodon.android.ui.utils.UiUtils;
+import org.parceler.Parcels;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -183,6 +187,23 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 
 		public static boolean shouldReloadOnCreateEvent(boolean pageHidden, boolean pageLoaded){
 			return pageHidden && pageLoaded;
+		}
+	}
+
+	/**
+	 * Pure-Java list updater for {@link ScheduledPageFragment}: applies an
+	 * in-place reschedule or content replacement and keeps the list sorted
+	 * soonest scheduled time first.
+	 */
+	public static final class ScheduledListUpdater{
+		private ScheduledListUpdater(){}
+
+		public static void applyUpdate(List<ScheduledStatus> list, String oldId, ScheduledStatus updated){
+			if(list==null || updated==null)
+				return;
+			list.removeIf(s->s!=null && ((oldId!=null && oldId.equals(s.id)) || (updated.id!=null && updated.id.equals(s.id))));
+			list.add(updated);
+			list.sort(Comparator.comparing(s->s.scheduledAt, Comparator.nullsLast(Comparator.naturalOrder())));
 		}
 	}
 
@@ -543,6 +564,18 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 				reload();
 		}
 
+		@Subscribe
+		public void onScheduledStatusUpdated(ScheduledStatusUpdatedEvent event){
+			if(accountID==null || !accountID.equals(event.accountID) || event.scheduledStatus==null)
+				return;
+			ScheduledListUpdater.applyUpdate(statuses, event.oldId, event.scheduledStatus);
+			if(state.getUiState()==ScheduledStateMachine.UiState.EMPTY)
+				state.onPageOneSuccess(false, state.getNextMaxID());
+			if(adapter!=null)
+				notifyAdapterChangedSafe();
+			applyState();
+		}
+
 		@Override
 		public void onResume(){
 			super.onResume();
@@ -754,6 +787,48 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 			return TextUtils.join(" · ", parts);
 		}
 
+		private void editScheduled(ScheduledStatus status){
+			Activity a=getActivity();
+			if(a==null || status==null)
+				return;
+			Bundle args=new Bundle();
+			args.putString("account", accountID);
+			args.putParcelable("editScheduledStatus", Parcels.wrap(status));
+			Nav.go(a, ComposeFragment.class, args);
+		}
+
+		private void rescheduleScheduled(ScheduledStatus status){
+			Activity a=getActivity();
+			if(a==null || status==null)
+				return;
+			ComposeFragment.showScheduleDateTimePicker(a, status.scheduledAt, when->{
+				if(when.equals(status.scheduledAt))
+					return;
+				new UpdateScheduledStatus(status.id, when)
+						.setCallback(new Callback<>(){
+							@Override
+							public void onSuccess(ScheduledStatus result){
+								E.post(new ScheduledStatusUpdatedEvent(status.id, result, accountID));
+								Activity act=getActivity();
+								if(act!=null && !act.isFinishing()){
+									Instant shown=result.scheduledAt!=null ? result.scheduledAt : when;
+									new Snackbar.Builder(act)
+											.setText(getString(R.string.scheduled_for, UiUtils.formatScheduledDateTime(act, shown)))
+											.show();
+								}
+							}
+
+							@Override
+							public void onError(ErrorResponse error){
+								if(getActivity()!=null)
+									error.showToast(getActivity());
+							}
+						})
+						.wrapProgress(a, R.string.loading, false)
+						.exec(accountID);
+			});
+		}
+
 		private void confirmCancel(ScheduledStatus status){
 			if(getActivity()==null)
 				return;
@@ -828,6 +903,11 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 				ScheduledStatus s=statuses.get(position);
 				itemHolder.title.setText(rowTitle(s));
 				itemHolder.subtitle.setText(rowSubtitle(s));
+				itemHolder.itemView.setOnClickListener(v->{
+					int pos=itemHolder.getAdapterPosition();
+					if(pos!=RecyclerView.NO_POSITION && pos<statuses.size())
+						editScheduled(statuses.get(pos));
+				});
 				itemHolder.overflow.setOnClickListener(v->{
 					Activity a=getActivity();
 					if(a==null)
@@ -836,8 +916,16 @@ public class DraftsListFragment extends MastodonToolbarFragment{
 					menu.inflate(R.menu.scheduled_row);
 					menu.setOnMenuItemClickListener(item->{
 						int pos=itemHolder.getAdapterPosition();
-						if(pos!=RecyclerView.NO_POSITION && pos<statuses.size())
-							confirmCancel(statuses.get(pos));
+						if(pos!=RecyclerView.NO_POSITION && pos<statuses.size()){
+							ScheduledStatus target=statuses.get(pos);
+							int id=item.getItemId();
+							if(id==R.id.edit)
+								editScheduled(target);
+							else if(id==R.id.reschedule)
+								rescheduleScheduled(target);
+							else if(id==R.id.cancel)
+								confirmCancel(target);
+						}
 						return true;
 					});
 					menu.show();

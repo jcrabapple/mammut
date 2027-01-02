@@ -152,9 +152,14 @@ public class ComposeMediaViewController{
 	}
 
 	public void onViewCreated(Bundle savedInstanceState){
-		if(savedInstanceState==null && !fragment.editingStatus.mediaAttachments.isEmpty()){
+		List<Attachment> initialAttachments=null;
+		if(fragment.editingStatus!=null)
+			initialAttachments=fragment.editingStatus.mediaAttachments;
+		else if(fragment.editingScheduledStatus!=null)
+			initialAttachments=fragment.editingScheduledStatus.mediaAttachments;
+		if(savedInstanceState==null && initialAttachments!=null && !initialAttachments.isEmpty()){
 			attachmentsScroller.setVisibility(View.VISIBLE);
-			for(Attachment att:fragment.editingStatus.mediaAttachments){
+			for(Attachment att:initialAttachments){
 				DraftMediaAttachment da=new DraftMediaAttachment();
 				da.serverAttachment=att;
 				da.description=att.description;
@@ -1075,6 +1080,27 @@ public class ComposeMediaViewController{
 	public boolean hasUnsavedMediaMetadataChanges(){
 		for(DraftMediaAttachment att:attachments){
 			if(!att.focusSaved || !att.descriptionSaved)
+				return true;
+		}
+		return false;
+	}
+
+	public boolean hasMediaMetadataChangesRelativeTo(@Nullable List<Attachment> originals){
+		if(hasUnsavedMediaMetadataChanges())
+			return true;
+		if(originals==null || originals.size()!=attachments.size())
+			return false;
+		for(int i=0;i<attachments.size();i++){
+			DraftMediaAttachment current=attachments.get(i);
+			Attachment orig=originals.get(i);
+			String origDesc=orig.description!=null ? orig.description : "";
+			String curDesc=current.description!=null ? current.description : "";
+			if(!origDesc.equals(curDesc))
+				return true;
+			String origFocus=orig.meta!=null && orig.meta.focus!=null
+					? FocalPointMath.formatFocus(new PointF(orig.meta.focus.x, orig.meta.focus.y)) : null;
+			String curFocus=FocalPointMath.formatFocus(current.focus);
+			if(!Objects.equals(origFocus, curFocus))
 				return true;
 		}
 		return false;
