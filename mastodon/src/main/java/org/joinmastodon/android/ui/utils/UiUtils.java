@@ -893,6 +893,10 @@ public class UiUtils{
 	}
 
 	public static void confirmDeletePost(Activity activity, String accountID, Status status, Consumer<Status> resultCallback){
+		confirmDeletePost(activity, accountID, status, false, resultCallback);
+	}
+
+	public static void confirmDeletePost(Activity activity, String accountID, Status status, boolean redraft, Consumer<Status> resultCallback){
 		Runnable delete=()->new DeleteStatus(status.id)
 				.setCallback(new Callback<>(){
 					@Override
@@ -909,10 +913,16 @@ public class UiUtils{
 				})
 				.wrapProgress(activity, R.string.deleting, false)
 				.exec(accountID);
-		if(GlobalUserPreferences.confirmDeletePost)
-			showConfirmationAlert(activity, R.string.confirm_delete_title, R.string.confirm_delete, R.string.delete, delete);
-		else
+		if(GlobalUserPreferences.confirmDeletePost){
+			showConfirmationAlert(
+					activity,
+					redraft ? R.string.sk_confirm_delete_and_redraft_title : R.string.confirm_delete_title,
+					redraft ? R.string.sk_confirm_delete_and_redraft : R.string.confirm_delete,
+					redraft ? R.string.sk_delete_and_redraft : R.string.delete,
+					delete);
+		}else{
 			delete.run();
+		}
 	}
 
 	public static void setRelationshipToActionButtonM3(Relationship relationship, Button button){

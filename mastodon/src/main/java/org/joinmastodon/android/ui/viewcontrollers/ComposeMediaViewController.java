@@ -152,9 +152,10 @@ public class ComposeMediaViewController{
 	}
 
 	public void onViewCreated(Bundle savedInstanceState){
-		if(savedInstanceState==null && !fragment.editingStatus.mediaAttachments.isEmpty()){
+		org.joinmastodon.android.model.Status prefillStatus=fragment.getPrefillStatus();
+		if(savedInstanceState==null && prefillStatus!=null && prefillStatus.mediaAttachments!=null && !prefillStatus.mediaAttachments.isEmpty()){
 			attachmentsScroller.setVisibility(View.VISIBLE);
-			for(Attachment att:fragment.editingStatus.mediaAttachments){
+			for(Attachment att:prefillStatus.mediaAttachments){
 				DraftMediaAttachment da=new DraftMediaAttachment();
 				da.serverAttachment=att;
 				da.description=att.description;

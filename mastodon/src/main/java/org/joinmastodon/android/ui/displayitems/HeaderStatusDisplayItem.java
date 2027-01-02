@@ -134,6 +134,13 @@ public class HeaderStatusDisplayItem extends BaseHeaderStatusDisplayItem{
 								.wrapProgress((Activity) item.context, R.string.loading, true)
 								.exec(item.accountID);
 					}
+				}else if(id==R.id.delete_and_redraft){
+					UiUtils.confirmDeletePost((Activity) item.context, item.accountID, item.status, true, s->{
+						Bundle args=new Bundle();
+						args.putString("account", item.accountID);
+						args.putParcelable("redraftStatus", Parcels.wrap(s!=null ? s : item.status));
+						Nav.go((Activity) item.context, ComposeFragment.class, args);
+					});
 				}else if(id==R.id.delete){
 					UiUtils.confirmDeletePost((Activity) item.context, item.accountID, item.status, s->{});
 				}else if(id==R.id.mute){
@@ -317,6 +324,7 @@ public class HeaderStatusDisplayItem extends BaseHeaderStatusDisplayItem{
 				}
 			}
 			menu.findItem(R.id.edit).setVisible(item.status!=null && isOwnPost);
+			menu.findItem(R.id.delete_and_redraft).setVisible(item.status!=null && isOwnPost);
 			menu.findItem(R.id.delete).setVisible(item.status!=null && isOwnPost);
 			menu.findItem(R.id.change_quote_policy).setVisible(item.status!=null && isOwnPost && item.status.quoteApproval!=null && (item.status.visibility==StatusPrivacy.PUBLIC || item.status.visibility==StatusPrivacy.UNLISTED));
 			menu.findItem(R.id.open_in_browser).setVisible(item.status!=null);

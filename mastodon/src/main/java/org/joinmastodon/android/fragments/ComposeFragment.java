@@ -98,6 +98,12 @@ import org.joinmastodon.android.ui.ExtendedPopupMenu;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.OutlineProviders;
 import org.joinmastodon.android.ui.PopupKeyboard;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.jsoup.nodes.Node;
+import org.jsoup.nodes.TextNode;
+import org.jsoup.select.NodeVisitor;
 import org.joinmastodon.android.ui.Snackbar;
 import org.joinmastodon.android.ui.displayitems.InlineStatusStatusDisplayItem;
 import org.joinmastodon.android.ui.displayitems.StatusDisplayItem;
@@ -217,6 +223,7 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 	public Instance instance;
 
 	public Status editingStatus;
+	public Status redraftStatus;
 	private boolean creatingView;
 	private boolean ignoreSelectionChanges=false;
 	private MenuItem publishButton;
@@ -333,6 +340,9 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 		if(getArguments().containsKey("editStatus")){
 			editingStatus=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "editStatus", Parcelable.class));
 		}
+		if(getArguments().containsKey("redraftStatus")){
+			redraftStatus=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "redraftStatus", Parcelable.class));
+		}
 		if(instance==null){
 			Nav.finish(this);
 			return;
@@ -395,6 +405,76 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 
 		if(getArguments().containsKey("quote"))
 			quotedStatus=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "quote", Parcelable.class));
+
+		if(savedInstanceState==null && draftToRestore==null && redraftStatus!=null){
+			applyRedraftMetadata(redraftStatus);
+		}
+	}
+
+	public Status getPrefillStatus(){
+		return editingStatus!=null ? editingStatus : redraftStatus;
+	}
+
+	private void applyRedraftMetadata(Status status){
+		String replyAnchor=resolveRedraftReplyAnchorId(status);
+		if(replyAnchor!=null)
+			restoredReplyToStatusId=replyAnchor;
+		if(status.visibility!=null){
+			statusVisibility=status.visibility;
+			restoredDraftVisibility=true;
+		}
+		if(status.quoteApproval!=null){
+			StatusQuotePolicy policy=status.quoteApproval.toQuotePolicy();
+			if(policy!=null){
+				statusQuotePolicy=policy;
+				restoredDraftQuotePolicy=true;
+			}
+		}
+		if(status.language!=null && !status.language.isEmpty()){
+			postLang=new ComposeLanguageAlertViewController.SelectedOption(-1, Locale.forLanguageTag(status.language), null);
+		}
+		if(quotedStatus==null && status.quote!=null){
+			if(status.quote.quotedStatus!=null){
+				quotedStatus=status.quote.quotedStatus;
+			}else if(status.quote.quotedStatusId!=null && !status.quote.quotedStatusId.isEmpty()){
+				restoredQuotedStatusId=status.quote.quotedStatusId;
+			}
+		}
+	}
+
+	static String resolveRedraftReplyAnchorId(Status status){
+		if(status==null || status.inReplyToId==null || status.inReplyToId.isEmpty())
+			return null;
+		return status.inReplyToId;
+	}
+
+	static String extractRedraftText(Status status){
+		if(status==null)
+			return "";
+		if(status.text!=null && !status.text.isEmpty())
+			return status.text;
+		if(status.content==null || status.content.isEmpty())
+			return "";
+		Document doc=Jsoup.parseBodyFragment(status.content);
+		StringBuilder sb=new StringBuilder();
+		doc.body().traverse(new NodeVisitor(){
+			@Override
+			public void head(Node node, int depth){
+				if(node instanceof TextNode tn){
+					sb.append(tn.text());
+				}else if(node instanceof Element el && "br".equals(el.tagName())){
+					sb.append('\n');
+				}
+			}
+
+			@Override
+			public void tail(Node node, int depth){
+				if(node instanceof Element el && "p".equals(el.tagName()) && el.nextSibling()!=null){
+					sb.append("\n\n");
+				}
+			}
+		});
+		return sb.toString().trim();
 	}
 
 	@Override
@@ -569,7 +649,13 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 			spoilerWrap.setVisibility(View.VISIBLE);
 			spoilerEdit.setText(getArguments().getString("sourceSpoiler", editingStatus.spoilerText));
 			spoilerBtn.setSelected(true);
-		}else if(savedInstanceState==null && draftToRestore==null && editingStatus==null){
+		}else if(savedInstanceState==null && redraftStatus!=null && (!TextUtils.isEmpty(redraftStatus.spoilerText) || redraftStatus.sensitive)){
+			hasSpoiler=true;
+			spoilerWrap.setVisibility(View.VISIBLE);
+			if(!TextUtils.isEmpty(redraftStatus.spoilerText))
+				spoilerEdit.setText(redraftStatus.spoilerText);
+			spoilerBtn.setSelected(true);
+		}else if(savedInstanceState==null && draftToRestore==null && editingStatus==null && redraftStatus==null){
 			Preferences prefs=AccountSessionManager.get(accountID).preferences;
 			if(prefs!=null && prefs.postingDefaultSpoilerField){
 				hasSpoiler=true;
@@ -1069,6 +1155,16 @@ public class ComposeFragment extends MastodonToolbarFragment implements ComposeE
 				mainEditText.setSelection(mainEditText.length());
 				ignoreSelectionChanges=false;
 				mediaViewController.onViewCreated(savedInstanceState);
+			}else if(draftToRestore==null && redraftStatus!=null){
+				String redraftText=extractRedraftText(redraftStatus);
+				if(!TextUtils.isEmpty(redraftText)){
+					mainEditText.setText(redraftText);
+					ignoreSelectionChanges=true;
+					mainEditText.setSelection(mainEditText.length());
+					ignoreSelectionChanges=false;
+				}
+				mediaViewController.onViewCreated(savedInstanceState);
+				updateCharCounter();
 			}else{
 				String prefilledText=getArguments().getString("prefilledText");
 				if(draftToRestore==null && !TextUtils.isEmpty(prefilledText)){
