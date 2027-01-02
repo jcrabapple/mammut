@@ -16,6 +16,7 @@ import org.joinmastodon.android.model.Account;
 import org.joinmastodon.android.model.FilterContext;
 import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.ui.drawables.EmptyDrawable;
+import org.joinmastodon.android.ui.utils.HideableSingleViewRecyclerAdapter;
 import org.joinmastodon.android.ui.views.FilterChipView;
 import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
@@ -24,6 +25,7 @@ import java.util.Collections;
 import java.util.List;
 
 import androidx.recyclerview.widget.RecyclerView;
+import me.grishka.appkit.api.ErrorResponse;
 import me.grishka.appkit.api.SimpleCallback;
 import me.grishka.appkit.utils.MergeRecyclerAdapter;
 import me.grishka.appkit.utils.SingleViewRecyclerAdapter;
@@ -31,9 +33,10 @@ import me.grishka.appkit.utils.V;
 
 public class AccountTimelineFragment extends StatusListFragment{
 	private Account user;
-	private GetAccountStatuses.Filter filter;
+	private ProfileFilterInlineState<GetAccountStatuses.Filter> filterState;
 	private HorizontalScrollView filtersBar;
 	private FilterChipView defaultFilter, withRepliesFilter, mediaFilter;
+	private HideableSingleViewRecyclerAdapter inlineLoadingAdapter, inlineEmptyAdapter;
 
 	public AccountTimelineFragment(){
 		setListLayoutId(R.layout.recycler_fragment_no_refresh);
@@ -54,13 +57,13 @@ public class AccountTimelineFragment extends StatusListFragment{
 	@Override
 	public void onAttach(Activity activity){
 		user=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "profileAccount", Parcelable.class));
-		filter=GetAccountStatuses.Filter.DEFAULT;
+		filterState=new ProfileFilterInlineState<>(GetAccountStatuses.Filter.DEFAULT);
 		super.onAttach(activity);
 	}
 
 	@Override
 	protected void doLoadData(int offset, int count){
-		currentRequest=new GetAccountStatuses(user.id, offset>0 ? getMaxID() : null, null, count, filter, null)
+		currentRequest=new GetAccountStatuses(user.id, offset>0 ? getMaxID() : null, null, count, filterState.getCurrentFilter(), null)
 				.setCallback(new SimpleCallback<>(this){
 					@Override
 					public void onSuccess(List<Status> result){
@@ -72,6 +75,20 @@ public class AccountTimelineFragment extends StatusListFragment{
 					}
 				})
 				.exec(accountID);
+	}
+
+	@Override
+	protected void onDataLoaded(List<Status> d, boolean more){
+		super.onDataLoaded(d, more);
+		filterState.onDataLoaded(displayItems.isEmpty(), d.isEmpty(), more);
+		syncInlineStateAdapters();
+	}
+
+	@Override
+	public void onError(ErrorResponse error){
+		filterState.onError();
+		syncInlineStateAdapters();
+		super.onError(error);
 	}
 
 	@Override
@@ -90,6 +107,7 @@ public class AccountTimelineFragment extends StatusListFragment{
 	protected void onStatusCreated(Status status){
 		if(!AccountSessionManager.getInstance().isSelf(accountID, user) || !AccountSessionManager.getInstance().isSelf(accountID, status.account))
 			return;
+		GetAccountStatuses.Filter filter=filterState.getCurrentFilter();
 		if(filter==GetAccountStatuses.Filter.DEFAULT){
 			// Keep replies to self, discard all other replies
 			if(status.inReplyToAccountId!=null && !status.inReplyToAccountId.equals(AccountSessionManager.getInstance().getAccount(accountID).self.id))
@@ -99,6 +117,8 @@ public class AccountTimelineFragment extends StatusListFragment{
 				return;
 		}
 		prependItems(Collections.singletonList(status), true);
+		filterState.onItemsPrepended(displayItems.isEmpty());
+		syncInlineStateAdapters();
 	}
 
 	@Override
@@ -116,6 +136,7 @@ public class AccountTimelineFragment extends StatusListFragment{
 		filtersLayout.setDividerDrawable(new EmptyDrawable(V.dp(8), 1));
 		filtersLayout.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
 
+		GetAccountStatuses.Filter filter=filterState.getCurrentFilter();
 		defaultFilter=new FilterChipView(getActivity());
 		defaultFilter.setText(R.string.posts);
 		defaultFilter.setTag(GetAccountStatuses.Filter.DEFAULT);
@@ -137,10 +158,23 @@ public class AccountTimelineFragment extends StatusListFragment{
 		mediaFilter.setOnClickListener(this::onFilterClick);
 		filtersLayout.addView(mediaFilter);
 
+		inlineLoadingAdapter=ProfileFilterInlineState.createInlineLoadingAdapter(getActivity());
+		inlineEmptyAdapter=ProfileFilterInlineState.createInlineEmptyAdapter(getActivity());
+		syncInlineStateAdapters();
+
 		MergeRecyclerAdapter mergeAdapter=new MergeRecyclerAdapter();
 		mergeAdapter.addAdapter(new SingleViewRecyclerAdapter(filtersBar));
 		mergeAdapter.addAdapter(super.getAdapter());
+		mergeAdapter.addAdapter(inlineLoadingAdapter);
+		mergeAdapter.addAdapter(inlineEmptyAdapter);
 		return mergeAdapter;
+	}
+
+	private void syncInlineStateAdapters(){
+		if(inlineLoadingAdapter!=null)
+			inlineLoadingAdapter.setVisible(filterState.isLoadingVisible());
+		if(inlineEmptyAdapter!=null)
+			inlineEmptyAdapter.setVisible(filterState.isEmptyVisible());
 	}
 
 	private FilterChipView getViewForFilter(GetAccountStatuses.Filter filter){
@@ -153,24 +187,25 @@ public class AccountTimelineFragment extends StatusListFragment{
 	}
 
 	private void onFilterClick(View v){
+		GetAccountStatuses.Filter prevFilter=filterState.getCurrentFilter();
 		GetAccountStatuses.Filter newFilter=(GetAccountStatuses.Filter) v.getTag();
-		if(newFilter==filter)
+		if(!filterState.selectFilter(newFilter))
 			return;
 		// TODO maybe cache the filtered timelines that were already loaded?
 		if(currentRequest!=null){
 			currentRequest.cancel();
 			currentRequest=null;
 		}
-		getViewForFilter(filter).setSelected(false);
-		filter=newFilter;
+		getViewForFilter(prevFilter).setSelected(false);
 		v.setSelected(true);
-		data.clear();
 		preloadedData.clear();
 		int size=displayItems.size();
-		displayItems.clear();
-		adapter.notifyItemRangeRemoved(0, size);
+		onClearItems();
+		if(size>0)
+			adapter.notifyItemRangeRemoved(0, size);
 		loaded=false;
 		dataLoading=true;
+		syncInlineStateAdapters();
 		doLoadData();
 	}
 

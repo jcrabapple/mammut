@@ -21,11 +21,15 @@ import org.joinmastodon.android.model.FilterContext;
 import org.joinmastodon.android.model.HeaderPaginationList;
 import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.ui.drawables.EmptyDrawable;
+import org.joinmastodon.android.ui.utils.HideableSingleViewRecyclerAdapter;
 import org.joinmastodon.android.ui.views.FilterChipView;
 import org.joinmastodon.android.utils.BundleIntentCompat;
 import org.parceler.Parcels;
 
+import java.util.List;
+
 import androidx.recyclerview.widget.RecyclerView;
+import me.grishka.appkit.api.ErrorResponse;
 import me.grishka.appkit.api.SimpleCallback;
 import me.grishka.appkit.utils.MergeRecyclerAdapter;
 import me.grishka.appkit.utils.SingleViewRecyclerAdapter;
@@ -33,10 +37,10 @@ import me.grishka.appkit.utils.V;
 
 public class SavedPostsTimelineFragment extends StatusListFragment{
 	private Account user;
-	private Mode mode;
+	private ProfileFilterInlineState<Mode> filterState;
 	private HorizontalScrollView filtersBar;
 	private FilterChipView favoritesChip, bookmarksChip;
-	private String nextPageMaxID;
+	private HideableSingleViewRecyclerAdapter inlineLoadingAdapter, inlineEmptyAdapter;
 
 	public SavedPostsTimelineFragment(){
 		setListLayoutId(R.layout.recycler_fragment_no_refresh);
@@ -57,13 +61,14 @@ public class SavedPostsTimelineFragment extends StatusListFragment{
 	@Override
 	public void onAttach(Activity activity){
 		user=Parcels.unwrap(BundleIntentCompat.getParcelable(getArguments(), "profileAccount", Parcelable.class));
-		mode=Mode.FAVORITES;
+		filterState=new ProfileFilterInlineState<>(Mode.FAVORITES);
 		super.onAttach(activity);
 	}
 
 	@Override
 	protected void doLoadData(int offset, int count){
-		currentRequest=(switch(mode){
+		String nextPageMaxID=filterState.getNextPageMaxID();
+		currentRequest=(switch(filterState.getCurrentFilter()){
 			case FAVORITES -> new GetFavoritedStatuses(offset>0 ? nextPageMaxID : null, count);
 			case BOOKMARKS -> new GetBookmarkedStatuses(offset>0 ? nextPageMaxID : null, count);
 		}).setCallback(new SimpleCallback<>(this){
@@ -73,9 +78,23 @@ public class SavedPostsTimelineFragment extends StatusListFragment{
 					return;
 				AccountSessionManager.get(accountID).filterStatuses(result, FilterContext.ACCOUNT);
 				onDataLoaded(result, result.nextPageUri!=null);
-				nextPageMaxID=result.getNextPageMaxID();
+				filterState.setNextPageMaxID(result.getNextPageMaxID());
 			}
 		}).exec(accountID);
+	}
+
+	@Override
+	protected void onDataLoaded(List<Status> d, boolean more){
+		super.onDataLoaded(d, more);
+		filterState.onDataLoaded(displayItems.isEmpty(), d.isEmpty(), more);
+		syncInlineStateAdapters();
+	}
+
+	@Override
+	public void onError(ErrorResponse error){
+		filterState.onError();
+		syncInlineStateAdapters();
+		super.onError(error);
 	}
 
 	@Override
@@ -110,6 +129,7 @@ public class SavedPostsTimelineFragment extends StatusListFragment{
 		filtersLayout.setDividerDrawable(new EmptyDrawable(V.dp(8), 1));
 		filtersLayout.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
 
+		Mode mode=filterState.getCurrentFilter();
 		favoritesChip=new FilterChipView(getActivity());
 		favoritesChip.setText(R.string.your_favorites);
 		favoritesChip.setTag(Mode.FAVORITES);
@@ -134,11 +154,24 @@ public class SavedPostsTimelineFragment extends StatusListFragment{
 		FrameLayout bannerW=new FrameLayout(getActivity());
 		bannerW.addView(banner);
 
+		inlineLoadingAdapter=ProfileFilterInlineState.createInlineLoadingAdapter(getActivity());
+		inlineEmptyAdapter=ProfileFilterInlineState.createInlineEmptyAdapter(getActivity());
+		syncInlineStateAdapters();
+
 		MergeRecyclerAdapter mergeAdapter=new MergeRecyclerAdapter();
 		mergeAdapter.addAdapter(new SingleViewRecyclerAdapter(bannerW));
 		mergeAdapter.addAdapter(new SingleViewRecyclerAdapter(filtersBar));
 		mergeAdapter.addAdapter(super.getAdapter());
+		mergeAdapter.addAdapter(inlineLoadingAdapter);
+		mergeAdapter.addAdapter(inlineEmptyAdapter);
 		return mergeAdapter;
+	}
+
+	private void syncInlineStateAdapters(){
+		if(inlineLoadingAdapter!=null)
+			inlineLoadingAdapter.setVisible(filterState.isLoadingVisible());
+		if(inlineEmptyAdapter!=null)
+			inlineEmptyAdapter.setVisible(filterState.isEmptyVisible());
 	}
 
 	private FilterChipView getViewForMode(Mode mode){
@@ -149,27 +182,28 @@ public class SavedPostsTimelineFragment extends StatusListFragment{
 	}
 
 	private void onFilterClick(View v){
+		Mode prevMode=filterState.getCurrentFilter();
 		Mode newMode=(Mode) v.getTag();
-		if(newMode==mode)
+		if(!filterState.selectFilter(newMode))
 			return;
 		if(currentRequest!=null){
 			currentRequest.cancel();
 			currentRequest=null;
 		}
-		getViewForMode(mode).setSelected(false);
-		mode=newMode;
+		getViewForMode(prevMode).setSelected(false);
 		v.setSelected(true);
-		data.clear();
 		preloadedData.clear();
 		int size=displayItems.size();
-		displayItems.clear();
-		adapter.notifyItemRangeRemoved(0, size);
+		onClearItems();
+		if(size>0)
+			adapter.notifyItemRangeRemoved(0, size);
 		loaded=false;
 		dataLoading=true;
+		syncInlineStateAdapters();
 		doLoadData();
 	}
 
-	private enum Mode{
+	enum Mode{
 		FAVORITES,
 		BOOKMARKS
 	}
@@ -182,6 +216,7 @@ public class SavedPostsTimelineFragment extends StatusListFragment{
 
 	@Override
 	public Uri getWebUri(Uri.Builder base) {
+		Mode mode=filterState!=null ? filterState.getCurrentFilter() : null;
 		// May someone forgive me for writing this if statement
 		if(mode==null)
 			return base.path("/bookmarks").build();
