@@ -64,6 +64,7 @@ public class DiscoverFragment extends AppKitFragment implements ScrollableToTop{
 	private Intent scannerIntent;
 	private Runnable searchExitCallback=this::exitSearch;
 	private SearchResult.Type searchFilter;
+	private boolean syncingSearchTabBar;
 
 	@Override
 	public void onCreate(Bundle savedInstanceState){
@@ -226,12 +227,16 @@ public class DiscoverFragment extends AppKitFragment implements ScrollableToTop{
 		searchTabLayout.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener(){
 			@Override
 			public void onTabSelected(TabLayout.Tab tab){
+				if(syncingSearchTabBar)
+					return;
 				searchFilter=switch(tab.getPosition()){
 					case 0 -> SearchResult.Type.STATUS;
 					case 1 -> SearchResult.Type.HASHTAG;
 					case 2 -> SearchResult.Type.ACCOUNT;
 					default -> throw new IllegalStateException("Unexpected value: " + tab.getPosition());
 				};
+				if(currentQuery==null || currentQuery.isBlank())
+					return;
 				searchFragment.setQuery(currentQuery, searchFilter);
 			}
 
@@ -244,7 +249,14 @@ public class DiscoverFragment extends AppKitFragment implements ScrollableToTop{
 
 		NestedRecyclerScrollView scroller=view.findViewById(R.id.scroller);
 		scroller.setScrollableChildSupplier(()->{
-			View fragmentView=getFragmentForPage(tabLayout.getSelectedTabPosition()).getView();
+			Fragment activeTabFragment=null;
+			if(!searchActive){
+				int selectedTab=tabLayout.getSelectedTabPosition();
+				if(selectedTab>=0)
+					activeTabFragment=getFragmentForPage(selectedTab);
+			}
+			Fragment targetFragment=resolveScrollableTargetFragment(searchActive, searchFragment, activeTabFragment);
+			View fragmentView=targetFragment==null ? null : targetFragment.getView();
 			return fragmentView==null ? null : fragmentView.findViewById(R.id.list);
 		});
 		scroller.setTakePriorityOverChildViews(true);
@@ -354,6 +366,11 @@ public class DiscoverFragment extends AppKitFragment implements ScrollableToTop{
 		}
 	}
 
+	@Nullable
+	static Fragment resolveScrollableTargetFragment(boolean searchActive, @Nullable Fragment searchFragment, @Nullable Fragment activeTabFragment){
+		return searchActive ? searchFragment : activeTabFragment;
+	}
+
 	private void updateSearchTabBar(){
 		int tab=switch(searchFilter){
 			case STATUS -> 0;
@@ -362,7 +379,12 @@ public class DiscoverFragment extends AppKitFragment implements ScrollableToTop{
 		};
 		if(searchTabLayout.getSelectedTabPosition()==tab)
 			return;
-		searchTabLayout.selectTab(searchTabLayout.getTabAt(tab));
+		syncingSearchTabBar=true;
+		try{
+			searchTabLayout.selectTab(searchTabLayout.getTabAt(tab));
+		}finally{
+			syncingSearchTabBar=false;
+		}
 	}
 
 	private class DiscoverPagerAdapter extends RecyclerView.Adapter<SimpleViewHolder>{

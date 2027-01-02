@@ -51,7 +51,6 @@ public class SearchFragment extends BaseStatusListFragment<SearchResult>{
 		if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.N)
 			setRetainInstance(true);
 		setEmptyText(R.string.no_search_results);
-		loadData();
 	}
 
 	@Override
@@ -186,7 +185,7 @@ public class SearchFragment extends BaseStatusListFragment<SearchResult>{
 	}
 
 	public void setQuery(String q, SearchResult.Type filter){
-		if(q.isBlank())
+		if(q==null || q.isBlank())
 			return;
 		if(currentRequest!=null){
 			currentRequest.cancel();
@@ -198,6 +197,7 @@ public class SearchFragment extends BaseStatusListFragment<SearchResult>{
 		else
 			currentFilter=EnumSet.of(filter);
 		refreshing=true;
+		showProgress();
 		loadData();
 	}
 
@@ -232,11 +232,6 @@ public class SearchFragment extends BaseStatusListFragment<SearchResult>{
 		if(imm.isActive()){
 			imm.hideSoftInputFromWindow(getActivity().getWindow().getDecorView().getWindowToken(), 0);
 		}
-	}
-
-	@FunctionalInterface
-	public interface ProgressVisibilityListener{
-		void onProgressVisibilityChanged(boolean visible);
 	}
 
 	// MOSHIDON:
