@@ -24,7 +24,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -146,21 +145,8 @@ public class AltTextGeneratorClient{
 	 */
 	@Nullable
 	public static String normalizeBaseUrl(@Nullable String url){
-		if(url==null)
-			return null;
-		String u=url.trim();
-		if(!u.regionMatches(true, 0, "https://", 0, 8))
-			return null;
-		while(u.endsWith("/"))
-			u=u.substring(0, u.length()-1);
-		if(u.length()<=8)
-			return null;
-		HttpUrl parsed=HttpUrl.parse(u);
-		if(parsed==null || !parsed.isHttps() || parsed.host().isEmpty())
-			return null;
-		if(!parsed.encodedUsername().isEmpty() || !parsed.encodedPassword().isEmpty())
-			return null;
-		if(parsed.encodedQuery()!=null || parsed.fragment()!=null)
+		HttpUrl parsed=ExternalHttpUtils.parseStrictHttpsUrl(url);
+		if(parsed==null)
 			return null;
 
 		String canonical=parsed.toString();
@@ -511,20 +497,6 @@ public class AltTextGeneratorClient{
 				"Endpoint or model not found (HTTP 404). Check your API URL and selected model.");
 	}
 
-	static String readCapped(InputStream in, int maxBytes) throws IOException{
-		ByteArrayOutputStream out=new ByteArrayOutputStream();
-		byte[] buf=new byte[8192];
-		int total=0;
-		int read;
-		while((read=in.read(buf))!=-1){
-			total+=read;
-			if(total>maxBytes)
-				throw new IOException("Response exceeds "+maxBytes+" bytes");
-			out.write(buf, 0, read);
-		}
-		return out.toString(StandardCharsets.UTF_8.name());
-	}
-
 	private static OkHttpClient clientWithTimeout(){
 		return MastodonAPIController.getHttpClient().newBuilder()
 				.readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -568,7 +540,7 @@ public class AltTextGeneratorClient{
 					if(handle.isCanceled())
 						return;
 					String body=response.body()!=null
-							? readCapped(response.body().byteStream(), MAX_MODELS_RESPONSE_BYTES)
+							? ExternalHttpUtils.readCapped(response.body().byteStream(), MAX_MODELS_RESPONSE_BYTES)
 							: "";
 					if(!response.isSuccessful()){
 						String msg=extractErrorMessage(response.code(), body);
@@ -672,7 +644,7 @@ public class AltTextGeneratorClient{
 						if(handle.isCanceled())
 							return;
 						String body=response.body()!=null
-								? readCapped(response.body().byteStream(), MAX_CHAT_RESPONSE_BYTES)
+								? ExternalHttpUtils.readCapped(response.body().byteStream(), MAX_CHAT_RESPONSE_BYTES)
 								: "";
 						if(!response.isSuccessful()){
 							String msg=extractErrorMessage(response.code(), body);

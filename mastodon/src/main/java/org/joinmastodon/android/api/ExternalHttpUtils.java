@@ -6,17 +6,72 @@ import com.google.gson.JsonParser;
 
 import org.joinmastodon.android.ui.utils.UiUtils;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+
 import androidx.annotation.Nullable;
 import me.grishka.appkit.api.Callback;
+import okhttp3.HttpUrl;
 
 /**
- * Shared HTTP error extraction and cancellation-aware UI callback delivery for standalone
- * external HTTP clients in {@code org.joinmastodon.android.api}.
+ * Shared strict HTTPS URL validation, capped response stream reading, HTTP error extraction,
+ * and cancellation-aware UI callback delivery for standalone external HTTP clients in
+ * {@code org.joinmastodon.android.api}.
  */
 final class ExternalHttpUtils{
 	static final int MAX_ERROR_MESSAGE_LENGTH=320;
 
 	private ExternalHttpUtils(){}
+
+	@Nullable
+	static HttpUrl parseStrictHttpsUrl(@Nullable String raw){
+		return parseStrictHttpsUrl(raw, true, false, false);
+	}
+
+	@Nullable
+	static HttpUrl parseStrictHttpsUrl(
+			@Nullable String raw,
+			boolean stripTrailingSlashes,
+			boolean allowQuery,
+			boolean allowFragment){
+		if(raw==null)
+			return null;
+		String u=raw.trim();
+		if(!u.regionMatches(true, 0, "https://", 0, 8))
+			return null;
+		if(stripTrailingSlashes){
+			while(u.endsWith("/"))
+				u=u.substring(0, u.length()-1);
+		}
+		if(u.length()<=8)
+			return null;
+		HttpUrl parsed=HttpUrl.parse(u);
+		if(parsed==null || !parsed.isHttps() || parsed.host().isEmpty())
+			return null;
+		if(!parsed.encodedUsername().isEmpty() || !parsed.encodedPassword().isEmpty())
+			return null;
+		if(!allowQuery && parsed.encodedQuery()!=null)
+			return null;
+		if(!allowFragment && parsed.fragment()!=null)
+			return null;
+		return parsed;
+	}
+
+	static String readCapped(InputStream in, int maxBytes) throws IOException{
+		ByteArrayOutputStream out=new ByteArrayOutputStream();
+		byte[] buf=new byte[8192];
+		int total=0;
+		int read;
+		while((read=in.read(buf))!=-1){
+			total+=read;
+			if(total>maxBytes)
+				throw new IOException("Response exceeds "+maxBytes+" bytes");
+			out.write(buf, 0, read);
+		}
+		return out.toString(StandardCharsets.UTF_8.name());
+	}
 
 	static String extractErrorMessage(
 			int httpCode,

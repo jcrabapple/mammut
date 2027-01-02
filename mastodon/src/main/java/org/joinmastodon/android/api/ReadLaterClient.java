@@ -22,10 +22,7 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.nodes.TextNode;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -278,21 +275,8 @@ public final class ReadLaterClient{
 	 */
 	@Nullable
 	public static String normalizeServerBaseUrl(@Nullable String raw){
-		if(raw==null)
-			return null;
-		String u=raw.trim();
-		if(!u.regionMatches(true, 0, "https://", 0, 8))
-			return null;
-		while(u.endsWith("/"))
-			u=u.substring(0, u.length()-1);
-		if(u.length()<=8)
-			return null;
-		HttpUrl parsed=HttpUrl.parse(u);
-		if(parsed==null || !parsed.isHttps() || parsed.host().isEmpty())
-			return null;
-		if(!parsed.encodedUsername().isEmpty() || !parsed.encodedPassword().isEmpty())
-			return null;
-		if(parsed.encodedQuery()!=null || parsed.fragment()!=null)
+		HttpUrl parsed=ExternalHttpUtils.parseStrictHttpsUrl(raw);
+		if(parsed==null)
 			return null;
 
 		String canonical=parsed.toString();
@@ -317,21 +301,8 @@ public final class ReadLaterClient{
 	 */
 	@Nullable
 	public static String normalizeWebhookUrl(@Nullable String raw){
-		if(raw==null)
-			return null;
-		String u=raw.trim();
-		if(!u.regionMatches(true, 0, "https://", 0, 8))
-			return null;
-		if(u.length()<=8)
-			return null;
-		HttpUrl parsed=HttpUrl.parse(u);
-		if(parsed==null || !parsed.isHttps() || parsed.host().isEmpty())
-			return null;
-		if(!parsed.encodedUsername().isEmpty() || !parsed.encodedPassword().isEmpty())
-			return null;
-		if(parsed.fragment()!=null)
-			return null;
-		return parsed.toString();
+		HttpUrl parsed=ExternalHttpUtils.parseStrictHttpsUrl(raw, false, true, false);
+		return parsed!=null ? parsed.toString() : null;
 	}
 
 	/** Parse comma/semicolon-separated default tags, stripping leading {@code #} and deduplicating. */
@@ -1084,7 +1055,7 @@ public final class ReadLaterClient{
 			throw new IOException("Canceled");
 		try(Response response=call.execute()){
 			String body=response.body()!=null
-					? readCapped(response.body().byteStream(), MAX_RESPONSE_BYTES)
+					? ExternalHttpUtils.readCapped(response.body().byteStream(), MAX_RESPONSE_BYTES)
 					: "";
 			if(!response.isSuccessful()){
 				throw new HttpFailureException(response.code(), extractErrorMessage(response.code(), body));
@@ -1146,20 +1117,6 @@ public final class ReadLaterClient{
 		synchronized(STATE_LOCK){
 			SAVED_KEYS.put(key, Boolean.TRUE);
 		}
-	}
-
-	static String readCapped(InputStream in, int maxBytes) throws IOException{
-		ByteArrayOutputStream out=new ByteArrayOutputStream();
-		byte[] buf=new byte[8192];
-		int total=0;
-		int read;
-		while((read=in.read(buf))!=-1){
-			total+=read;
-			if(total>maxBytes)
-				throw new IOException("Response exceeds "+maxBytes+" bytes");
-			out.write(buf, 0, read);
-		}
-		return out.toString(StandardCharsets.UTF_8.name());
 	}
 
 	private static void handleFailureException(Handle handle, Callback<?> callback, Exception e, String fallbackMsg){

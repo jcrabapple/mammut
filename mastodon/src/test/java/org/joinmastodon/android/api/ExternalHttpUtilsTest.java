@@ -2,7 +2,15 @@ package org.joinmastodon.android.api;
 
 import org.junit.Test;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+
+import okhttp3.HttpUrl;
+
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -95,5 +103,101 @@ public class ExternalHttpUtilsTest{
 		assertEquals("Endpoint not found (HTTP 404). Check your server URL.",
 				ReadLaterClient.extractErrorMessage(404, null));
 		assertTrue(ReadLaterClient.extractErrorMessage(502, "").contains("Server error (HTTP 502)"));
+	}
+
+	@Test
+	public void parseStrictHttpsUrlDefaultOverloadValidatesAndTrims(){
+		HttpUrl bare=ExternalHttpUtils.parseStrictHttpsUrl("  HTTPS://Example.COM/api///  ");
+		assertNotNull(bare);
+		assertEquals("https://example.com/api", bare.toString());
+
+		HttpUrl withPort=ExternalHttpUtils.parseStrictHttpsUrl("https://example.com:8443/v1/");
+		assertNotNull(withPort);
+		assertEquals("https://example.com:8443/v1", withPort.toString());
+
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl(null));
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl(""));
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("   "));
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("https://"));
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("https:///"));
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("http://example.com"));
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("ftp://example.com"));
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("example.com"));
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("https://my server.com"));
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("https://[bad"));
+	}
+
+	@Test
+	public void parseStrictHttpsUrlRejectsCredentialsRegardlessOfFlags(){
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("https://user:pass@example.com"));
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("https://user@example.com"));
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("https://:pass@example.com"));
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("https://user:pass@example.com?k=v#frag", false, true, true));
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("https://user@example.com", true, true, true));
+	}
+
+	@Test
+	public void parseStrictHttpsUrlRespectsTrailingSlashQueryAndFragmentFlags(){
+		// Default overload rejects query and fragment.
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("https://example.com/hook?token=abc"));
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("https://example.com/hook#section"));
+
+		// Webhook mode: preserve trailing slash, allow query, reject fragment.
+		HttpUrl webhook=ExternalHttpUtils.parseStrictHttpsUrl("https://hooks.example.com/v1/?token=abc", false, true, false);
+		assertNotNull(webhook);
+		assertEquals("https://hooks.example.com/v1/?token=abc", webhook.toString());
+
+		HttpUrl webhookTrailingSlash=ExternalHttpUtils.parseStrictHttpsUrl("https://hooks.example.com/v1/", false, true, false);
+		assertNotNull(webhookTrailingSlash);
+		assertEquals("https://hooks.example.com/v1/", webhookTrailingSlash.toString());
+
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("https://hooks.example.com/v1?token=abc#frag", false, true, false));
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("https:///", false, true, false));
+
+		// Origin mode: strip trailing slashes, allow query and fragment.
+		HttpUrl origin=ExternalHttpUtils.parseStrictHttpsUrl("https://scrobble.example.com/user?x=1#top", true, true, true);
+		assertNotNull(origin);
+		assertEquals("scrobble.example.com", origin.host());
+		assertEquals("x=1", origin.encodedQuery());
+		assertEquals("top", origin.fragment());
+
+		// Fragment allowed while query rejected.
+		HttpUrl fragmentOnly=ExternalHttpUtils.parseStrictHttpsUrl("https://example.com/path#frag", true, false, true);
+		assertNotNull(fragmentOnly);
+		assertEquals("frag", fragmentOnly.fragment());
+		assertNull(ExternalHttpUtils.parseStrictHttpsUrl("https://example.com/path?a=1#frag", true, false, true));
+	}
+
+	@Test
+	public void readCappedHandlesEmptyUtf8BoundaryAndOversize() throws IOException{
+		assertEquals("", ExternalHttpUtils.readCapped(new ByteArrayInputStream(new byte[0]), 0));
+
+		String utf8="héllo 🌍";
+		byte[] utf8Bytes=utf8.getBytes(StandardCharsets.UTF_8);
+		assertEquals(utf8, ExternalHttpUtils.readCapped(new ByteArrayInputStream(utf8Bytes), utf8Bytes.length));
+
+		// Multi-chunk input exceeding the 8192-byte internal buffer succeeds at exact boundary.
+		byte[] exactLarge=new byte[10000];
+		Arrays.fill(exactLarge, (byte) 'x');
+		assertEquals(10000, ExternalHttpUtils.readCapped(new ByteArrayInputStream(exactLarge), 10000).length());
+
+		// One byte over maxBytes throws IOException.
+		boolean threwSmall=false;
+		try{
+			ExternalHttpUtils.readCapped(new ByteArrayInputStream(new byte[65]), 64);
+		}catch(IOException expected){
+			threwSmall=true;
+			assertEquals("Response exceeds 64 bytes", expected.getMessage());
+		}
+		assertTrue(threwSmall);
+
+		boolean threwLarge=false;
+		try{
+			ExternalHttpUtils.readCapped(new ByteArrayInputStream(new byte[10001]), 10000);
+		}catch(IOException expected){
+			threwLarge=true;
+			assertEquals("Response exceeds 10000 bytes", expected.getMessage());
+		}
+		assertTrue(threwLarge);
 	}
 }
