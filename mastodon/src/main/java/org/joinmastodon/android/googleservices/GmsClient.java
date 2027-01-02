@@ -20,6 +20,7 @@ import com.google.android.gms.common.internal.IGmsServiceBroker;
 import com.google.android.gms.common.moduleinstall.internal.IModuleInstallService;
 
 import org.joinmastodon.android.utils.BundleIntentCompat;
+import org.joinmastodon.android.utils.PackageManagerCompat;
 
 import java.util.function.Function;
 
@@ -100,7 +101,7 @@ public class GmsClient{
 	public static boolean isGooglePlayServicesAvailable(Context context){
 		PackageManager pm=context.getPackageManager();
 		try{
-			pm.getPackageInfo("com.google.android.gms", 0);
+			PackageManagerCompat.getPackageInfo(pm, "com.google.android.gms", 0);
 			return true;
 		}catch(PackageManager.NameNotFoundException e){
 			return false;

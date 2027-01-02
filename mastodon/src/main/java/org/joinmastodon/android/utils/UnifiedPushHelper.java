@@ -1,6 +1,7 @@
 package org.joinmastodon.android.utils;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.util.Log;
 import android.widget.Toast;
 
@@ -34,8 +35,9 @@ public class UnifiedPushHelper{
 
 	public static String getDistributorLabel(@NonNull Context context, String packageName){
 		try{
-			return context.getPackageManager().getApplicationLabel(
-					context.getPackageManager().getApplicationInfo(packageName, 0)).toString();
+			PackageManager pm=context.getPackageManager();
+			return pm.getApplicationLabel(
+					PackageManagerCompat.getApplicationInfo(pm, packageName, 0)).toString();
 		}catch(Exception x){
 			return packageName;
 		}

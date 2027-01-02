@@ -9,6 +9,7 @@ import android.os.Build;
 import android.util.Log;
 
 import org.joinmastodon.android.BuildConfig;
+import org.joinmastodon.android.utils.PackageManagerCompat;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -150,7 +151,7 @@ public final class SelfUpdateVerifier{
 		int flags=Build.VERSION.SDK_INT>=Build.VERSION_CODES.P
 				? PackageManager.GET_SIGNING_CERTIFICATES
 				: PackageManager.GET_SIGNATURES;
-		PackageInfo archiveInfo=pm.getPackageArchiveInfo(apkFile.getAbsolutePath(), flags);
+		PackageInfo archiveInfo=PackageManagerCompat.getPackageArchiveInfo(pm, apkFile.getAbsolutePath(), flags);
 		if(archiveInfo==null){
 			Log.w(TAG, "verifyApkFile: unable to parse archive info");
 			return false;
@@ -169,7 +170,7 @@ public final class SelfUpdateVerifier{
 
 		PackageInfo installedInfo;
 		try{
-			installedInfo=pm.getPackageInfo(context.getPackageName(), flags);
+			installedInfo=PackageManagerCompat.getPackageInfo(pm, context.getPackageName(), flags);
 		}catch(PackageManager.NameNotFoundException x){
 			Log.w(TAG, "verifyApkFile: could not query installed package", x);
 			return false;
