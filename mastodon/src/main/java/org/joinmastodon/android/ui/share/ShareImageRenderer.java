@@ -212,6 +212,8 @@ public class ShareImageRenderer{
 	private Space pollSpace;
 	private int pollTopInCard;
 	private TextView pollQuestion;
+	private TextView pollEllipsis;
+	private TextView pollContinueLine;
 	private TextView[] pollOptionLabels;
 	private int[] pollOptionHeights;
 	private int pollOptionLabelWidth;
@@ -263,6 +265,8 @@ public class ShareImageRenderer{
 		pollSpace=null;
 		pollTopInCard=0;
 		pollQuestion=null;
+		pollEllipsis=null;
+		pollContinueLine=null;
 		pollOptionLabels=null;
 		pollOptionHeights=null;
 		pollOptionLabelWidth=0;
@@ -568,9 +572,14 @@ public class ShareImageRenderer{
 		buildFooter();
 
 		card.measure(cardWidthSpec, unspecified);
-		if(card.getMeasuredHeight()>MAX_HEIGHT && body!=null){
-			truncateBody(body, bodyText);
-			card.measure(cardWidthSpec, unspecified);
+		if(card.getMeasuredHeight()>MAX_HEIGHT){
+			if(body!=null){
+				truncateBody(body, bodyText);
+				card.measure(cardWidthSpec, unspecified);
+			}else if(pollQuestion!=null && pollSpace!=null){
+				truncatePollQuestion(bodyText);
+				card.measure(cardWidthSpec, unspecified);
+			}
 		}
 
 		card.layout(0, 0, CARD_WIDTH, card.getMeasuredHeight());
@@ -606,12 +615,7 @@ public class ShareImageRenderer{
 		}
 
 		TruncationChooser.Result choice=TruncationChooser.choose(heights, lineHeight(BODY_SIZE), bodyBudget);
-		SpannableStringBuilder truncated=new SpannableStringBuilder();
-		for(int i=0;i<choice.paragraphsIncluded;i++){
-			if(i>0)
-				truncated.append("\n\n");
-			truncated.append(paragraphs.get(i));
-		}
+		SpannableStringBuilder truncated=joinParagraphs(paragraphs, choice.paragraphsIncluded);
 		if(choice.paragraphsIncluded==0 && !paragraphs.isEmpty() && bodyBudget>0){
 			// Single paragraph exceeds the budget: keep it constrained by maxLines instead of blanking the body.
 			int maxLines=Math.max(1, bodyBudget/Math.max(1, lineHeight(BODY_SIZE)));
@@ -625,14 +629,126 @@ public class ShareImageRenderer{
 			return;
 
 		int bodyIndex=card.indexOfChild(body);
+		card.addView(newEllipsisTextView(), bodyIndex+1);
+		card.addView(newContinueReadingTextView(), bodyIndex+2);
+	}
+
+	/**
+	 * §6/§11: when a poll post's question pushes the card past {@link #MAX_HEIGHT},
+	 * cut {@link #pollQuestion} to fit within the remaining budget, append the
+	 * ellipsis and "Continue reading" lines inside the poll block, and resize
+	 * {@link #pollSpace} before the second card measurement pass.
+	 */
+	private void truncatePollQuestion(Spanned questionText){
+		int widthSpec=View.MeasureSpec.makeMeasureSpec(CONTENT_WIDTH, View.MeasureSpec.EXACTLY);
+		int oldQuestionHeight=pollQuestion.getHeight();
+		int oldPollHeight=pollSpace.getLayoutParams().height;
+
+		TextView ellipsis=newEllipsisTextView();
+		int ellipsisHeight=measureView(ellipsis, widthSpec);
+		TextView continueLine=newContinueReadingTextView();
+		int continueHeight=measureView(continueLine, widthSpec);
+
+		TextView lineProbe=newPollQuestionTextView();
+		lineProbe.setText("Mg");
+		int questionLineHeight=measureView(lineProbe, widthSpec);
+
+		List<Spanned> paragraphs=splitParagraphs(questionText);
+		ArrayList<Integer> heights=new ArrayList<>(paragraphs.size());
+		for(Spanned p:paragraphs){
+			TextView probe=newPollQuestionTextView();
+			probe.setText(p);
+			heights.add(measureView(probe, widthSpec));
+		}
+
+		PollBlock.QuestionTruncation plan=PollBlock.planQuestionTruncation(
+				card.getMeasuredHeight(), MAX_HEIGHT, oldQuestionHeight, POLL_QUESTION_GAP,
+				heights, questionLineHeight, ellipsisHeight, continueHeight);
+		if(!plan.truncated)
+			return;
+
+		int newQuestionHeight=0;
+		if(plan.dropQuestion){
+			pollQuestion=null;
+		}else if(plan.paragraphsIncluded>0){
+			int included=plan.paragraphsIncluded;
+			SpannableStringBuilder truncated=joinParagraphs(paragraphs, included);
+			pollQuestion.setText(truncated);
+			newQuestionHeight=measureView(pollQuestion, widthSpec);
+			// Guard against subtle line-metric differences between summed probes and joined text.
+			while(newQuestionHeight>plan.questionBudget && included>1){
+				included--;
+				truncated=joinParagraphs(paragraphs, included);
+				pollQuestion.setText(truncated);
+				newQuestionHeight=measureView(pollQuestion, widthSpec);
+			}
+			if(newQuestionHeight>plan.questionBudget){
+				int maxLines=plan.questionBudget/Math.max(1, questionLineHeight);
+				if(maxLines>=1){
+					pollQuestion.setMaxLines(maxLines);
+					pollQuestion.setEllipsize(TextUtils.TruncateAt.END);
+					pollQuestion.setText(paragraphs.get(0));
+					newQuestionHeight=measureView(pollQuestion, widthSpec);
+				}else{
+					pollQuestion=null;
+					newQuestionHeight=0;
+				}
+			}
+			if(pollQuestion!=null)
+				pollQuestion.layout(0, 0, CONTENT_WIDTH, newQuestionHeight);
+		}else if(plan.clampMaxLines>0 && !paragraphs.isEmpty()){
+			pollQuestion.setMaxLines(plan.clampMaxLines);
+			pollQuestion.setEllipsize(TextUtils.TruncateAt.END);
+			pollQuestion.setText(paragraphs.get(0));
+			newQuestionHeight=measureView(pollQuestion, widthSpec);
+			pollQuestion.layout(0, 0, CONTENT_WIDTH, newQuestionHeight);
+		}else{
+			pollQuestion=null;
+		}
+
+		int shownEllipsisHeight=0;
+		if(plan.showEllipsis){
+			ellipsis.layout(0, 0, CONTENT_WIDTH, ellipsisHeight);
+			pollEllipsis=ellipsis;
+			shownEllipsisHeight=ellipsisHeight;
+		}
+		int shownContinueHeight=0;
+		if(plan.showContinueLine){
+			continueLine.layout(0, 0, CONTENT_WIDTH, continueHeight);
+			pollContinueLine=continueLine;
+			shownContinueHeight=continueHeight;
+		}
+
+		boolean keepGap=plan.keepQuestionGap && (pollQuestion!=null || pollEllipsis!=null || pollContinueLine!=null);
+		int newPollHeight=PollBlock.adjustedPollHeight(
+				oldPollHeight, oldQuestionHeight, newQuestionHeight,
+				POLL_QUESTION_GAP, keepGap, shownEllipsisHeight, shownContinueHeight);
+		pollSpace.getLayoutParams().height=newPollHeight;
+		pollSpace.requestLayout();
+	}
+
+	private static SpannableStringBuilder joinParagraphs(List<Spanned> paragraphs, int count){
+		SpannableStringBuilder out=new SpannableStringBuilder();
+		for(int i=0;i<count;i++){
+			if(i>0)
+				out.append("\n\n");
+			out.append(paragraphs.get(i));
+		}
+		return out;
+	}
+
+	private TextView newEllipsisTextView(){
 		TextView ellipsis=newTextView(ELLIPSIS_SIZE, palette.onSurface, familyTypeface(400, Typeface.DEFAULT));
 		ellipsis.setText("…");
-		card.addView(ellipsis, bodyIndex+1);
+		return ellipsis;
+	}
+
+	private TextView newContinueReadingTextView(){
 		TextView continueLine=newTextView(CONTINUE_SIZE, palette.onSurfaceVariant, familyTypeface(400, Typeface.DEFAULT));
 		continueLine.setSingleLine(true);
 		continueLine.setEllipsize(TextUtils.TruncateAt.END);
 		continueLine.setText("Continue reading at "+(status.url!=null ? status.url : ""));
-		card.addView(continueLine, bodyIndex+2);
+		return continueLine;
 	}
 
 	private List<Spanned> splitParagraphs(Spanned text){
@@ -786,7 +902,7 @@ public class ShareImageRenderer{
 		int widthSpec=View.MeasureSpec.makeMeasureSpec(CONTENT_WIDTH, View.MeasureSpec.EXACTLY);
 		int height=0;
 		if(questionText!=null && questionText.length()>0){
-			pollQuestion=newTextView(POLL_QUESTION_SIZE, palette.onSurface, familyTypeface(500, Typeface.create("sans-serif-medium", Typeface.NORMAL)));
+			pollQuestion=newPollQuestionTextView();
 			pollQuestion.setText(questionText);
 			int questionHeight=measureView(pollQuestion, widthSpec);
 			pollQuestion.layout(0, 0, CONTENT_WIDTH, questionHeight);
@@ -828,6 +944,10 @@ public class ShareImageRenderer{
 		tv.setLineSpacing(0, BODY_LINE_SPACING);
 		tv.setLinkTextColor(palette.primary);
 		return tv;
+	}
+
+	private TextView newPollQuestionTextView(){
+		return newTextView(POLL_QUESTION_SIZE, palette.onSurface, familyTypeface(500, Typeface.create("sans-serif-medium", Typeface.NORMAL)));
 	}
 
 	/**
@@ -1090,13 +1210,30 @@ public class ShareImageRenderer{
 		canvas.save();
 		canvas.translate(pollSpace.getLeft(), pollTopInCard);
 		int y=0;
+		boolean hasQuestionSection=pollQuestion!=null || pollEllipsis!=null || pollContinueLine!=null;
 		if(pollQuestion!=null){
 			canvas.save();
 			canvas.translate(0, y);
 			pollQuestion.draw(canvas);
 			canvas.restore();
-			y+=pollQuestion.getHeight()+POLL_QUESTION_GAP;
+			y+=pollQuestion.getHeight();
 		}
+		if(pollEllipsis!=null){
+			canvas.save();
+			canvas.translate(0, y);
+			pollEllipsis.draw(canvas);
+			canvas.restore();
+			y+=pollEllipsis.getHeight();
+		}
+		if(pollContinueLine!=null){
+			canvas.save();
+			canvas.translate(0, y);
+			pollContinueLine.draw(canvas);
+			canvas.restore();
+			y+=pollContinueLine.getHeight();
+		}
+		if(hasQuestionSection)
+			y+=POLL_QUESTION_GAP;
 
 		PollBlock.Bar[] bars=PollBlock.bars(pollPcts, pollLeaders, CONTENT_WIDTH);
 		Paint trackPaint=new Paint(Paint.ANTI_ALIAS_FLAG);

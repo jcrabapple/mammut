@@ -81,4 +81,35 @@ public class TruncationChooserTest{
 		assertEquals(11, r.paragraphsIncluded);
 		assertTrue(r.truncated);
 	}
+
+	@Test
+	public void zeroAndNegativeBudgetsIncludeNothing(){
+		List<Integer> heights=Arrays.asList(40, 80, 120);
+		TruncationChooser.Result zero=TruncationChooser.choose(heights, 40, 0);
+		assertEquals(0, zero.paragraphsIncluded);
+		assertTrue(zero.truncated);
+
+		TruncationChooser.Result negative=TruncationChooser.choose(heights, 40, -500);
+		assertEquals(0, negative.paragraphsIncluded);
+		assertTrue(negative.truncated);
+	}
+
+	@Test
+	public void pollQuestionMultiParagraphOverflowSelectsFittingPrefix(){
+		// Simulates a poll question with 34 px line height (~44 px line gap) and a reduced budget
+		// after accounting for poll options, media, and truncation lines.
+		List<Integer> heights=Arrays.asList(1200, 1800, 2200, 1500);
+		// 1200 + 44 + 1800 = 3044 <= 5000; adding +44 + 2200 = 5288 > 5000.
+		TruncationChooser.Result r=TruncationChooser.choose(heights, 44, 5000);
+		assertEquals(2, r.paragraphsIncluded);
+		assertTrue(r.truncated);
+	}
+
+	@Test
+	public void singleParagraphExceedingPollBudgetReturnsZeroForClamping(){
+		List<Integer> heights=Collections.singletonList(7600);
+		TruncationChooser.Result r=TruncationChooser.choose(heights, 44, 4200);
+		assertEquals(0, r.paragraphsIncluded);
+		assertTrue(r.truncated);
+	}
 }

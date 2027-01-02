@@ -2,6 +2,10 @@ package org.joinmastodon.android.ui.share;
 
 import org.junit.Test;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -224,6 +228,134 @@ public class PollBlockTest{
 		PollBlock.Bar[] bars=PollBlock.bars(new int[]{45, 45, 9, 0}, new boolean[]{true, true, false, false}, 968);
 		for(PollBlock.Bar bar:bars)
 			assertTrue(bar.track);
+	}
+
+	//endregion
+
+	//region Poll question truncation
+
+	@Test
+	public void nonOverflowingPollIsNotTruncated(){
+		List<Integer> paragraphs=Arrays.asList(120, 160);
+		PollBlock.QuestionTruncation plan=PollBlock.planQuestionTruncation(
+				1200, 8000, 320, 24, paragraphs, 44, 50, 40);
+		assertFalse(plan.truncated);
+		assertEquals(2, plan.paragraphsIncluded);
+		assertEquals(0, plan.clampMaxLines);
+		assertFalse(plan.dropQuestion);
+		assertFalse(plan.showEllipsis);
+		assertFalse(plan.showContinueLine);
+		assertTrue(plan.keepQuestionGap);
+	}
+
+	@Test
+	public void multiParagraphPollOverflowSelectsFittingPrefixAndFitsCap(){
+		// Total card is 9200 px (> 8000); current question is 7000 px, non-question card is 2200 px.
+		// Budget = 8000 - 2200 - 50 - 40 = 5710 px.
+		// Paragraphs: 2000 + 44 + 2500 = 4544 <= 5710; + 44 + 2412 = 7000 > 5710 -> 2 paragraphs fit.
+		List<Integer> paragraphs=Arrays.asList(2000, 2500, 2412);
+		PollBlock.QuestionTruncation plan=PollBlock.planQuestionTruncation(
+				9200, 8000, 7000, 24, paragraphs, 44, 50, 40);
+		assertTrue(plan.truncated);
+		assertEquals(2, plan.paragraphsIncluded);
+		assertEquals(0, plan.clampMaxLines);
+		assertFalse(plan.dropQuestion);
+		assertTrue(plan.showEllipsis);
+		assertTrue(plan.showContinueLine);
+		assertTrue(plan.keepQuestionGap);
+		assertEquals(5710, plan.questionBudget);
+
+		int oldPollHeight=7000+24+400;
+		int newQuestionHeight=2000+44+2500;
+		int newPollHeight=PollBlock.adjustedPollHeight(oldPollHeight, 7000, newQuestionHeight, 24, true, 50, 40);
+		assertEquals(newQuestionHeight+50+40+24+400, newPollHeight);
+		int finalCardHeight=9200-oldPollHeight+newPollHeight;
+		assertTrue("final card height "+finalCardHeight+" must be <= 8000", finalCardHeight<=8000);
+	}
+
+	@Test
+	public void singleParagraphPollOverflowClampsMaxLines(){
+		// Single 7500 px paragraph; non-question card is 1500 px.
+		// Budget = 8000 - 1500 - 50 - 40 = 6410 px.
+		// Line height = 44 px -> maxLines = 6410 / 44 = 145.
+		List<Integer> paragraphs=Collections.singletonList(7500);
+		PollBlock.QuestionTruncation plan=PollBlock.planQuestionTruncation(
+				9000, 8000, 7500, 24, paragraphs, 44, 50, 40);
+		assertTrue(plan.truncated);
+		assertEquals(0, plan.paragraphsIncluded);
+		assertEquals(145, plan.clampMaxLines);
+		assertFalse(plan.dropQuestion);
+		assertTrue(plan.showEllipsis);
+		assertTrue(plan.showContinueLine);
+		assertTrue(plan.keepQuestionGap);
+
+		int clampedHeight=plan.clampMaxLines*44;
+		int oldPollHeight=7500+24+300;
+		int newPollHeight=PollBlock.adjustedPollHeight(oldPollHeight, 7500, clampedHeight, 24, true, 50, 40);
+		int finalCardHeight=9000-oldPollHeight+newPollHeight;
+		assertTrue("final card height "+finalCardHeight+" must be <= 8000", finalCardHeight<=8000);
+	}
+
+	@Test
+	public void tinyPositiveBudgetDropsQuestionButKeepsIndicatorsWithinCap(){
+		// Non-question card is 7890 px; budget = 8000 - 7890 - 50 - 40 = 20 px (< 44 px line height).
+		List<Integer> paragraphs=Collections.singletonList(500);
+		PollBlock.QuestionTruncation plan=PollBlock.planQuestionTruncation(
+				8390, 8000, 500, 24, paragraphs, 44, 50, 40);
+		assertTrue(plan.truncated);
+		assertEquals(0, plan.paragraphsIncluded);
+		assertEquals(0, plan.clampMaxLines);
+		assertTrue(plan.dropQuestion);
+		assertTrue(plan.showEllipsis);
+		assertTrue(plan.showContinueLine);
+		assertTrue(plan.keepQuestionGap);
+
+		int oldPollHeight=500+24+6000;
+		int newPollHeight=PollBlock.adjustedPollHeight(oldPollHeight, 500, 0, 24, true, 50, 40);
+		int finalCardHeight=8390-oldPollHeight+newPollHeight;
+		assertEquals(7980, finalCardHeight);
+		assertTrue(finalCardHeight<=8000);
+	}
+
+	@Test
+	public void negativeBudgetDropsEllipsisAndKeepsContinueLineWhenItFits(){
+		// Non-question card is 7950 px; budget = 8000 - 7950 - 50 - 40 = -40 px.
+		// Without question and ellipsis, 7950 + 40 = 7990 <= 8000.
+		List<Integer> paragraphs=Collections.singletonList(400);
+		PollBlock.QuestionTruncation plan=PollBlock.planQuestionTruncation(
+				8350, 8000, 400, 24, paragraphs, 44, 50, 40);
+		assertTrue(plan.truncated);
+		assertTrue(plan.dropQuestion);
+		assertFalse(plan.showEllipsis);
+		assertTrue(plan.showContinueLine);
+		assertTrue(plan.keepQuestionGap);
+
+		int oldPollHeight=400+24+6000;
+		int newPollHeight=PollBlock.adjustedPollHeight(oldPollHeight, 400, 0, 24, true, 0, 40);
+		int finalCardHeight=8350-oldPollHeight+newPollHeight;
+		assertEquals(7990, finalCardHeight);
+		assertTrue(finalCardHeight<=8000);
+	}
+
+	@Test
+	public void severeNegativeBudgetDropsQuestionIndicatorsAndGap(){
+		// Non-question card (including 24 px questionGap) is 8010 px; even continueLine won't fit.
+		// Dropping question, indicators, and 24 px gap brings card height down to 7986 <= 8000.
+		List<Integer> paragraphs=Collections.singletonList(400);
+		PollBlock.QuestionTruncation plan=PollBlock.planQuestionTruncation(
+				8410, 8000, 400, 24, paragraphs, 44, 50, 40);
+		assertTrue(plan.truncated);
+		assertTrue(plan.dropQuestion);
+		assertFalse(plan.showEllipsis);
+		assertFalse(plan.showContinueLine);
+		assertFalse(plan.keepQuestionGap);
+
+		int oldPollHeight=400+24+6500;
+		int newPollHeight=PollBlock.adjustedPollHeight(oldPollHeight, 400, 0, 24, false, 0, 0);
+		assertEquals(6500, newPollHeight);
+		int finalCardHeight=8410-oldPollHeight+newPollHeight;
+		assertEquals(7986, finalCardHeight);
+		assertTrue(finalCardHeight<=8000);
 	}
 
 	//endregion
