@@ -354,9 +354,40 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 			}
 		}).exec(accountID);
 
-		// MOSHIDON/MAMMUT: announcements remain disabled because AnnouncementsFragment is incomplete
-		// and crashes when opened from the badged megaphone action. Do not reveal announcementsAction
-		// here until AnnouncementsFragment is properly implemented.
+		new GetAnnouncements(false).setCallback(new Callback<>() {
+			@Override
+			public void onSuccess(List<Announcement> result) {
+				if (getActivity() == null) return;
+				announcementsBadged = hasUnreadAnnouncements(result);
+				applyAnnouncementsMenuVisibility();
+			}
+
+			@Override
+			public void onError(ErrorResponse error) {
+				// Fail gracefully without blocking timeline loading or crashing the fragment.
+			}
+		}).exec(accountID);
+	}
+
+	public static boolean hasUnreadAnnouncements(List<Announcement> announcements) {
+		if (announcements == null || announcements.isEmpty()) return false;
+		for (Announcement a : announcements) {
+			if (a != null && !a.read) return true;
+		}
+		return false;
+	}
+
+	public static boolean isOverflowAnnouncementsVisible(boolean announcementsBadged) {
+		return !announcementsBadged;
+	}
+
+	public static boolean isToolbarAnnouncementsActionVisible(boolean announcementsBadged) {
+		return announcementsBadged;
+	}
+
+	private void applyAnnouncementsMenuVisibility() {
+		if (announcements != null) announcements.setVisible(isOverflowAnnouncementsVisible(announcementsBadged));
+		if (announcementsAction != null) announcementsAction.setVisible(isToolbarAnnouncementsActionVisible(announcementsBadged));
 	}
 
 	public ElevationOnScrollListener getElevationOnScrollListener() {
@@ -451,11 +482,7 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 		hashtagsMenu = m.findItem(R.id.hashtags).getSubMenu();
 		listsMenu = m.findItem(R.id.lists).getSubMenu();
 
-		// MOSHIDON: for now announcements are broken
-//		announcements.setVisible(!announcementsBadged);
-//		announcementsAction.setVisible(announcementsBadged);
-		announcements.setVisible(false);
-		announcementsAction.setVisible(false);
+		applyAnnouncementsMenuVisibility();
 
 		settingsAction.setVisible(settingsBadged);
 
@@ -747,8 +774,7 @@ public class HomeTabFragment extends MastodonToolbarFragment implements Scrollab
 	public void onFragmentResult(int reqCode, boolean success, Bundle result){
 		if (reqCode == ANNOUNCEMENTS_RESULT && success) {
 			announcementsBadged = false;
-			if (announcements != null) announcements.setVisible(false);
-			if (announcementsAction != null) announcementsAction.setVisible(false);
+			applyAnnouncementsMenuVisibility();
 		}
 	}
 
