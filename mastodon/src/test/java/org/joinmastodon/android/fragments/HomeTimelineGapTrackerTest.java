@@ -1,6 +1,7 @@
 package org.joinmastodon.android.fragments;
 
 import org.joinmastodon.android.fragments.HomeTimelineFragment.GapAdapterNotifier;
+import org.joinmastodon.android.fragments.HomeTimelineFragment.GapClickResolution;
 import org.joinmastodon.android.fragments.HomeTimelineFragment.GapTracker;
 import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.ui.displayitems.GapStatusDisplayItem;
@@ -19,6 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class HomeTimelineGapTrackerTest{
@@ -422,5 +424,221 @@ public class HomeTimelineGapTrackerTest{
 		assertFalse(tracker.contains(trailingGap));
 		assertTrue(tracker.isEmpty());
 		assertTrackerMatchesList(tracker, displayItems);
+	}
+
+	@Test
+	public void resolveGapClickTrailingTopGapWithMoreAvailableKeepsGapAndSkipsLoad(){
+		GapTracker tracker=new GapTracker();
+		GapStatusDisplayItem trailingGap=gap("s1");
+		trailingGap.enteredFromTop=true;
+		List<StatusDisplayItem> displayItems=new ArrayList<>(List.of(nonGap("s1"), trailingGap));
+		tracker.addAll(displayItems);
+
+		List<Integer> removedPositions=new ArrayList<>();
+		GapAdapterNotifier notifier=new GapAdapterNotifier(){
+			@Override
+			public void notifyItemRemoved(int position){
+				removedPositions.add(position);
+			}
+
+			@Override
+			public void notifyItemChanged(int position){}
+
+			@Override
+			public void notifyItemRangeInserted(int positionStart, int itemCount){}
+		};
+
+		GapClickResolution resolution=HomeTimelineFragment.resolveGapClick(
+				trailingGap,
+				"s1",
+				displayItems,
+				true,
+				2,
+				tracker,
+				notifier
+		);
+
+		assertFalse(resolution.shouldLoad);
+		assertFalse(resolution.gapRemoved);
+		assertNull(resolution.maxID);
+		assertNull(resolution.minID);
+		assertFalse(trailingGap.loading);
+		assertTrue(displayItems.contains(trailingGap));
+		assertTrue(tracker.contains(trailingGap));
+		assertTrue(removedPositions.isEmpty());
+		assertTrackerMatchesList(tracker, displayItems);
+	}
+
+	@Test
+	public void resolveGapClickTrailingTopGapWithoutMoreAvailableRemovesGapWithAdapterOffset(){
+		GapTracker tracker=new GapTracker();
+		GapStatusDisplayItem trailingGap=gap("s1");
+		trailingGap.enteredFromTop=true;
+		List<StatusDisplayItem> displayItems=new ArrayList<>(List.of(nonGap("s1"), trailingGap));
+		tracker.addAll(displayItems);
+
+		List<Integer> removedPositions=new ArrayList<>();
+		GapAdapterNotifier notifier=new GapAdapterNotifier(){
+			@Override
+			public void notifyItemRemoved(int position){
+				removedPositions.add(position);
+			}
+
+			@Override
+			public void notifyItemChanged(int position){}
+
+			@Override
+			public void notifyItemRangeInserted(int positionStart, int itemCount){}
+		};
+
+		int mainAdapterOffset=3;
+		GapClickResolution resolution=HomeTimelineFragment.resolveGapClick(
+				trailingGap,
+				"s1",
+				displayItems,
+				false,
+				mainAdapterOffset,
+				tracker,
+				notifier
+		);
+
+		assertFalse(resolution.shouldLoad);
+		assertTrue(resolution.gapRemoved);
+		assertNull(resolution.maxID);
+		assertNull(resolution.minID);
+		assertFalse(trailingGap.loading);
+		assertFalse(displayItems.contains(trailingGap));
+		assertEquals(1, displayItems.size());
+		assertFalse(tracker.contains(trailingGap));
+		assertTrue(tracker.isEmpty());
+		assertEquals(List.of(mainAdapterOffset+1), removedPositions);
+		assertTrackerMatchesList(tracker, displayItems);
+	}
+
+	@Test
+	public void resolveGapClickMissingGapReturnsIgnoreWithoutReadingFirstItem(){
+		GapTracker tracker=new GapTracker();
+		List<StatusDisplayItem> backing=new ArrayList<>(List.of(nonGap("s1"), nonGap("s2")));
+		AtomicInteger zeroIndexReads=new AtomicInteger();
+		List<StatusDisplayItem> guardedItems=new AbstractList<>(){
+			@Override
+			public StatusDisplayItem get(int index){
+				if(index==0)
+					zeroIndexReads.incrementAndGet();
+				return backing.get(index);
+			}
+
+			@Override
+			public int size(){
+				return backing.size();
+			}
+
+			@Override
+			public int indexOf(Object o){
+				return backing.indexOf(o);
+			}
+		};
+
+		GapStatusDisplayItem staleTopGap=gap("stale");
+		staleTopGap.enteredFromTop=true;
+		GapStatusDisplayItem staleBottomGap=gap("stale-bottom");
+		staleBottomGap.enteredFromTop=false;
+
+		List<Integer> removedPositions=new ArrayList<>();
+		GapAdapterNotifier notifier=new GapAdapterNotifier(){
+			@Override
+			public void notifyItemRemoved(int position){
+				removedPositions.add(position);
+			}
+
+			@Override
+			public void notifyItemChanged(int position){}
+
+			@Override
+			public void notifyItemRangeInserted(int positionStart, int itemCount){}
+		};
+
+		GapClickResolution topResolution=HomeTimelineFragment.resolveGapClick(
+				staleTopGap,
+				"stale",
+				guardedItems,
+				false,
+				1,
+				tracker,
+				notifier
+		);
+		GapClickResolution bottomResolution=HomeTimelineFragment.resolveGapClick(
+				staleBottomGap,
+				"stale-bottom",
+				guardedItems,
+				false,
+				1,
+				tracker,
+				notifier
+		);
+
+		assertFalse(topResolution.shouldLoad);
+		assertFalse(topResolution.gapRemoved);
+		assertFalse(bottomResolution.shouldLoad);
+		assertFalse(bottomResolution.gapRemoved);
+		assertFalse(staleTopGap.loading);
+		assertFalse(staleBottomGap.loading);
+		assertEquals("Missing gap must not read displayItems.get(0)", 0, zeroIndexReads.get());
+		assertTrue(removedPositions.isEmpty());
+	}
+
+	@Test
+	public void resolveGapClickValidMiddleTopGapAndBottomGapResolveExpectedBounds(){
+		GapTracker tracker=new GapTracker();
+		GapStatusDisplayItem middleTopGap=gap("s1");
+		middleTopGap.enteredFromTop=true;
+		GapStatusDisplayItem trailingBottomGap=gap("s2");
+		trailingBottomGap.enteredFromTop=false;
+		List<StatusDisplayItem> displayItems=new ArrayList<>(List.of(
+				nonGap("s1"),
+				middleTopGap,
+				nonGap("s2"),
+				trailingBottomGap
+		));
+		tracker.addAll(displayItems);
+
+		GapAdapterNotifier noopNotifier=new GapAdapterNotifier(){
+			@Override
+			public void notifyItemRemoved(int position){}
+
+			@Override
+			public void notifyItemChanged(int position){}
+
+			@Override
+			public void notifyItemRangeInserted(int positionStart, int itemCount){}
+		};
+
+		GapClickResolution topResolution=HomeTimelineFragment.resolveGapClick(
+				middleTopGap,
+				"s1",
+				displayItems,
+				true,
+				2,
+				tracker,
+				noopNotifier
+		);
+		assertTrue(topResolution.shouldLoad);
+		assertFalse(topResolution.gapRemoved);
+		assertNull(topResolution.maxID);
+		assertEquals("s2", topResolution.minID);
+
+		GapClickResolution bottomResolution=HomeTimelineFragment.resolveGapClick(
+				trailingBottomGap,
+				"s2",
+				displayItems,
+				false,
+				2,
+				tracker,
+				noopNotifier
+		);
+		assertTrue(bottomResolution.shouldLoad);
+		assertFalse(bottomResolution.gapRemoved);
+		assertEquals("s2", bottomResolution.maxID);
+		assertNull(bottomResolution.minID);
 	}
 }
