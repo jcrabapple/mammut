@@ -1125,6 +1125,7 @@
 	<string name="user_can_still_see_your_posts">They can still see your posts, but you won’t see theirs.</string>
 	<string name="you_wont_see_user_mentions">You won’t see posts that mention them.</string>
 	<string name="user_can_mention_and_follow_you">They can mention and follow you, but you won’t see them.</string>
+	<string name="mute_hide_notifications">Hide notifications</string>
 	<string name="unmuted_user_x">Unmuted %s</string>
 	<string name="remove_follower">Remove follower</string>
 	<string name="remove_follower_confirm_title">Remove follower?</string>

@@ -130,6 +130,7 @@ import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -138,6 +139,8 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -816,8 +819,10 @@ public class UiUtils{
 
 	public static void confirmToggleMuteUser(Activity activity, String accountID, Account account, boolean currentlyMuted, Consumer<Relationship> resultCallback){
 		if(!currentlyMuted){
-			new MuteAccountConfirmationSheet(activity, account, (onSuccess, onError)->{
-				new SetAccountMuted(account.id, true)
+			AtomicReference<Duration> muteDuration=new AtomicReference<>(Duration.ZERO);
+			AtomicBoolean hideNotifications=new AtomicBoolean(true);
+			new MuteAccountConfirmationSheet(activity, account, muteDuration, hideNotifications, (onSuccess, onError)->{
+				new SetAccountMuted(account.id, true, muteDuration.get(), hideNotifications.get())
 						.setCallback(new Callback<>(){
 							@Override
 							public void onSuccess(Relationship result){
