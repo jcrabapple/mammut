@@ -565,31 +565,24 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 		if(dataLoading)
 			return;
 		GapStatusDisplayItem gap=item.getItem();
+		GapClickResolution resolution=resolveGapClick(
+				gap,
+				item.getItemID(),
+				displayItems,
+				preloader.isMoreAvailable(),
+				getMainAdapterOffset(),
+				gapTracker,
+				createGapAdapterNotifier()
+		);
+		if(!resolution.shouldLoad)
+			return;
 		gap.loading=true;
 		V.setVisibilityAnimated(item.progress, View.VISIBLE);
 		V.setVisibilityAnimated(item.text, View.GONE);
 		dataLoading=true;
 		boolean needCache=listMode==ListMode.FOLLOWING;
 		boolean insertBelowGap=!gap.enteredFromTop;
-		String maxID, minID;
-		if(gap.enteredFromTop){
-			maxID=null;
-			int gapPos=displayItems.indexOf(gap);
-			if(displayItems.size()==gapPos+1){ // The gap is the last item in the list somehow
-				if(!preloader.isMoreAvailable()){ // Can't load any more posts anyway, just remove the gap then
-					displayItems.remove(gapPos);
-					gapTracker.remove(gap);
-					adapter.notifyItemRemoved(gapPos);
-				}
-				return;
-			}else{
-				minID=displayItems.get(gapPos+1).parentID;
-			}
-		}else{
-			maxID=item.getItemID();
-			minID=null;
-		}
-		loadAdditionalPosts(maxID, minID, 20, null, new Callback<>(){
+		loadAdditionalPosts(resolution.maxID, resolution.minID, 20, null, new Callback<>(){
 					@Override
 					public void onSuccess(List<Status> result){
 
@@ -739,6 +732,62 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 		void notifyItemRemoved(int position);
 		void notifyItemChanged(int position);
 		void notifyItemRangeInserted(int positionStart, int itemCount);
+	}
+
+	static final class GapClickResolution{
+		final boolean shouldLoad;
+		final @Nullable String maxID;
+		final @Nullable String minID;
+		final boolean gapRemoved;
+
+		private GapClickResolution(boolean shouldLoad, @Nullable String maxID, @Nullable String minID, boolean gapRemoved){
+			this.shouldLoad=shouldLoad;
+			this.maxID=maxID;
+			this.minID=minID;
+			this.gapRemoved=gapRemoved;
+		}
+
+		static GapClickResolution load(@Nullable String maxID, @Nullable String minID){
+			return new GapClickResolution(true, maxID, minID, false);
+		}
+
+		static GapClickResolution ignore(){
+			return new GapClickResolution(false, null, null, false);
+		}
+
+		static GapClickResolution removed(){
+			return new GapClickResolution(false, null, null, true);
+		}
+	}
+
+	static GapClickResolution resolveGapClick(
+			@Nullable GapStatusDisplayItem gap,
+			String itemID,
+			List<StatusDisplayItem> displayItems,
+			boolean moreAvailable,
+			int mainAdapterOffset,
+			@Nullable GapTracker gapTracker,
+			@Nullable GapAdapterNotifier notifier){
+		if(gap==null)
+			return GapClickResolution.ignore();
+		int gapPos=displayItems.indexOf(gap);
+		if(gapPos<0)
+			return GapClickResolution.ignore();
+		if(gap.enteredFromTop){
+			if(displayItems.size()==gapPos+1){ // The gap is the last item in the list somehow
+				if(!moreAvailable){ // Can't load any more posts anyway, just remove the gap then
+					displayItems.remove(gapPos);
+					if(gapTracker!=null)
+						gapTracker.remove(gap);
+					if(notifier!=null)
+						notifier.notifyItemRemoved(mainAdapterOffset+gapPos);
+					return GapClickResolution.removed();
+				}
+				return GapClickResolution.ignore();
+			}
+			return GapClickResolution.load(null, displayItems.get(gapPos+1).parentID);
+		}
+		return GapClickResolution.load(itemID, null);
 	}
 
 	static final class TopGapInsertionResult{
