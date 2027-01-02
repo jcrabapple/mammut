@@ -17,6 +17,7 @@ import org.joinmastodon.android.fragments.ComposeFragment;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.utils.UiUtils;
 import org.joinmastodon.android.utils.BundleIntentCompat;
+import org.joinmastodon.android.utils.PackageManagerCompat;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -113,7 +114,7 @@ public class ExternalShareActivity extends FragmentStackActivity{
 			String hostAuthority=ShareBoundary.stripUserId(uri.getAuthority());
 			if(hostAuthority==null || hostAuthority.isEmpty())
 				continue;
-			ProviderInfo providerInfo=pm.resolveContentProvider(hostAuthority, 0);
+			ProviderInfo providerInfo=PackageManagerCompat.resolveContentProvider(pm, hostAuthority, 0);
 			if(providerInfo!=null && ownPackage.equals(providerInfo.packageName))
 				continue;
 			out.add(uri);

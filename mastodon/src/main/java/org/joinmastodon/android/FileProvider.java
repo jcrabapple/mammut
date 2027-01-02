@@ -42,6 +42,7 @@ import androidx.annotation.GuardedBy;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import org.joinmastodon.android.utils.PackageManagerCompat;
 import org.xmlpull.v1.XmlPullParserException;
 
 import java.io.File;
@@ -602,8 +603,8 @@ public class FileProvider extends ContentProvider {
             throws IOException, XmlPullParserException {
         final SimplePathStrategy strat = new SimplePathStrategy(authority);
 
-        final ProviderInfo info = context.getPackageManager()
-                .resolveContentProvider(authority, PackageManager.GET_META_DATA);
+        final ProviderInfo info = PackageManagerCompat.resolveContentProvider(
+                context.getPackageManager(), authority, PackageManager.GET_META_DATA);
         if (info == null) {
             throw new IllegalArgumentException(
                     "Couldn't find meta-data for provider with authority " + authority);

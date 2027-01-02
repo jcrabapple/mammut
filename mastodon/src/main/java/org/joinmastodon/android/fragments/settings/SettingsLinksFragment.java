@@ -19,6 +19,7 @@ import org.joinmastodon.android.model.viewmodel.ListItem;
 import org.joinmastodon.android.model.viewmodel.SectionHeaderListItem;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.ReadLaterActions;
+import org.joinmastodon.android.utils.PackageManagerCompat;
 
 import java.util.List;
 
@@ -190,7 +191,7 @@ public class SettingsLinksFragment extends BaseSettingsFragment<Void>{
 
 	private void onCustomTabsClick(ListItem<?> item){
 		Intent intent=new Intent(Intent.ACTION_VIEW, Uri.parse("http://example.com"));
-		ResolveInfo info=getActivity().getPackageManager().resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY);
+		ResolveInfo info=PackageManagerCompat.resolveActivity(getActivity().getPackageManager(), intent, PackageManager.MATCH_DEFAULT_ONLY);
 		final String browserName;
 		if(info==null){
 			browserName="??";
