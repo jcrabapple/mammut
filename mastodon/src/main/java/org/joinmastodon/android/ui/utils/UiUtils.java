@@ -1924,9 +1924,37 @@ public class UiUtils{
 		return true;
 	}
 
+	// MOSHIDON:
+	public static boolean pickOpenStatusInAccount(@Nullable Activity activity, String accountID, @Nullable Status targetStatus) {
+		int accountCount = AccountSessionManager.getInstance().getLoggedInAccounts().size();
+		if (activity == null || !MultiAccountPolicy.canOpenStatusInAccount(accountCount, targetStatus)) {
+			return false;
+		}
+		Status contentStatus = targetStatus.getContentStatus();
+		pickAccount(activity, accountID, R.string.sk_open_with_account, R.drawable.ic_fluent_person_swap_24_regular, session -> {
+			if (session == null || activity.isFinishing() || activity.isDestroyed()) return;
+			lookupStatus(activity, contentStatus, session.getID(), accountID, resolved -> {
+				if (resolved == null || activity.isFinishing() || activity.isDestroyed()) return;
+				Bundle args = new Bundle();
+				args.putString("account", session.getID());
+				args.putParcelable("status", Parcels.wrap(resolved.clone()));
+				Nav.go(activity, ThreadFragment.class, args);
+			});
+		}, null);
+		return true;
+	}
+
 	/** Pure multi-account instance matching policy, extracted for JVM tests without loading UiUtils.<clinit>. */
 	public static final class MultiAccountPolicy {
 		private MultiAccountPolicy() {}
+
+		public static boolean canOpenStatusInAccount(int loggedInAccountCount, @Nullable Status status) {
+			if (loggedInAccountCount <= 1 || status == null || status.preview) {
+				return false;
+			}
+			Status contentStatus = status.getContentStatus();
+			return contentStatus != null && !contentStatus.preview && contentStatus.url != null && !contentStatus.url.isBlank();
+		}
 
 		public static boolean isSameInstanceAccount(@Nullable String sourceAccountID, @Nullable String targetAccountID) {
 			if (sourceAccountID == null || targetAccountID == null) {

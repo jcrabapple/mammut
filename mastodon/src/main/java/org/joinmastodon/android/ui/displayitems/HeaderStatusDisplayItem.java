@@ -149,6 +149,8 @@ public class HeaderStatusDisplayItem extends BaseHeaderStatusDisplayItem{
 					Nav.go((Activity) item.context, ReportReasonChoiceFragment.class, args);
 				}else if(id==R.id.open_in_browser){
 					UiUtils.launchWebBrowser(activity, item.status.url);
+				}else if(id==R.id.open_with_account){
+					UiUtils.pickOpenStatusInAccount(activity, item.accountID, item.status);
 				}else if(id==R.id.follow){
 					if(relationship==null)
 						return true;
@@ -320,6 +322,11 @@ public class HeaderStatusDisplayItem extends BaseHeaderStatusDisplayItem{
 			menu.findItem(R.id.delete).setVisible(item.status!=null && isOwnPost);
 			menu.findItem(R.id.change_quote_policy).setVisible(item.status!=null && isOwnPost && item.status.quoteApproval!=null && (item.status.visibility==StatusPrivacy.PUBLIC || item.status.visibility==StatusPrivacy.UNLISTED));
 			menu.findItem(R.id.open_in_browser).setVisible(item.status!=null);
+			MenuItem openWithAccount=menu.findItem(R.id.open_with_account);
+			if(openWithAccount!=null){
+				openWithAccount.setVisible(UiUtils.MultiAccountPolicy.canOpenStatusInAccount(
+						AccountSessionManager.getInstance().getLoggedInAccounts().size(), item.status));
+			}
 			MenuItem mute=menu.findItem(R.id.mute);
 			MenuItem block=menu.findItem(R.id.block);
 			MenuItem report=menu.findItem(R.id.report);
