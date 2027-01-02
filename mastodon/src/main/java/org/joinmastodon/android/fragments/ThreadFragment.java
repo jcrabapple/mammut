@@ -1085,6 +1085,8 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 			paint.setStyle(Paint.Style.STROKE);
 			paint.setStrokeWidth(V.dp(2));
 			paint.setStrokeCap(Paint.Cap.ROUND);
+			boolean isRTL=parent.getLayoutDirection()==View.LAYOUT_DIRECTION_RTL;
+			float lineX=computeReplyLineX(parent.getWidth(), V.dp(36), isRTL);
 			for(int i=0;i<parent.getChildCount();i++){
 				View child=parent.getChildAt(i);
 				if(!(parent.getChildViewHolder(child) instanceof StatusDisplayItem.Holder<?> holder) || holder.getItemID().equals(mainStatus.id))
@@ -1111,7 +1113,6 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 				if(!connectUp && !connectToRoot && !connectReply)
 					continue;
 
-				float lineX=V.dp(36);
 				paint.setAlpha(Math.round(255*child.getAlpha()));
 				c.save();
 				parent.getDecoratedBoundsWithMargins(child, tmpRect);
@@ -1148,6 +1149,26 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 		return unrollMode && !fullWidthPosts && chain!=null && chain.eligible;
 	}
 
+	static float computeReplyLineX(int parentWidth, float offsetPx, boolean isRTL){
+		return isRTL ? parentWidth-offsetPx : offsetPx;
+	}
+
+	static int computeUnrollGutterLeftInset(int gutterWidthPx, boolean isRTL){
+		return isRTL ? 0 : gutterWidthPx;
+	}
+
+	static int computeUnrollGutterRightInset(int gutterWidthPx, boolean isRTL){
+		return isRTL ? gutterWidthPx : 0;
+	}
+
+	static float computeUnrollReadingLineX(int parentWidth, float lineOffsetPx, boolean isRTL){
+		return isRTL ? parentWidth-lineOffsetPx : lineOffsetPx;
+	}
+
+	static float computeUnrollNumberX(float lineX, float gapPx, float textWidthPx, boolean isRTL){
+		return isRTL ? lineX+gapPx : lineX-gapPx-textWidthPx;
+	}
+
 	private class UnrollReadingLineDecoration extends RecyclerView.ItemDecoration{
 		private final Paint linePaint=new Paint(Paint.ANTI_ALIAS_FLAG);
 		private final Paint numberPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1171,7 +1192,10 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 				return;
 			if(!(parent.getChildViewHolder(view) instanceof StatusDisplayItem.Holder<?> holder) || chain.indexOf(holder.getItemID())<0)
 				return;
-			outRect.left=V.dp(44);
+			boolean isRTL=parent.getLayoutDirection()==View.LAYOUT_DIRECTION_RTL;
+			int gutterWidth=V.dp(44);
+			outRect.left=computeUnrollGutterLeftInset(gutterWidth, isRTL);
+			outRect.right=computeUnrollGutterRightInset(gutterWidth, isRTL);
 		}
 
 		@Override
@@ -1188,7 +1212,9 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 			linePaint.setColor(UiUtils.getThemeColor(getActivity(), R.attr.colorM3OutlineVariant));
 			numberPaint.setColor(UiUtils.getThemeColor(getActivity(), R.attr.colorM3OnSurfaceVariant));
 			int total=chain.chain.size();
-			float lineX=V.dp(30);
+			boolean isRTL=parent.getLayoutDirection()==View.LAYOUT_DIRECTION_RTL;
+			float lineX=computeUnrollReadingLineX(parent.getWidth(), V.dp(30), isRTL);
+			float numberGap=V.dp(6);
 			for(int i=0;i<parent.getChildCount();i++){
 				View child=parent.getChildAt(i);
 				if(!(parent.getChildViewHolder(child) instanceof StatusDisplayItem.Holder<?> holder))
@@ -1210,7 +1236,8 @@ public class ThreadFragment extends StatusListFragment implements AssistContentP
 				numberPaint.setAlpha(Math.round(255*child.getAlpha()));
 				String number=(chainIndex+1)+"/"+total;
 				float numberY=tmpRect.top+V.dp(4)-numberPaint.ascent();
-				c.drawText(number, lineX-V.dp(6)-numberPaint.measureText(number), numberY, numberPaint);
+				float numberX=computeUnrollNumberX(lineX, numberGap, numberPaint.measureText(number), isRTL);
+				c.drawText(number, numberX, numberY, numberPaint);
 			}
 		}
 	}
