@@ -280,7 +280,6 @@ public class TimelineBatchInsertionTest{
 		displayItems.resetCounters();
 
 		RecordingGapNotifier notifier=new RecordingGapNotifier();
-		int mainAdapterOffset=2;
 		int gapPos=2;
 		int gapPostIndex=1;
 		Set<String> idsBelowGap=Set.of("below1");
@@ -293,7 +292,6 @@ public class TimelineBatchInsertionTest{
 				data,
 				gapPos,
 				gapPostIndex,
-				mainAdapterOffset,
 				s->buildRows(s, 2),
 				notifier
 		);
@@ -304,7 +302,7 @@ public class TimelineBatchInsertionTest{
 				List.of("above1#0", "gapPost#0", "mid1#0", "mid1#1", "mid2#0", "mid2#1", "below1#0"),
 				labelsOf(displayItems)
 		);
-		assertEquals(List.of("changed:4", "inserted:5:3"), notifier.events);
+		assertEquals(List.of("changed:2", "inserted:3:3"), notifier.events);
 		assertEquals(1, displayItems.addAllAtIndexCalls);
 		assertEquals(1, data.addAllAtIndexCalls);
 	}
@@ -331,7 +329,6 @@ public class TimelineBatchInsertionTest{
 				data,
 				1,
 				0,
-				3,
 				s->buildRows(s, 2),
 				notifier
 		);
@@ -339,7 +336,7 @@ public class TimelineBatchInsertionTest{
 		assertTrue(inserted.isEmpty());
 		assertEquals(List.of("gapPost", "below1"), idsOf(data));
 		assertEquals(List.of("gapPost#0", "below1#0"), labelsOf(displayItems));
-		assertEquals(List.of("removed:4"), notifier.events);
+		assertEquals(List.of("removed:1"), notifier.events);
 		assertEquals(0, displayItems.addAllAtIndexCalls);
 		assertEquals(0, data.addAllAtIndexCalls);
 	}
@@ -387,7 +384,6 @@ public class TimelineBatchInsertionTest{
 				data,
 				2,
 				1,
-				1,
 				s->buildRows(s, 2),
 				()->gapRemovedCallbackRan.set(true),
 				()->gapKeptCallbackRan.set(true),
@@ -401,7 +397,7 @@ public class TimelineBatchInsertionTest{
 		assertEquals(labelsOf(legacyDisplay), labelsOf(displayItems));
 		assertTrue(gapRemovedCallbackRan.get());
 		assertFalse(gapKeptCallbackRan.get());
-		assertEquals(List.of("removed:3", "inserted:3:6"), notifier.events);
+		assertEquals(List.of("removed:2", "inserted:2:6"), notifier.events);
 		assertEquals(1, displayItems.addAllAtIndexCalls);
 		assertEquals(1, data.addAllAtIndexCalls);
 	}
@@ -430,7 +426,6 @@ public class TimelineBatchInsertionTest{
 				data,
 				1,
 				0,
-				2,
 				s->buildRows(s, 2),
 				null,
 				()->gapKeptCallbackRan.set(true),
@@ -445,7 +440,7 @@ public class TimelineBatchInsertionTest{
 				List.of("gapPost#0", "GAP", "mid1#0", "mid1#1", "mid2#0", "mid2#1", "below1#0"),
 				labelsOf(displayItems)
 		);
-		assertEquals(List.of("changed:3", "inserted:4:4"), notifier.events);
+		assertEquals(List.of("changed:1", "inserted:2:4"), notifier.events);
 		assertEquals(1, displayItems.addAllAtIndexCalls);
 		assertEquals(1, displayItems.shiftOperationCount);
 		assertEquals(1, data.addAllAtIndexCalls);
@@ -465,7 +460,7 @@ public class TimelineBatchInsertionTest{
 		RecordingGapNotifier notifier1=new RecordingGapNotifier();
 
 		TopGapInsertionResult res1=HomeTimelineFragment.applyTopGapInsertion(
-				Collections.emptyList(), true, display1, data1, 1, 0, 0, s->buildRows(s, 2), null, null, notifier1
+				Collections.emptyList(), true, display1, data1, 1, 0, s->buildRows(s, 2), null, null, notifier1
 		);
 		assertTrue(res1.gapRemoved);
 		assertEquals(0, res1.addedItemCount);
@@ -487,7 +482,7 @@ public class TimelineBatchInsertionTest{
 		RecordingGapNotifier notifier2=new RecordingGapNotifier();
 
 		TopGapInsertionResult res2=HomeTimelineFragment.applyTopGapInsertion(
-				Collections.emptyList(), false, display2, data2, 1, 0, 0, s->buildRows(s, 2), null, null, notifier2
+				Collections.emptyList(), false, display2, data2, 1, 0, s->buildRows(s, 2), null, null, notifier2
 		);
 		assertFalse(res2.gapRemoved);
 		assertEquals(0, res2.addedItemCount);
@@ -496,6 +491,72 @@ public class TimelineBatchInsertionTest{
 		assertEquals(List.of("changed:1"), notifier2.events);
 		assertEquals(0, display2.addAllAtIndexCalls);
 		assertEquals(0, data2.addAllAtIndexCalls);
+	}
+
+	@Test
+	public void lastGapExpansionNotifiesUnOffsetChildIndicesWithinBounds(){
+		// Empty below-gap removal at the final child adapter index
+		List<Status> emptyData=new ArrayList<>(List.of(fakeStatus("gapPost")));
+		List<StatusDisplayItem> emptyDisplay=new ArrayList<>(List.of(
+				new FakeDisplayItem("gapPost", "gapPost#0", StatusDisplayItem.Type.TEXT),
+				new FakeDisplayItem("gapPost", "GAP", StatusDisplayItem.Type.GAP)
+		));
+		RecordingGapNotifier emptyNotifier=new RecordingGapNotifier();
+		HomeTimelineFragment.applyBelowGapInsertion(
+				Collections.emptyList(),
+				Collections.emptySet(),
+				emptyDisplay,
+				emptyData,
+				1,
+				0,
+				s->buildRows(s, 2),
+				emptyNotifier
+		);
+		assertEquals(List.of("gapPost#0"), labelsOf(emptyDisplay));
+		assertEquals(List.of("removed:1"), emptyNotifier.events);
+
+		// Non-empty below-gap insertion at the final child adapter index
+		List<Status> belowData=new ArrayList<>(List.of(fakeStatus("gapPost")));
+		List<StatusDisplayItem> belowDisplay=new ArrayList<>(List.of(
+				new FakeDisplayItem("gapPost", "gapPost#0", StatusDisplayItem.Type.TEXT),
+				new FakeDisplayItem("gapPost", "GAP", StatusDisplayItem.Type.GAP)
+		));
+		RecordingGapNotifier belowNotifier=new RecordingGapNotifier();
+		HomeTimelineFragment.applyBelowGapInsertion(
+				List.of(fakeStatus("tail1")),
+				Collections.emptySet(),
+				belowDisplay,
+				belowData,
+				1,
+				0,
+				s->buildRows(s, 2),
+				belowNotifier
+		);
+		assertEquals(List.of("gapPost#0", "tail1#0", "tail1#1"), labelsOf(belowDisplay));
+		assertEquals(List.of("changed:1", "inserted:2:1"), belowNotifier.events);
+
+		// Top-gap insertion with intersection at the final child adapter index
+		List<Status> topData=new ArrayList<>(List.of(fakeStatus("gapPost")));
+		List<StatusDisplayItem> topDisplay=new ArrayList<>(List.of(
+				new FakeDisplayItem("gapPost", "gapPost#0", StatusDisplayItem.Type.TEXT),
+				new FakeDisplayItem("gapPost", "GAP", StatusDisplayItem.Type.GAP)
+		));
+		RecordingGapNotifier topNotifier=new RecordingGapNotifier();
+		TopGapInsertionResult topResult=HomeTimelineFragment.applyTopGapInsertion(
+				List.of(fakeStatus("tail1")),
+				true,
+				topDisplay,
+				topData,
+				1,
+				0,
+				s->buildRows(s, 2),
+				null,
+				null,
+				topNotifier
+		);
+		assertTrue(topResult.gapRemoved);
+		assertEquals(List.of("gapPost#0", "tail1#0", "tail1#1"), labelsOf(topDisplay));
+		assertEquals(List.of("removed:1", "inserted:1:2"), topNotifier.events);
 	}
 
 	// ---- Shift-count regression tests (fail if per-status shifts return) ----
@@ -544,7 +605,7 @@ public class TimelineBatchInsertionTest{
 		belowDisplay.resetCounters();
 
 		HomeTimelineFragment.applyBelowGapInsertion(
-				batch, new HashSet<>(), belowDisplay, belowData, gapPos, gapPostIdx, 0,
+				batch, new HashSet<>(), belowDisplay, belowData, gapPos, gapPostIdx,
 				s->buildRows(s, rowsPerStatus), new RecordingGapNotifier()
 		);
 		assertEquals("below-gap must do 1 remove + 1 batch addAll on displayItems", 2, belowDisplay.shiftOperationCount);
@@ -567,7 +628,7 @@ public class TimelineBatchInsertionTest{
 		topDisplay.resetCounters();
 
 		HomeTimelineFragment.applyTopGapInsertion(
-				batch, true, topDisplay, topData, gapPos, gapPostIdx, 0,
+				batch, true, topDisplay, topData, gapPos, gapPostIdx,
 				s->buildRows(s, rowsPerStatus), null, null, new RecordingGapNotifier()
 		);
 		assertEquals("top-gap with intersection must do 1 batch addAll + 1 remove on displayItems", 2, topDisplay.shiftOperationCount);
