@@ -284,12 +284,12 @@ public class AltTextGeneratorClientTest{
 
 	@Test
 	public void readCappedEnforcesMaxSize() throws IOException{
-		String ok=AltTextGeneratorClient.readCapped(
+		String ok=ExternalHttpUtils.readCapped(
 				new ByteArrayInputStream("{\"data\":[]}".getBytes(StandardCharsets.UTF_8)), 64);
 		assertEquals("{\"data\":[]}", ok);
 		boolean threw=false;
 		try{
-			AltTextGeneratorClient.readCapped(new ByteArrayInputStream(new byte[65]), 64);
+			ExternalHttpUtils.readCapped(new ByteArrayInputStream(new byte[65]), 64);
 		}catch(IOException expected){
 			threw=true;
 		}

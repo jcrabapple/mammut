@@ -12,10 +12,7 @@ import org.joinmastodon.android.ui.utils.UiUtils;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -152,21 +149,8 @@ public class LibreTranslateClient{
 	 * malformed or cleartext entries never hit the network or crash {@link Request.Builder}.
 	 */
 	public static String normalizeEndpoint(String url){
-		if(url==null)
-			return null;
-		String u=url.trim();
-		if(!u.regionMatches(true, 0, "https://", 0, 8))
-			return null;
-		while(u.endsWith("/"))
-			u=u.substring(0, u.length()-1);
-		if(u.length()<=8)
-			return null;
-		HttpUrl parsed=HttpUrl.parse(u);
-		if(parsed==null || !parsed.isHttps() || parsed.host().isEmpty())
-			return null;
-		if(!parsed.encodedUsername().isEmpty() || !parsed.encodedPassword().isEmpty())
-			return null;
-		if(parsed.encodedQuery()!=null || parsed.fragment()!=null)
+		HttpUrl parsed=ExternalHttpUtils.parseStrictHttpsUrl(url);
+		if(parsed==null)
 			return null;
 		if(parsed.encodedPath().endsWith("/translate"))
 			return parsed.toString();
@@ -264,20 +248,6 @@ public class LibreTranslateClient{
 		return bestLang;
 	}
 
-	static String readCapped(InputStream in, int maxBytes) throws IOException{
-		ByteArrayOutputStream out=new ByteArrayOutputStream();
-		byte[] buf=new byte[4096];
-		int total=0;
-		int read;
-		while((read=in.read(buf))!=-1){
-			total+=read;
-			if(total>maxBytes)
-				throw new IOException("LibreTranslate response exceeds "+maxBytes+" bytes");
-			out.write(buf, 0, read);
-		}
-		return out.toString(StandardCharsets.UTF_8.name());
-	}
-
 	/** Build the LibreTranslate request body. HTML format preserves post markup. */
 	public static String buildPayload(String content, String sourceLang, String targetLang, String apiKey){
 		JsonObject o=new JsonObject();
@@ -365,7 +335,7 @@ public class LibreTranslateClient{
 							if(handle.isCanceled() || call.isCanceled())
 								return;
 							if(response.isSuccessful() && response.body()!=null){
-								String body=readCapped(response.body().byteStream(), MAX_RESPONSE_BYTES);
+								String body=ExternalHttpUtils.readCapped(response.body().byteStream(), MAX_RESPONSE_BYTES);
 								detected=pickDetectedLanguage(body, targetLang);
 							}
 						}catch(Exception ignored){
@@ -398,10 +368,7 @@ public class LibreTranslateClient{
 					.post(RequestBody.create(JSON, buildPayload(content, effectiveSource, targetLang, apiKey)))
 					.build();
 		}catch(IllegalArgumentException e){
-			UiUtils.runOnUiThread(()->{
-				if(!handle.isCanceled())
-					callback.onError(new MastodonErrorResponse("Invalid LibreTranslate endpoint", -1, e));
-			});
+			ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("Invalid LibreTranslate endpoint", -1, e));
 			return;
 		}
 		OkHttpClient client=MastodonAPIController.getHttpClient();
@@ -413,10 +380,7 @@ public class LibreTranslateClient{
 			public void onFailure(Call call, IOException e){
 				if(handle.isCanceled() || call.isCanceled())
 					return;
-				UiUtils.runOnUiThread(()->{
-					if(!handle.isCanceled())
-						callback.onError(new MastodonErrorResponse("LibreTranslate request failed", -1, e));
-				});
+				ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("LibreTranslate request failed", -1, e));
 			}
 
 			@Override
@@ -425,24 +389,16 @@ public class LibreTranslateClient{
 					if(handle.isCanceled() || call.isCanceled())
 						return;
 					if(!response.isSuccessful()){
-						UiUtils.runOnUiThread(()->{
-							if(!handle.isCanceled())
-								callback.onError(new MastodonErrorResponse("LibreTranslate HTTP "+response.code(), response.code(), null));
-						});
+						ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("LibreTranslate HTTP "+response.code(), response.code(), null));
 						return;
 					}
-					String body=response.body()!=null ? readCapped(response.body().byteStream(), MAX_RESPONSE_BYTES) : "";
+					String body=response.body()!=null ? ExternalHttpUtils.readCapped(response.body().byteStream(), MAX_RESPONSE_BYTES) : "";
 					Translation t=parseTranslation(body, fallbackSource);
-					UiUtils.runOnUiThread(()->{
-						if(!handle.isCanceled() && !call.isCanceled())
-							callback.onSuccess(t);
-					});
+					if(!handle.isCanceled() && !call.isCanceled())
+						ExternalHttpUtils.deliverSuccess(handle, callback, t);
 				}catch(Exception e){
 					if(!handle.isCanceled() && !call.isCanceled())
-						UiUtils.runOnUiThread(()->{
-							if(!handle.isCanceled())
-								callback.onError(new MastodonErrorResponse("LibreTranslate response unreadable", -1, e));
-						});
+						ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("LibreTranslate response unreadable", -1, e));
 				}finally{
 					response.close();
 				}

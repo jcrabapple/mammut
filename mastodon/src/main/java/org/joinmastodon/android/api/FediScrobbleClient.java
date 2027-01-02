@@ -511,19 +511,8 @@ public class FediScrobbleClient{
 
 	@Nullable
 	public static String normalizeOrigin(@Nullable String raw){
-		if(raw==null)
-			return null;
-		String trimmed=raw.trim();
-		if(trimmed.isEmpty())
-			return null;
-		if(!trimmed.regionMatches(true, 0, "https://", 0, 8))
-			return null;
-		while(trimmed.endsWith("/"))
-			trimmed=trimmed.substring(0, trimmed.length()-1);
-		HttpUrl parsed=HttpUrl.parse(trimmed);
-		if(parsed==null || !parsed.isHttps() || parsed.host().isEmpty())
-			return null;
-		if(!parsed.encodedUsername().isEmpty() || !parsed.encodedPassword().isEmpty())
+		HttpUrl parsed=ExternalHttpUtils.parseStrictHttpsUrl(raw, true, true, true);
+		if(parsed==null)
 			return null;
 		String host=stripTrailingDots(parsed.host().toLowerCase(Locale.ROOT));
 		if(isDisallowedHost(host))
@@ -998,30 +987,20 @@ public class FediScrobbleClient{
 	public static CallHandle fetchListeningAt(ProfileTarget target, Instant createdAt, Callback<ListeningTrackResult> callback){
 		CallHandle handle=new CallHandle();
 		if(target==null || createdAt==null){
-			UiUtils.runOnUiThread(()->{
-				if(!handle.isCanceled())
-					callback.onError(new MastodonErrorResponse("Invalid FediScrobble target", -1, null));
-			});
+			ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("Invalid FediScrobble target", -1, null));
 			return handle;
 		}
 		AtCacheLookup cached=getCachedListeningAt(target, createdAt);
 		if(cached.hit){
 			ListeningTrackResult track=cached.track;
-			UiUtils.runOnUiThread(()->{
-				if(handle.isCanceled())
-					return;
-				if(track!=null)
-					callback.onSuccess(track);
-				else
-					callback.onError(new MastodonErrorResponse("No match", 404, null));
-			});
+			if(track!=null)
+				ExternalHttpUtils.deliverSuccess(handle, callback, track);
+			else
+				ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("No match", 404, null));
 			return handle;
 		}
 		if(isOriginBackedOff(target.origin)){
-			UiUtils.runOnUiThread(()->{
-				if(!handle.isCanceled())
-					callback.onError(new MastodonErrorResponse("Origin backed off", 503, null));
-			});
+			ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("Origin backed off", 503, null));
 			return handle;
 		}
 
@@ -1176,14 +1155,10 @@ public class FediScrobbleClient{
 			if(cached!=null){
 				if(cached.expiresAtMs>now){
 					NowPlayingResult val=cached.value;
-					UiUtils.runOnUiThread(()->{
-						if(handle.isCanceled())
-							return;
-						if(val!=null)
-							callback.onSuccess(val);
-						else
-							callback.onError(new MastodonErrorResponse("No listening data", 404, null));
-					});
+					if(val!=null)
+						ExternalHttpUtils.deliverSuccess(handle, callback, val);
+					else
+						ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("No listening data", 404, null));
 					return handle;
 				}else{
 					NOW_PLAYING_CACHE.remove(cacheKey);
@@ -1192,10 +1167,7 @@ public class FediScrobbleClient{
 		}
 
 		if(isOriginBackedOff(target.origin)){
-			UiUtils.runOnUiThread(()->{
-				if(!handle.isCanceled())
-					callback.onError(new MastodonErrorResponse("Origin backed off", 503, null));
-			});
+			ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("Origin backed off", 503, null));
 			return handle;
 		}
 
@@ -1213,10 +1185,7 @@ public class FediScrobbleClient{
 				if(handle.isCanceled() || call.isCanceled())
 					return;
 				markOriginBackoff(target.origin);
-				UiUtils.runOnUiThread(()->{
-					if(!handle.isCanceled())
-						callback.onError(new MastodonErrorResponse(e.getMessage(), -1, e));
-				});
+				ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse(e.getMessage(), -1, e));
 			}
 
 			@Override
@@ -1228,10 +1197,7 @@ public class FediScrobbleClient{
 					if(!response.isSuccessful() || response.body()==null){
 						if(code>=500)
 							markOriginBackoff(target.origin);
-						UiUtils.runOnUiThread(()->{
-							if(!handle.isCanceled())
-								callback.onError(new MastodonErrorResponse("HTTP "+code, code, null));
-						});
+						ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("HTTP "+code, code, null));
 						return;
 					}
 					String body=readCapped(response.body().byteStream(), MAX_RESPONSE_BYTES);
@@ -1239,22 +1205,15 @@ public class FediScrobbleClient{
 					synchronized(CACHE_LOCK){
 						NOW_PLAYING_CACHE.put(cacheKey, new CacheEntry<>(parsed, System.currentTimeMillis()+NOW_PLAYING_CACHE_TTL_MS));
 					}
-					UiUtils.runOnUiThread(()->{
-						if(handle.isCanceled())
-							return;
-						if(parsed!=null)
-							callback.onSuccess(parsed);
-						else
-							callback.onError(new MastodonErrorResponse("No listening data", 404, null));
-					});
+					if(parsed!=null)
+						ExternalHttpUtils.deliverSuccess(handle, callback, parsed);
+					else
+						ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse("No listening data", 404, null));
 				}catch(Exception e){
 					if(handle.isCanceled() || call.isCanceled())
 						return;
 					markOriginBackoff(target.origin);
-					UiUtils.runOnUiThread(()->{
-						if(!handle.isCanceled())
-							callback.onError(new MastodonErrorResponse(e.getMessage(), -1, e));
-					});
+					ExternalHttpUtils.deliverError(handle, callback, new MastodonErrorResponse(e.getMessage(), -1, e));
 				}
 			}
 		});

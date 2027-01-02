@@ -100,11 +100,11 @@ public class LibreTranslateClientTest{
 
 	@Test
 	public void readCappedAllowsWithinLimitAndRejectsOversize() throws IOException{
-		String ok=LibreTranslateClient.readCapped(new ByteArrayInputStream("{\"translatedText\":\"ok\"}".getBytes(StandardCharsets.UTF_8)), 64);
+		String ok=ExternalHttpUtils.readCapped(new ByteArrayInputStream("{\"translatedText\":\"ok\"}".getBytes(StandardCharsets.UTF_8)), 64);
 		assertEquals("{\"translatedText\":\"ok\"}", ok);
 		boolean threw=false;
 		try{
-			LibreTranslateClient.readCapped(new ByteArrayInputStream(new byte[65]), 64);
+			ExternalHttpUtils.readCapped(new ByteArrayInputStream(new byte[65]), 64);
 		}catch(IOException expected){
 			threw=true;
 		}
