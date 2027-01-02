@@ -375,7 +375,6 @@ public class HomeTimelineGapTrackerTest{
 				data,
 				displayItems.indexOf(initialGap),
 				0,
-				0,
 				s->s==mid2 ? List.of(nonGap(s.id), trailingGap) : List.of(nonGap(s.id)),
 				tracker,
 				noopNotifier
@@ -393,7 +392,6 @@ public class HomeTimelineGapTrackerTest{
 				data,
 				displayItems.indexOf(trailingGap),
 				2,
-				0,
 				s->List.of(nonGap(s.id)),
 				null,
 				null,
@@ -412,7 +410,6 @@ public class HomeTimelineGapTrackerTest{
 				data,
 				displayItems.indexOf(trailingGap),
 				2,
-				0,
 				s->List.of(nonGap(s.id)),
 				null,
 				null,

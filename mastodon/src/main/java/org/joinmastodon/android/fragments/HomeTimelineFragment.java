@@ -603,7 +603,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 						if(result.isEmpty()){
 							displayItems.remove(gapPos);
 							gapTracker.remove(gap);
-							adapter.notifyItemRemoved(getMainAdapterOffset()+gapPos);
+							adapter.notifyItemRemoved(gapPos);
 							Status gapStatus=getStatusByID(gap.parentID);
 							if(gapStatus!=null){
 								gapStatus.hasGapAfter=false;
@@ -645,7 +645,6 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 									data,
 									gapPos,
 									gapPostIndex,
-									getMainAdapterOffset(),
 									HomeTimelineFragment.this::buildDisplayItems,
 									gapTracker,
 									createGapAdapterNotifier()
@@ -697,7 +696,6 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 									data,
 									gapPos,
 									gapPostIndex,
-									getMainAdapterOffset(),
 									HomeTimelineFragment.this::buildDisplayItems,
 									()->{
 										finalGapPost.hasGapAfter=false;
@@ -779,7 +777,6 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			List<Status> data,
 			int gapPos,
 			int gapPostIndex,
-			int mainAdapterOffset,
 			Function<Status, List<StatusDisplayItem>> buildItems,
 			GapAdapterNotifier notifier){
 		return applyBelowGapInsertion(
@@ -789,7 +786,6 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 				data,
 				gapPos,
 				gapPostIndex,
-				mainAdapterOffset,
 				buildItems,
 				null,
 				notifier
@@ -803,7 +799,6 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			List<Status> data,
 			int gapPos,
 			int gapPostIndex,
-			int mainAdapterOffset,
 			Function<Status, List<StatusDisplayItem>> buildItems,
 			@Nullable GapTracker gapTracker,
 			GapAdapterNotifier notifier){
@@ -827,10 +822,10 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			data.addAll(gapPostIndex+1, insertedPosts);
 		if(stagedDisplayItems.isEmpty()){
 			// oops. We didn't add new posts, but at least we know there are none.
-			notifier.notifyItemRemoved(mainAdapterOffset+gapPos);
+			notifier.notifyItemRemoved(gapPos);
 		}else{
-			notifier.notifyItemChanged(mainAdapterOffset+gapPos);
-			notifier.notifyItemRangeInserted(mainAdapterOffset+gapPos+1, stagedDisplayItems.size()-1);
+			notifier.notifyItemChanged(gapPos);
+			notifier.notifyItemRangeInserted(gapPos+1, stagedDisplayItems.size()-1);
 		}
 		return insertedPosts;
 	}
@@ -842,7 +837,6 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			List<Status> data,
 			int gapPos,
 			int gapPostIndex,
-			int mainAdapterOffset,
 			Function<Status, List<StatusDisplayItem>> buildItems,
 			Runnable onGapRemovedBeforeNotify,
 			Runnable onGapKeptBeforeNotify,
@@ -854,7 +848,6 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 				data,
 				gapPos,
 				gapPostIndex,
-				mainAdapterOffset,
 				buildItems,
 				onGapRemovedBeforeNotify,
 				onGapKeptBeforeNotify,
@@ -870,7 +863,6 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			List<Status> data,
 			int gapPos,
 			int gapPostIndex,
-			int mainAdapterOffset,
 			Function<Status, List<StatusDisplayItem>> buildItems,
 			Runnable onGapRemovedBeforeNotify,
 			Runnable onGapKeptBeforeNotify,
@@ -898,14 +890,14 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			StatusDisplayItem removedGap=displayItems.remove(gapPos);
 			if(gapTracker!=null)
 				gapTracker.remove(removedGap);
-			notifier.notifyItemRemoved(mainAdapterOffset+gapPos);
+			notifier.notifyItemRemoved(gapPos);
 		}else{
 			if(onGapKeptBeforeNotify!=null)
 				onGapKeptBeforeNotify.run();
-			notifier.notifyItemChanged(mainAdapterOffset+gapPos);
+			notifier.notifyItemChanged(gapPos);
 		}
 		if(!insertedPosts.isEmpty()){
-			notifier.notifyItemRangeInserted(mainAdapterOffset+gapPos+(gapRemoved ? 0 : 1), addedItemCount);
+			notifier.notifyItemRangeInserted(gapPos+(gapRemoved ? 0 : 1), addedItemCount);
 		}
 		return new TopGapInsertionResult(insertedPosts, addedItemCount, gapRemoved);
 	}
