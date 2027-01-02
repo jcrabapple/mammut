@@ -1061,6 +1061,8 @@
 	<string name="search_among_people_you_follow">Search among people you follow</string>
 	<string name="add_user_to_list">Add/remove from lists…</string>
 	<string name="add_user_to_list_title">Add to list</string>
+	<string name="feature_user">Feature on profile</string>
+	<string name="unfeature_user">Stop featuring on profile</string>
 	<!-- %s is a username -->
 	<string name="manage_user_lists">Manage the lists %s appears on</string>
 	<string name="remove_from_list">Remove from list</string>

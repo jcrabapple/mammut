@@ -15,6 +15,7 @@
 	</group>
 	<group android:orderInCategory="2" android:id="@+id/menu_group2">
 		<item android:id="@+id/add_to_list" android:title="@string/add_user_to_list"/>
+		<item android:id="@+id/feature" android:title="@string/feature_user"/>
 	</group>
 	<group android:orderInCategory="3" android:id="@+id/menu_group3">
 		<item android:id="@+id/hide_boosts" android:title="@string/hide_boosts_from_user"/>
