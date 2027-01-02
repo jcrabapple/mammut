@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:tools="http://schemas.android.com/tools"
+	android:layout_width="match_parent"
+	android:layout_height="wrap_content"
+	android:orientation="horizontal"
+	android:gravity="center_vertical"
+	android:paddingTop="16dp"
+	android:paddingBottom="4dp"
+	android:paddingStart="16dp"
+	android:paddingEnd="16dp"
+	android:clipToPadding="false">
+
+	<ImageView
+		android:id="@+id/avatar"
+		android:layout_width="40dp"
+		android:layout_height="40dp"
+		android:layout_marginEnd="12dp"
+		android:scaleType="centerCrop"
+		android:importantForAccessibility="no"/>
+
+	<LinearLayout
+		android:layout_width="0dp"
+		android:layout_height="wrap_content"
+		android:layout_weight="1"
+		android:layout_marginEnd="8dp"
+		android:orientation="vertical">
+
+		<TextView
+			android:id="@+id/name"
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content"
+			android:ellipsize="end"
+			android:maxLines="2"
+			android:textAppearance="@style/m3_title_medium"
+			android:textColor="?colorM3OnSurface"
+			android:textAlignment="viewStart"
+			tools:text="mastodon.social"/>
+
+		<TextView
+			android:id="@+id/time"
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content"
+			android:ellipsize="end"
+			android:singleLine="true"
+			android:textAppearance="@style/m3_body_small"
+			android:textColor="?colorM3OnSurfaceVariant"
+			android:textAlignment="viewStart"
+			tools:text="2h ago"/>
+
+	</LinearLayout>
+
+	<Button
+		android:id="@+id/mark_as_read_btn"
+		android:layout_width="wrap_content"
+		android:layout_height="wrap_content"
+		android:minHeight="36dp"
+		android:minWidth="0dp"
+		android:paddingStart="12dp"
+		android:paddingEnd="12dp"
+		android:paddingTop="6dp"
+		android:paddingBottom="6dp"
+		android:background="@drawable/bg_button_m3_tonal"
+		android:textColor="@color/button_text_m3_tonal"
+		android:textAppearance="@style/m3_label_medium"
+		android:textAllCaps="false"
+		android:singleLine="true"
+		android:ellipsize="end"
+		android:text="@string/sk_mark_as_read"/>
+
+</LinearLayout>

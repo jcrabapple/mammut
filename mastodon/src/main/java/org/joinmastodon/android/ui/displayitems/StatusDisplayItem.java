@@ -144,6 +144,7 @@ public abstract class StatusDisplayItem{
 			case TOP_LINK_SECTION_HEADER -> new TopLinkSectionHeaderStatusDisplayItem.Holder(activity, parent);
 			case TOP_LINK_DIVIDER -> new TopLinkDividerStatusDisplayItem.Holder(activity, parent);
 			case DELETED_CONVERSATION -> new DeletedConversationStatusDisplayItem.Holder(activity, parent);
+			case ANNOUNCEMENT_HEADER -> new AnnouncementHeaderStatusDisplayItem.Holder(activity, parent);
 			};
 	}
 
@@ -413,7 +414,9 @@ public abstract class StatusDisplayItem{
 		TOP_LINK_SECTION_HEADER,
 		TOP_LINK_DIVIDER,
 		// MAMMUT: Direct Messages conversation with null lastStatus
-		DELETED_CONVERSATION
+		DELETED_CONVERSATION,
+		// MAMMUT: Server announcement header with inline Mark as read action
+		ANNOUNCEMENT_HEADER
 	}
 
 	public static abstract class Holder<T> extends BindableViewHolder<T> implements UsableRecyclerView.DisableableClickable{
