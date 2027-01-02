@@ -63,6 +63,7 @@ import org.joinmastodon.android.api.requests.accounts.GetAccountByID;
 import org.joinmastodon.android.api.requests.accounts.GetAccountFamiliarFollowers;
 import org.joinmastodon.android.api.requests.accounts.GetAccountRelationships;
 import org.joinmastodon.android.api.requests.accounts.GetOwnAccount;
+import org.joinmastodon.android.api.requests.accounts.SetAccountEndorsed;
 import org.joinmastodon.android.api.requests.accounts.SetAccountFollowed;
 import org.joinmastodon.android.api.requests.accounts.SetPrivateNote;
 import org.joinmastodon.android.api.requests.accounts.UpdateAccountCredentials;
@@ -1016,6 +1017,7 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 			menu.findItem(R.id.hide_boosts).setVisible(false);
 			menu.findItem(R.id.block_domain).setVisible(false);
 			menu.findItem(R.id.add_to_list).setVisible(false);
+			menu.findItem(R.id.feature).setVisible(false);
 			menu.findItem(R.id.notifications).setVisible(false);
 		}else{
 			menu.findItem(R.id.mute).setTitle(getString(relationship.muting ? R.string.unmute_user : R.string.mute_user, account.getDisplayUsername()));
@@ -1030,6 +1032,11 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 			else
 				menu.findItem(R.id.block_domain).setVisible(false);
 			menu.findItem(R.id.add_to_list).setVisible(relationship.following);
+			MenuItem featureItem=menu.findItem(R.id.feature);
+			boolean showFeature=shouldShowFeatureMenuItem(relationship);
+			featureItem.setVisible(showFeature);
+			if(showFeature)
+				featureItem.setTitle(getFeatureMenuTitleRes(relationship));
 
 			if(relationship.following){
 				MenuItem notifications=menu.findItem(R.id.notifications);
@@ -1119,6 +1126,23 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 			args.putString("account", accountID);
 			args.putParcelable("targetAccount", Parcels.wrap(account));
 			Nav.go(getActivity(), AddAccountToListsFragment.class, args);
+		}else if(id==R.id.feature){
+			if(relationship!=null){
+				new SetAccountEndorsed(account.id, !relationship.endorsed)
+						.setCallback(new Callback<>(){
+							@Override
+							public void onSuccess(Relationship result){
+								updateRelationship(result);
+							}
+
+							@Override
+							public void onError(ErrorResponse error){
+								error.showToast(getActivity());
+							}
+						})
+						.wrapProgress(getActivity(), R.string.loading, false)
+						.exec(accountID);
+			}
 		}else if(id==R.id.notifications){
 			if(relationship!=null){
 				new SetAccountFollowed(account.id, true, relationship.showingReblogs, !relationship.notifying)
@@ -1239,6 +1263,14 @@ public class ProfileFragment extends LoaderFragment implements ScrollableToTop, 
 
 	static boolean shouldShowActionButton(boolean isOwnProfile, RelationshipLoadState relationshipLoadState){
 		return isOwnProfile || relationshipLoadState==RelationshipLoadState.LOADED || relationshipLoadState==RelationshipLoadState.FAILED;
+	}
+
+	static boolean shouldShowFeatureMenuItem(Relationship relationship){
+		return relationship!=null && relationship.following;
+	}
+
+	static int getFeatureMenuTitleRes(Relationship relationship){
+		return relationship!=null && relationship.endorsed ? R.string.unfeature_user : R.string.feature_user;
 	}
 
 	private void applyActionButtonStyle(int styleRes){

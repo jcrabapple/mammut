@@ -8,10 +8,13 @@ import android.os.Parcelable;
 import android.view.View;
 
 import org.joinmastodon.android.R;
+import org.joinmastodon.android.api.requests.accounts.GetAccountEndorsements;
 import org.joinmastodon.android.api.requests.accounts.GetAccountFeaturedHashtags;
 import org.joinmastodon.android.api.requests.accounts.GetAccountStatuses;
+import org.joinmastodon.android.fragments.account_list.EndorsedAccountsListFragment;
 import org.joinmastodon.android.model.Account;
 import org.joinmastodon.android.model.Hashtag;
+import org.joinmastodon.android.model.HeaderPaginationList;
 import org.joinmastodon.android.model.SearchResult;
 import org.joinmastodon.android.model.Status;
 import org.joinmastodon.android.ui.displayitems.AccountStatusDisplayItem;
@@ -29,14 +32,16 @@ import java.util.stream.Collectors;
 
 import androidx.recyclerview.widget.RecyclerView;
 import me.grishka.appkit.Nav;
+import me.grishka.appkit.api.Callback;
+import me.grishka.appkit.api.ErrorResponse;
 import me.grishka.appkit.api.SimpleCallback;
 
 public class ProfileFeaturedFragment extends BaseStatusListFragment<SearchResult>{
 	private Account profileAccount;
 	private List<Hashtag> featuredTags;
-//	private List<Account> endorsedAccounts;
+	private List<Account> endorsedAccounts;
 	private List<Status> pinnedStatuses;
-	private boolean tagsLoaded, statusesLoaded;
+	private boolean tagsLoaded, statusesLoaded, accountsLoaded;
 
 	public ProfileFeaturedFragment(){
 		setListLayoutId(R.layout.recycler_fragment_no_refresh);
@@ -144,6 +149,25 @@ public class ProfileFeaturedFragment extends BaseStatusListFragment<SearchResult
 					 })
 					 .exec(accountID);
 		}
+		if(!accountsLoaded){
+			new GetAccountEndorsements(profileAccount.id, null, 5)
+					 .setCallback(new Callback<>(){
+						  @Override
+						  public void onSuccess(HeaderPaginationList<Account> result){
+							  endorsedAccounts=result!=null ? result : Collections.emptyList();
+							  accountsLoaded=true;
+							  onOneApiRequestCompleted();
+						  }
+
+						  @Override
+						  public void onError(ErrorResponse error){
+							  endorsedAccounts=fallbackEndorsedAccountsOnError();
+							  accountsLoaded=true;
+							  onOneApiRequestCompleted();
+						  }
+					 })
+					 .exec(accountID);
+		}
 	}
 
 	@Override
@@ -157,26 +181,46 @@ public class ProfileFeaturedFragment extends BaseStatusListFragment<SearchResult
 	public void onRefresh(){
 		statusesLoaded=false;
 		tagsLoaded=false;
+		accountsLoaded=false;
 		super.onRefresh();
 	}
 
 	private void onOneApiRequestCompleted(){
 		if(getActivity()==null)
 			return;
-		if(tagsLoaded && statusesLoaded){
-			ArrayList<SearchResult> results=new ArrayList<>();
+		if(tagsLoaded && statusesLoaded && accountsLoaded){
+			onDataLoaded(buildFeaturedResults(pinnedStatuses, featuredTags, endorsedAccounts), false);
+		}
+	}
+
+	static List<Account> fallbackEndorsedAccountsOnError(){
+		return Collections.emptyList();
+	}
+
+	static ArrayList<SearchResult> buildFeaturedResults(List<Status> pinnedStatuses, List<Hashtag> featuredTags, List<Account> endorsedAccounts){
+		ArrayList<SearchResult> results=new ArrayList<>();
+		if(pinnedStatuses!=null){
 			for(int i=0;i<Math.min(2, pinnedStatuses.size());i++){
 				SearchResult res=new SearchResult(pinnedStatuses.get(i));
 				res.firstInSection=(i==0);
 				results.add(res);
 			}
+		}
+		if(featuredTags!=null){
 			for(int i=0;i<Math.min(5, featuredTags.size());i++){
 				SearchResult res=new SearchResult(featuredTags.get(i));
 				res.firstInSection=(i==0);
 				results.add(res);
 			}
-			onDataLoaded(results, false);
 		}
+		if(endorsedAccounts!=null){
+			for(int i=0;i<Math.min(5, endorsedAccounts.size());i++){
+				SearchResult res=new SearchResult(endorsedAccounts.get(i));
+				res.firstInSection=(i==0);
+				results.add(res);
+			}
+		}
+		return results;
 	}
 
 	protected SearchResult getResultByID(String id){
@@ -217,7 +261,10 @@ public class ProfileFeaturedFragment extends BaseStatusListFragment<SearchResult
 	}
 
 	private void showAllEndorsedAccounts(){
-
+		Bundle args=new Bundle();
+		args.putString("account", accountID);
+		args.putParcelable("targetAccount", Parcels.wrap(profileAccount));
+		Nav.go(getActivity(), EndorsedAccountsListFragment.class, args);
 	}
 
 	// MOSHIDON: FIXME: this should be doing something
