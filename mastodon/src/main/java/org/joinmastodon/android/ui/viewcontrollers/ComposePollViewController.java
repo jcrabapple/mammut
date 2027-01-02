@@ -137,18 +137,25 @@ public class ComposePollViewController{
 			updatePollValidationUi();
 			pollDurationValue.setText(UiUtils.formatDuration(fragment.getContext(), pollDuration));
 			pollStyleValue.setText(pollIsMultipleChoice ? R.string.compose_poll_multiple_choice : R.string.compose_poll_single_choice);
-		}else if(savedInstanceState==null && fragment.editingStatus!=null && fragment.editingStatus.poll!=null){
+		}else if(savedInstanceState==null && fragment.getPrefillStatus()!=null && fragment.getPrefillStatus().poll!=null){
+			org.joinmastodon.android.model.Status prefillStatus=fragment.getPrefillStatus();
 			pollWrap.setVisibility(View.VISIBLE);
-			for(Poll.Option eopt:fragment.editingStatus.poll.options){
-				DraftPollOption opt=createDraftPollOption(false);
-				opt.edit.setText(eopt.title);
+			if(prefillStatus.poll.options!=null){
+				for(Poll.Option eopt:prefillStatus.poll.options){
+					DraftPollOption opt=createDraftPollOption(false);
+					opt.edit.setText(eopt.title);
+				}
 			}
-			pollDuration=(int)fragment.editingStatus.poll.expiresAt.minus(fragment.editingStatus.createdAt.toEpochMilli(), ChronoUnit.MILLIS).getEpochSecond();
+			if(prefillStatus.poll.expiresAt!=null && prefillStatus.createdAt!=null){
+				int duration=(int) prefillStatus.poll.expiresAt.minus(prefillStatus.createdAt.toEpochMilli(), ChronoUnit.MILLIS).getEpochSecond();
+				if(duration>0)
+					pollDuration=duration;
+			}
 			updatePollOptionHints();
 			updateRemoveButtonsVisibility();
 			updatePollValidationUi();
 			pollDurationValue.setText(UiUtils.formatDuration(fragment.getContext(), pollDuration));
-			pollIsMultipleChoice=fragment.editingStatus.poll.multiple;
+			pollIsMultipleChoice=prefillStatus.poll.multiple;
 			pollStyleValue.setText(pollIsMultipleChoice ? R.string.compose_poll_multiple_choice : R.string.compose_poll_single_choice);
 		}else{
 			pollDurationValue.setText(UiUtils.formatDuration(fragment.getContext(), 24*3600));
