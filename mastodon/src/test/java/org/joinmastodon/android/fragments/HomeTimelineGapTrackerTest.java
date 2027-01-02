@@ -423,4 +423,313 @@ public class HomeTimelineGapTrackerTest{
 		assertTrue(tracker.isEmpty());
 		assertTrackerMatchesList(tracker, displayItems);
 	}
+
+	private static final class RecordingGapNotifier implements GapAdapterNotifier{
+		final List<String> events=new ArrayList<>();
+
+		@Override
+		public void notifyItemRemoved(int position){
+			events.add("removed:"+position);
+		}
+
+		@Override
+		public void notifyItemChanged(int position){
+			events.add("changed:"+position);
+		}
+
+		@Override
+		public void notifyItemRangeInserted(int positionStart, int itemCount){
+			events.add("inserted:"+positionStart+":"+itemCount);
+		}
+	}
+
+	@Test
+	public void belowGapInsertionFiltersDisplayItemsWhileKeepingAllStatusesInData(){
+		GapTracker tracker=new GapTracker();
+		List<Status> data=new ArrayList<>();
+		List<StatusDisplayItem> displayItems=new ArrayList<>();
+
+		Status top=Status.ofFake("s1", "top", Instant.now());
+		Status bottom=Status.ofFake("s2", "bottom", Instant.now());
+		data.add(top);
+		data.add(bottom);
+
+		GapStatusDisplayItem initialGap=gap("s1");
+		displayItems.add(nonGap("s1"));
+		displayItems.add(initialGap);
+		displayItems.add(nonGap("s2"));
+		tracker.addAll(displayItems);
+
+		Status midKeep1=Status.ofFake("s1a", "keep1", Instant.now());
+		Status midSkip=Status.ofFake("s1b", "skip", Instant.now());
+		Status midKeep2=Status.ofFake("s1c", "keep2", Instant.now());
+		RecordingGapNotifier notifier=new RecordingGapNotifier();
+
+		ArrayList<Status> inserted=HomeTimelineFragment.applyBelowGapInsertion(
+				List.of(midKeep1, midSkip, midKeep2),
+				Set.of("s2"),
+				displayItems,
+				data,
+				displayItems.indexOf(initialGap),
+				0,
+				2,
+				s->!s.id.equals("s1b"),
+				s->List.of(nonGap(s.id), nonGap(s.id)),
+				tracker,
+				notifier
+		);
+
+		assertEquals(List.of(midKeep1, midSkip, midKeep2), inserted);
+		assertEquals(List.of(top, midKeep1, midSkip, midKeep2, bottom), data);
+		assertEquals(6, displayItems.size());
+		assertEquals("s1", displayItems.get(0).parentID);
+		assertEquals("s1a", displayItems.get(1).parentID);
+		assertEquals("s1a", displayItems.get(2).parentID);
+		assertEquals("s1c", displayItems.get(3).parentID);
+		assertEquals("s1c", displayItems.get(4).parentID);
+		assertEquals("s2", displayItems.get(5).parentID);
+		assertFalse(tracker.contains(initialGap));
+		assertTrue(tracker.isEmpty());
+		assertTrackerMatchesList(tracker, displayItems);
+		assertEquals(List.of("changed:3", "inserted:4:3"), notifier.events);
+	}
+
+	@Test
+	public void belowGapInsertionAllFilteredWithoutTrailingGapRemovesGapAndStoresData(){
+		GapTracker tracker=new GapTracker();
+		List<Status> data=new ArrayList<>();
+		List<StatusDisplayItem> displayItems=new ArrayList<>();
+
+		Status top=Status.ofFake("s1", "top", Instant.now());
+		Status bottom=Status.ofFake("s2", "bottom", Instant.now());
+		data.add(top);
+		data.add(bottom);
+
+		GapStatusDisplayItem initialGap=gap("s1");
+		displayItems.add(nonGap("s1"));
+		displayItems.add(initialGap);
+		displayItems.add(nonGap("s2"));
+		tracker.addAll(displayItems);
+
+		Status midSkip1=Status.ofFake("s1a", "skip1", Instant.now());
+		Status midSkip2=Status.ofFake("s1b", "skip2", Instant.now());
+		RecordingGapNotifier notifier=new RecordingGapNotifier();
+
+		ArrayList<Status> inserted=HomeTimelineFragment.applyBelowGapInsertion(
+				List.of(midSkip1, midSkip2),
+				Set.of("s2"),
+				displayItems,
+				data,
+				displayItems.indexOf(initialGap),
+				0,
+				1,
+				s->false,
+				s->List.of(nonGap(s.id)),
+				tracker,
+				notifier
+		);
+
+		assertEquals(List.of(midSkip1, midSkip2), inserted);
+		assertEquals(List.of(top, midSkip1, midSkip2, bottom), data);
+		assertEquals(2, displayItems.size());
+		assertEquals("s1", displayItems.get(0).parentID);
+		assertEquals("s2", displayItems.get(1).parentID);
+		assertFalse(tracker.contains(initialGap));
+		assertTrue(tracker.isEmpty());
+		assertTrackerMatchesList(tracker, displayItems);
+		assertEquals(List.of("removed:2"), notifier.events);
+	}
+
+	@Test
+	public void belowGapInsertionPreservesTrailingGapWhenLastStatusIsFilteredOut(){
+		GapTracker tracker=new GapTracker();
+		List<Status> data=new ArrayList<>();
+		List<StatusDisplayItem> displayItems=new ArrayList<>();
+
+		Status top=Status.ofFake("s1", "top", Instant.now());
+		Status bottom=Status.ofFake("s2", "bottom", Instant.now());
+		data.add(top);
+		data.add(bottom);
+
+		GapStatusDisplayItem initialGap=gap("s1");
+		initialGap.fullWidth=true;
+		displayItems.add(nonGap("s1"));
+		displayItems.add(initialGap);
+		displayItems.add(nonGap("s2"));
+		tracker.addAll(displayItems);
+
+		// Case 1: All statuses on page are filtered out, last has hasGapAfter=true -> 1 staged item (trailing gap), no 0-count insert
+		Status skip1=Status.ofFake("s1a", "skip1", Instant.now());
+		Status skipLast=Status.ofFake("s1b", "skipLast", Instant.now());
+		skipLast.hasGapAfter=true;
+		RecordingGapNotifier notifier1=new RecordingGapNotifier();
+
+		ArrayList<Status> inserted1=HomeTimelineFragment.applyBelowGapInsertion(
+				List.of(skip1, skipLast),
+				Set.of("s2"),
+				displayItems,
+				data,
+				displayItems.indexOf(initialGap),
+				0,
+				3,
+				s->false,
+				s->List.of(nonGap(s.id)),
+				tracker,
+				notifier1
+		);
+
+		assertEquals(List.of(skip1, skipLast), inserted1);
+		assertEquals(List.of(top, skip1, skipLast, bottom), data);
+		assertEquals(3, displayItems.size());
+		assertTrue("Trailing gap must be preserved when last status is filtered out", displayItems.get(1) instanceof GapStatusDisplayItem);
+		GapStatusDisplayItem preservedGap1=(GapStatusDisplayItem)displayItems.get(1);
+		assertEquals("s1b", preservedGap1.parentID);
+		assertTrue(preservedGap1.fullWidth);
+		assertFalse(tracker.contains(initialGap));
+		assertTrue(tracker.contains(preservedGap1));
+		assertTrackerMatchesList(tracker, displayItems);
+		assertEquals(List.of("changed:4"), notifier1.events);
+
+		// Case 2: Partial filtering where first status is shown and last status (with hasGapAfter=true) is filtered out
+		Status keep=Status.ofFake("s1c", "keep", Instant.now());
+		Status skipLast2=Status.ofFake("s1d", "skipLast2", Instant.now());
+		skipLast2.hasGapAfter=true;
+		RecordingGapNotifier notifier2=new RecordingGapNotifier();
+
+		ArrayList<Status> inserted2=HomeTimelineFragment.applyBelowGapInsertion(
+				List.of(keep, skipLast2),
+				Set.of("s2"),
+				displayItems,
+				data,
+				displayItems.indexOf(preservedGap1),
+				2,
+				3,
+				s->s==keep,
+				s->List.of(nonGap(s.id)),
+				tracker,
+				notifier2
+		);
+
+		assertEquals(List.of(keep, skipLast2), inserted2);
+		assertEquals(List.of(top, skip1, skipLast, keep, skipLast2, bottom), data);
+		assertEquals(4, displayItems.size());
+		assertEquals("s1c", displayItems.get(1).parentID);
+		assertTrue(displayItems.get(2) instanceof GapStatusDisplayItem);
+		GapStatusDisplayItem preservedGap2=(GapStatusDisplayItem)displayItems.get(2);
+		assertEquals("s1d", preservedGap2.parentID);
+		assertFalse(tracker.contains(preservedGap1));
+		assertTrue(tracker.contains(preservedGap2));
+		assertTrackerMatchesList(tracker, displayItems);
+		assertEquals(List.of("changed:4", "inserted:5:1"), notifier2.events);
+	}
+
+	@Test
+	public void topGapInsertionFiltersDisplayItemsAndGuardsZeroCountNotification(){
+		GapTracker tracker=new GapTracker();
+		List<Status> data=new ArrayList<>();
+		List<StatusDisplayItem> displayItems=new ArrayList<>();
+
+		Status top=Status.ofFake("s1", "top", Instant.now());
+		Status bottom=Status.ofFake("s2", "bottom", Instant.now());
+		data.add(top);
+		data.add(bottom);
+
+		GapStatusDisplayItem initialGap=gap("s1");
+		displayItems.add(nonGap("s1"));
+		displayItems.add(initialGap);
+		displayItems.add(nonGap("s2"));
+		tracker.addAll(displayItems);
+
+		// Case 1: All-filtered page without intersection -> data updated, gap kept, no notifyItemRangeInserted
+		Status skip1=Status.ofFake("s1a", "skip1", Instant.now());
+		Status skip2=Status.ofFake("s1b", "skip2", Instant.now());
+		RecordingGapNotifier notifier1=new RecordingGapNotifier();
+
+		HomeTimelineFragment.TopGapInsertionResult res1=HomeTimelineFragment.applyTopGapInsertion(
+				List.of(skip1, skip2),
+				false,
+				displayItems,
+				data,
+				displayItems.indexOf(initialGap),
+				0,
+				2,
+				s->false,
+				s->List.of(nonGap(s.id)),
+				null,
+				null,
+				tracker,
+				notifier1
+		);
+
+		assertEquals(List.of(skip1, skip2), res1.insertedPosts);
+		assertEquals(0, res1.addedItemCount);
+		assertFalse(res1.gapRemoved);
+		assertEquals(List.of(top, skip1, skip2, bottom), data);
+		assertEquals(3, displayItems.size());
+		assertTrue(tracker.contains(initialGap));
+		assertTrackerMatchesList(tracker, displayItems);
+		assertEquals(List.of("changed:3"), notifier1.events);
+
+		// Case 2: Partial filtering without intersection -> only included statuses added to displayItems
+		Status keep=Status.ofFake("s1c", "keep", Instant.now());
+		Status skip3=Status.ofFake("s1d", "skip3", Instant.now());
+		RecordingGapNotifier notifier2=new RecordingGapNotifier();
+
+		HomeTimelineFragment.TopGapInsertionResult res2=HomeTimelineFragment.applyTopGapInsertion(
+				List.of(keep, skip3),
+				false,
+				displayItems,
+				data,
+				displayItems.indexOf(initialGap),
+				0,
+				2,
+				s->s==keep,
+				s->List.of(nonGap(s.id), nonGap(s.id)),
+				null,
+				null,
+				tracker,
+				notifier2
+		);
+
+		assertEquals(List.of(keep, skip3), res2.insertedPosts);
+		assertEquals(2, res2.addedItemCount);
+		assertFalse(res2.gapRemoved);
+		assertEquals(List.of(top, keep, skip3, skip1, skip2, bottom), data);
+		assertEquals(5, displayItems.size());
+		assertEquals("s1c", displayItems.get(2).parentID);
+		assertEquals("s1c", displayItems.get(3).parentID);
+		assertTrue(tracker.contains(initialGap));
+		assertTrackerMatchesList(tracker, displayItems);
+		assertEquals(List.of("changed:3", "inserted:4:2"), notifier2.events);
+
+		// Case 3: All-filtered page with intersection -> gap removed, data updated, no notifyItemRangeInserted
+		Status skip4=Status.ofFake("s1e", "skip4", Instant.now());
+		RecordingGapNotifier notifier3=new RecordingGapNotifier();
+
+		HomeTimelineFragment.TopGapInsertionResult res3=HomeTimelineFragment.applyTopGapInsertion(
+				List.of(skip4),
+				true,
+				displayItems,
+				data,
+				displayItems.indexOf(initialGap),
+				0,
+				2,
+				s->false,
+				s->List.of(nonGap(s.id)),
+				null,
+				null,
+				tracker,
+				notifier3
+		);
+
+		assertEquals(List.of(skip4), res3.insertedPosts);
+		assertEquals(0, res3.addedItemCount);
+		assertTrue(res3.gapRemoved);
+		assertEquals(List.of(top, skip4, keep, skip3, skip1, skip2, bottom), data);
+		assertEquals(4, displayItems.size());
+		assertFalse(tracker.contains(initialGap));
+		assertTrue(tracker.isEmpty());
+		assertTrackerMatchesList(tracker, displayItems);
+		assertEquals(List.of("removed:3"), notifier3.events);
+	}
 }

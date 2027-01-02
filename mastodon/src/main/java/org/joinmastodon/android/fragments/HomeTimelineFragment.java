@@ -90,6 +90,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import androidx.annotation.NonNull;
@@ -646,6 +647,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 									gapPos,
 									gapPostIndex,
 									getMainAdapterOffset(),
+									HomeTimelineFragment.this::shouldIncludeItemInList,
 									HomeTimelineFragment.this::buildDisplayItems,
 									gapTracker,
 									createGapAdapterNotifier()
@@ -698,6 +700,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 									gapPos,
 									gapPostIndex,
 									getMainAdapterOffset(),
+									HomeTimelineFragment.this::shouldIncludeItemInList,
 									HomeTimelineFragment.this::buildDisplayItems,
 									()->{
 										finalGapPost.hasGapAfter=false;
@@ -790,6 +793,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 				gapPos,
 				gapPostIndex,
 				mainAdapterOffset,
+				s->true,
 				buildItems,
 				null,
 				notifier
@@ -807,12 +811,46 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			Function<Status, List<StatusDisplayItem>> buildItems,
 			@Nullable GapTracker gapTracker,
 			GapAdapterNotifier notifier){
+		return applyBelowGapInsertion(
+				filteredResult,
+				idsBelowGap,
+				displayItems,
+				data,
+				gapPos,
+				gapPostIndex,
+				mainAdapterOffset,
+				s->true,
+				buildItems,
+				gapTracker,
+				notifier
+		);
+	}
+
+	static ArrayList<Status> applyBelowGapInsertion(
+			List<Status> filteredResult,
+			Set<String> idsBelowGap,
+			List<StatusDisplayItem> displayItems,
+			List<Status> data,
+			int gapPos,
+			int gapPostIndex,
+			int mainAdapterOffset,
+			Predicate<Status> shouldInclude,
+			Function<Status, List<StatusDisplayItem>> buildItems,
+			@Nullable GapTracker gapTracker,
+			GapAdapterNotifier notifier){
+		StatusDisplayItem existingGap=displayItems.get(gapPos);
 		ArrayList<StatusDisplayItem> stagedDisplayItems=new ArrayList<>();
 		ArrayList<Status> insertedPosts=new ArrayList<>();
 		for(Status s:filteredResult){
 			if(idsBelowGap.contains(s.id))
 				break;
-			stagedDisplayItems.addAll(buildItems.apply(s));
+			if(shouldInclude==null || shouldInclude.test(s)){
+				stagedDisplayItems.addAll(buildItems.apply(s));
+			}else if(s.hasGapAfter){
+				GapStatusDisplayItem trailingGap=new GapStatusDisplayItem(s.id, existingGap.callbacks, existingGap.context);
+				trailingGap.fullWidth=existingGap.fullWidth;
+				stagedDisplayItems.add(trailingGap);
+			}
 			insertedPosts.add(s);
 		}
 		StatusDisplayItem removedGap=displayItems.remove(gapPos);
@@ -830,7 +868,8 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			notifier.notifyItemRemoved(mainAdapterOffset+gapPos);
 		}else{
 			notifier.notifyItemChanged(mainAdapterOffset+gapPos);
-			notifier.notifyItemRangeInserted(mainAdapterOffset+gapPos+1, stagedDisplayItems.size()-1);
+			if(stagedDisplayItems.size()>1)
+				notifier.notifyItemRangeInserted(mainAdapterOffset+gapPos+1, stagedDisplayItems.size()-1);
 		}
 		return insertedPosts;
 	}
@@ -855,6 +894,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 				gapPos,
 				gapPostIndex,
 				mainAdapterOffset,
+				s->true,
 				buildItems,
 				onGapRemovedBeforeNotify,
 				onGapKeptBeforeNotify,
@@ -876,10 +916,42 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 			Runnable onGapKeptBeforeNotify,
 			@Nullable GapTracker gapTracker,
 			GapAdapterNotifier notifier){
+		return applyTopGapInsertion(
+				filteredToInsert,
+				foundIntersection,
+				displayItems,
+				data,
+				gapPos,
+				gapPostIndex,
+				mainAdapterOffset,
+				s->true,
+				buildItems,
+				onGapRemovedBeforeNotify,
+				onGapKeptBeforeNotify,
+				gapTracker,
+				notifier
+		);
+	}
+
+	static TopGapInsertionResult applyTopGapInsertion(
+			List<Status> filteredToInsert,
+			boolean foundIntersection,
+			List<StatusDisplayItem> displayItems,
+			List<Status> data,
+			int gapPos,
+			int gapPostIndex,
+			int mainAdapterOffset,
+			Predicate<Status> shouldInclude,
+			Function<Status, List<StatusDisplayItem>> buildItems,
+			Runnable onGapRemovedBeforeNotify,
+			Runnable onGapKeptBeforeNotify,
+			@Nullable GapTracker gapTracker,
+			GapAdapterNotifier notifier){
 		ArrayList<StatusDisplayItem> stagedDisplayItems=new ArrayList<>();
 		ArrayList<Status> insertedPosts=new ArrayList<>();
 		for(Status s:filteredToInsert){
-			stagedDisplayItems.addAll(buildItems.apply(s));
+			if(shouldInclude==null || shouldInclude.test(s))
+				stagedDisplayItems.addAll(buildItems.apply(s));
 			insertedPosts.add(s);
 		}
 		if(!stagedDisplayItems.isEmpty()){
@@ -904,7 +976,7 @@ public class HomeTimelineFragment extends StatusListFragment implements ToolbarD
 				onGapKeptBeforeNotify.run();
 			notifier.notifyItemChanged(mainAdapterOffset+gapPos);
 		}
-		if(!insertedPosts.isEmpty()){
+		if(addedItemCount>0){
 			notifier.notifyItemRangeInserted(mainAdapterOffset+gapPos+(gapRemoved ? 0 : 1), addedItemCount);
 		}
 		return new TopGapInsertionResult(insertedPosts, addedItemCount, gapRemoved);
