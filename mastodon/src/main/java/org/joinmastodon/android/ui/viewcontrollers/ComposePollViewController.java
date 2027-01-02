@@ -22,8 +22,10 @@ import org.joinmastodon.android.R;
 import org.joinmastodon.android.api.requests.statuses.CreateStatus;
 import org.joinmastodon.android.drafts.PollDraft;
 import org.joinmastodon.android.fragments.ComposeFragment;
+import org.joinmastodon.android.fragments.ScheduledEditPolicy;
 import org.joinmastodon.android.model.Instance;
 import org.joinmastodon.android.model.Poll;
+import org.joinmastodon.android.model.ScheduledStatus;
 import org.joinmastodon.android.ui.M3AlertDialogBuilder;
 import org.joinmastodon.android.ui.OutlineProviders;
 import org.joinmastodon.android.ui.drawables.EmptyDrawable;
@@ -149,6 +151,20 @@ public class ComposePollViewController{
 			updatePollValidationUi();
 			pollDurationValue.setText(UiUtils.formatDuration(fragment.getContext(), pollDuration));
 			pollIsMultipleChoice=fragment.editingStatus.poll.multiple;
+			pollStyleValue.setText(pollIsMultipleChoice ? R.string.compose_poll_multiple_choice : R.string.compose_poll_single_choice);
+		}else if(savedInstanceState==null && fragment.editingScheduledStatus!=null && fragment.editingScheduledStatus.params!=null && fragment.editingScheduledStatus.params.poll!=null && fragment.editingScheduledStatus.params.poll.options!=null && !fragment.editingScheduledStatus.params.poll.options.isEmpty()){
+			ScheduledStatus.ScheduledPoll sp=fragment.editingScheduledStatus.params.poll;
+			pollWrap.setVisibility(View.VISIBLE);
+			for(String optText:sp.options){
+				DraftPollOption opt=createDraftPollOption(false);
+				opt.edit.setText(optText);
+			}
+			pollDuration=ScheduledEditPolicy.parsePollExpiresIn(sp.expiresIn);
+			pollIsMultipleChoice=sp.multiple;
+			updatePollOptionHints();
+			updateRemoveButtonsVisibility();
+			updatePollValidationUi();
+			pollDurationValue.setText(UiUtils.formatDuration(fragment.getContext(), pollDuration));
 			pollStyleValue.setText(pollIsMultipleChoice ? R.string.compose_poll_multiple_choice : R.string.compose_poll_single_choice);
 		}else{
 			pollDurationValue.setText(UiUtils.formatDuration(fragment.getContext(), 24*3600));
@@ -296,6 +312,8 @@ public class ComposePollViewController{
 				.setSingleChoiceItems(options, selectedOption, (dialog, which)->{
 					pollDuration=POLL_LENGTH_OPTIONS[which];
 					pollDurationValue.setText(UiUtils.formatDuration(fragment.getContext(), pollDuration));
+					pollChanged=true;
+					fragment.updatePublishButtonState();
 					dialog.dismiss();
 				})
 				.setTitle(R.string.poll_length)
@@ -315,6 +333,8 @@ public class ComposePollViewController{
 			int id=v.getId();
 			pollIsMultipleChoice=id==R.id.multiple_choice;
 			pollStyleValue.setText(pollIsMultipleChoice ? R.string.compose_poll_multiple_choice : R.string.compose_poll_single_choice);
+			pollChanged=true;
+			fragment.updatePublishButtonState();
 			alert.dismiss();
 		};
 		single.setOnClickListener(listener);

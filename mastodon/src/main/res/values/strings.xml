@@ -1460,6 +1460,11 @@
 <string name="cancel_scheduled_post">Cancel scheduled post?</string>
 <string name="cancel_scheduled_post_message">This deletes the post on the server. Its text isn\'t saved anywhere else and can\'t be recovered.</string>
 <string name="cancel_scheduled_post_action">Cancel post</string>
+<string name="edit_scheduled_post">Edit Scheduled Post</string>
+<string name="reschedule">Reschedule</string>
+<string name="change">Change</string>
+<string name="scheduled_post_updated_title">Scheduled post updated</string>
+<string name="scheduled_post_old_delete_failed">Your updated post has been scheduled, but the previous copy couldn\'t be removed and may still exist.</string>
 <string name="keep">Keep</string>
 <string name="view">View</string>
 <!-- MAMMUT: Search operator chips (G11) -->
