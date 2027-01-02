@@ -48,6 +48,10 @@ public class CatchUpFragment extends HomeSnapshotFillFragment{
 	public static final long CATCH_UP_WINDOW_MS=24L*60*60*1000; // 24 hours, epoch-elapsed
 	public static final int CATCH_UP_MAX_POSTS=200;
 	private static final int REQUEST_CEILING=5; // 5 x 40 = 200 = CATCH_UP_MAX_POSTS by construction
+	private static final String STATE_WINDOW_START="catchUpWindowStart";
+	private static final String STATE_FILL_STARTED_AT="catchUpFillStartedAt";
+	private static final String STATE_HAS_PREVIOUS_CATCH_UP="catchUpHasPreviousCatchUp";
+	private static final String STATE_MARKER_COMMITTED="catchUpMarkerCommitted";
 	private static final java.time.format.DateTimeFormatter SINCE_FORMATTER=
 			java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT);
 
@@ -57,6 +61,8 @@ public class CatchUpFragment extends HomeSnapshotFillFragment{
 	private long fillStartedAt;
 	/** True when a previous catch-up exists, which changes what the scope line may claim. */
 	private boolean hasPreviousCatchUp;
+	/** True once this session has persisted fillStartedAt to catchUpLastAt. */
+	private boolean markerCommitted;
 	/** How many of the fetched statuses are actually rendered: posts, not boosts or replies. */
 	private int shownCount;
 
@@ -103,11 +109,26 @@ public class CatchUpFragment extends HomeSnapshotFillFragment{
 			emptySecondaryButton.setText(R.string.catch_up_load_older);
 			emptySecondaryButton.setOnClickListener(v->loadOlderPosts());
 		}
+		if(savedInstanceState!=null){
+			windowStart=savedInstanceState.getLong(STATE_WINDOW_START, windowStart);
+			fillStartedAt=savedInstanceState.getLong(STATE_FILL_STARTED_AT, fillStartedAt);
+			hasPreviousCatchUp=savedInstanceState.getBoolean(STATE_HAS_PREVIOUS_CATCH_UP, hasPreviousCatchUp);
+			markerCommitted=savedInstanceState.getBoolean(STATE_MARKER_COMMITTED, markerCommitted);
+		}
 		updateScopeAndSummary();
 		// Each time the view is created — first open and every configuration change —
 		// the snapshot is refetched (spec §3: refetching is cheaper than retaining a
 		// cursor-sensitive snapshot). startFill() cancels anything still in flight.
 		startFill();
+	}
+
+	@Override
+	public void onSaveInstanceState(Bundle outState){
+		super.onSaveInstanceState(outState);
+		outState.putLong(STATE_WINDOW_START, windowStart);
+		outState.putLong(STATE_FILL_STARTED_AT, fillStartedAt);
+		outState.putBoolean(STATE_HAS_PREVIOUS_CATCH_UP, hasPreviousCatchUp);
+		outState.putBoolean(STATE_MARKER_COMMITTED, markerCommitted);
 	}
 
 // Fill hooks (spec §2-§3)
@@ -123,10 +144,16 @@ public class CatchUpFragment extends HomeSnapshotFillFragment{
 		// The window starts where the last completed catch-up started. A first run, or a
 		// return after more than a day, falls back to 24 hours: a catch-up is a day's
 		// reading, not an archive dig. R4 F9: a marker from the future (clock skew) is
-		// rejected and falls back to the same 24h floor.
-		hasPreviousCatchUp=CatchUpFill.hasPreviousCatchUp(now, lastAt, CATCH_UP_WINDOW_MS);
-		windowStart=CatchUpFill.windowStart(now, lastAt, CATCH_UP_WINDOW_MS);
-		fillStartedAt=now;
+		// rejected and falls back to the same 24h floor. Across configuration changes or
+		// view recreations in the same session, reuse the already-initialized window
+		// instead of reading the newly committed catchUpLastAt.
+		CatchUpFill.SessionWindow window=CatchUpFill.resolveSessionWindow(
+				now, lastAt, CATCH_UP_WINDOW_MS,
+				windowStart, fillStartedAt, hasPreviousCatchUp, markerCommitted);
+		windowStart=window.windowStart;
+		fillStartedAt=window.fillStartedAt;
+		hasPreviousCatchUp=window.hasPreviousCatchUp;
+		markerCommitted=window.markerCommitted;
 		return windowStart;
 	}
 
@@ -145,11 +172,13 @@ public class CatchUpFragment extends HomeSnapshotFillFragment{
 		// Only a completed, non-cap-truncated fill advances the marker: abandoning the
 		// view mid-fetch, erroring out, or stopping at the cap must never skip posts the
 		// reader never saw (R4 F5 — a CAP-truncated window keeps the old marker, so the
-		// remainder is still inside the next catch-up's window).
-		if(pendingRetry==null && CatchUpFill.shouldAdvanceMarker(fill) && fillStartedAt>0){
+		// remainder is still inside the next catch-up's window). Commit at most once per
+		// session using the original fillStartedAt.
+		if(pendingRetry==null && CatchUpFill.shouldCommitMarker(fill, markerCommitted, fillStartedAt)){
 			AccountLocalPreferences lp=AccountSessionManager.get(accountID).getLocalPreferences();
 			lp.catchUpLastAt=fillStartedAt;
 			lp.save();
+			markerCommitted=true;
 		}
 	}
 
